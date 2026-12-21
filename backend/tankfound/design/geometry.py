@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from typing import Any, Callable
 
-from .run import Acc, DesignInput, Missing, ringwall, validate_inputs
+from .run import WALL_ONLY, Acc, DesignInput, Missing, ringwall, validate_inputs
 
 
 def geometry(inp: DesignInput) -> dict[str, Any]:
@@ -31,7 +31,31 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
         return None
 
     # ---------------------------------------------------------- foundation
+    method = inp.meta.method
+
+    def raft_foundation(a: Acc) -> dict:
+        from .methods import raft
+        rf = raft(a)
+        Rr, t, Df = rf["Dr"] / 2, rf["t"], rf["Df"]
+        yb, yt = -Df, -Df + t
+        rings = [{"name": "raft", "kind": "concrete", "r_in": 0.0, "r_out": Rr, "y0": yb, "y1": yt}]
+        pcc_t, off = a.opt("pcc_t"), a.opt("pcc_offset")
+        if pcc_t and off is not None:
+            rings.append({"name": "PCC", "kind": "pcc", "r_in": 0.0, "r_out": Rr + off, "y0": yb - pcc_t, "y1": yb})
+        R = a.v("D") / 2
+        dims = [{"label": f"Raft {2 * Rr:.2f} m", "a": [-Rr, yb - 0.3, 0], "b": [Rr, yb - 0.3, 0]},
+                {"label": f"Raft {t:.2f} m", "a": [Rr + 0.3, yb, 0], "b": [Rr + 0.3, yt, 0]},
+                {"label": f"Projection {rf['proj']:.2f} m", "a": [R, yt + 0.2, 0], "b": [Rr, yt + 0.2, 0]},
+                {"label": f"Df {Df:.2f} m", "a": [Rr + 1.0, 0, 0], "b": [Rr + 1.0, yb, 0]}]
+        return {"rings": rings, "pad": None, "levels": {"FGL": 0.0, "underside of raft": yb, "top of raft": yt},
+                "dims": dims, "R": R, "y_wall_top": yt, "y_footing_top": yb, "y_found": yb, "raft_r": Rr,
+                "r_wall": None, "footing": (0.0, Rr), "wall_h": 0.0, "t": t}
+
     def foundation(a: Acc) -> dict:
+        if method in ("raft", "piled_raft"):
+            return raft_foundation(a)
+        if method == "other":
+            raise Missing(["foundation geometry is engineer-defined"])
         D = a.v("D")
         rw = ringwall(a)
         R = D / 2.0
@@ -44,6 +68,8 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
         rings = [
             {"name": "footing", "kind": "concrete", "r_in": r_ftg_in, "r_out": r_ftg_out, "y0": y_fb, "y1": y_ft},
             {"name": "ringwall", "kind": "concrete", "r_in": R - t / 2, "r_out": R + t / 2, "y0": y_ft, "y1": y_wt},
+        ] if Dft > 0 else [
+            {"name": "ringwall", "kind": "concrete", "r_in": R - t / 2, "r_out": R + t / 2, "y0": y_ft, "y1": y_wt},
         ]
         if rw["outer"] > 0 and hs > 0:
             rings.append({"name": "soil over outer projection", "kind": "fill",
@@ -53,22 +79,25 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
             rings.append({"name": "PCC", "kind": "pcc", "r_in": r_ftg_in - off, "r_out": r_ftg_out + off,
                           "y0": y_fb - pcc_t, "y1": y_fb})
         pad = {"name": "tank pad fill", "kind": "fill", "r_in": 0.0, "r_out": R - t / 2, "y0": y_ft, "y1": y_wt}
-        levels = {"FGL": 0.0, "underside of footing": y_fb, "top of footing": y_ft, "top of ringwall": y_wt}
+        levels = {"FGL": 0.0, "underside of footing": y_fb, "top of footing": y_ft, "top of ringwall": y_wt} \
+            if Dft > 0 else {"FGL": 0.0, "underside of ringwall": y_fb, "top of ringwall": y_wt}
         dims = [
-            {"label": f"Footing {b:.2f} m", "a": [r_ftg_in, y_fb - 0.15, 0], "b": [r_ftg_out, y_fb - 0.15, 0]},
             {"label": f"Wall {t:.2f} m", "a": [R - t / 2, y_wt + 0.15, 0], "b": [R + t / 2, y_wt + 0.15, 0]},
-            {"label": f"Footing {Dft:.2f} m", "a": [r_ftg_out + 0.2, y_fb, 0], "b": [r_ftg_out + 0.2, y_ft, 0]},
             {"label": f"Wall {hw:.2f} m", "a": [R + t / 2 + 0.2, y_ft, 0], "b": [R + t / 2 + 0.2, y_wt, 0]},
             {"label": f"Df {Df:.2f} m", "a": [r_ftg_out + 0.8, 0, 0], "b": [r_ftg_out + 0.8, y_fb, 0]},
         ]
+        if Dft > 0:
+            dims += [{"label": f"Footing {b:.2f} m", "a": [r_ftg_in, y_fb - 0.15, 0], "b": [r_ftg_out, y_fb - 0.15, 0]},
+                     {"label": f"Footing {Dft:.2f} m", "a": [r_ftg_out + 0.2, y_fb, 0], "b": [r_ftg_out + 0.2, y_ft, 0]}]
         return {"rings": rings, "pad": pad, "levels": levels, "dims": dims, "R": R, "y_wall_top": y_wt,
-                "y_footing_top": y_ft, "r_wall": (R - t / 2, R + t / 2), "footing": (r_ftg_in, r_ftg_out),
+                "y_footing_top": y_ft, "y_found": y_fb, "r_wall": (R - t / 2, R + t / 2), "footing": (r_ftg_in, r_ftg_out),
                 "wall_h": hw, "t": t}
 
     f = part("foundation", foundation)
     if f:
         out["rings"] += f["rings"]
-        out["pad"] = f["pad"]
+        if f["pad"]:
+            out["pad"] = f["pad"]
         out["levels"] = f["levels"]
         out["dims"] += f["dims"]
     y0 = f["y_wall_top"] if f else 0.0
@@ -134,6 +163,8 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
     def rebar(a: Acc) -> dict:
         if not f:
             raise Missing(["foundation geometry"])
+        if f["r_wall"] is None:
+            raise Missing(["reinforcement drawing is shown for ringwalls only"])
         c = a.v("cover") / 1000.0
         ri, ro = f["r_wall"]
         yb, yt = f["y_footing_top"], f["y_wall_top"]
@@ -151,6 +182,18 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
         return {"hoops": hoops, "vertical": {"faces": verts, "dia": vd, "y0": f["rings"][0]["y0"] + c, "y1": yt - c}}
 
     out["rebar"] = part("reinforcement", rebar)
+
+    # ---------------------------------------------------------- piles
+    def piles(a: Acc) -> dict | None:
+        if method not in ("piled_ringwall", "piled_raft") or not f:
+            return None
+        from .methods import raft_grid, ring_piles
+        lay = raft_grid(a) if method == "piled_raft" else ring_piles(a)
+        y_top = f["y_found"]
+        return {"n": lay.n, "dia": a.v("pile_dia"), "positions": [[x, z] for x, z in lay.positions],
+                "y_top": y_top, "y_bottom": y_top - a.v("pile_length")}
+
+    out["piles"] = part("piles", piles)
 
     # ---------------------------------------------------------- ground
     def ground(a: Acc) -> dict:

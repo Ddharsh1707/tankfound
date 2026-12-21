@@ -24,11 +24,12 @@ export function OptimisePanel({ input, labelOf, onApply }: {
           <option value="cost">Least cost (needs unit rates)</option><option value="concrete">Least concrete</option>
           <option value="steel">Least steel</option><option value="excavation">Least excavation</option>
         </select>
-        <Button onClick={run} disabled={busy}>{busy ? "Searching… (about 10 s)" : "Optimise"}</Button>
+        <Button onClick={run} disabled={busy}>{busy ? "Searching… (10–60 s)" : "Optimise"}</Button>
       </div>}>
       <p className="text-sm text-steel">
-        Searches every wall thickness, footing thickness and footing width inside your limits (step 1), sizes the bars and anchors
-        for each at least steel, reruns every check, and ranks the designs that pass. Soil data, vendor loads and limits are never changed.
+        Searches the main dimensions of the selected method inside your limits (step 1): wall and footing sizes, raft thickness and
+        projection, or the number / spacing of piles. For each it sizes the bars and anchors at least steel, reruns every check, and ranks
+        the designs that pass. Soil data, pile capacities, vendor loads and limits are never changed.
       </p>
       {err && <p className="mt-2 text-sm text-fail">{err}</p>}
       {res && (

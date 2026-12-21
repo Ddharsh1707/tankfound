@@ -56,7 +56,8 @@ class BearingResult:
 
 def is6403_strip(B: float, Df: float, gamma: float, c: float, phi_deg: float,
                  mode: Literal["general", "local"], FS: float = 2.5,
-                 water_factor: float = 1.0, gamma_above: Optional[float] = None) -> BearingResult:
+                 water_factor: float = 1.0, gamma_above: Optional[float] = None,
+                 shape: tuple[float, float, float] = (1.0, 1.0, 1.0)) -> BearingResult:
     """Net ultimate bearing capacity of a strip footing (shape factors = 1).
 
     q_nu = c Nc + q (Nq - 1) + 0.5 B gamma Ngamma W'
@@ -78,9 +79,10 @@ def is6403_strip(B: float, Df: float, gamma: float, c: float, phi_deg: float,
         raise ValueError("mode must be 'general' or 'local'")
     Nc, Nq, Ng = bearing_factors(phi_use)
     q = ga * Df
-    t_c = c_use * Nc
-    t_q = q * (Nq - 1.0)
-    t_g = 0.5 * B * gamma * Ng * water_factor
+    sc, sq, sg = shape
+    t_c = c_use * Nc * sc
+    t_q = q * (Nq - 1.0) * sq
+    t_g = 0.5 * B * gamma * Ng * water_factor * sg
     q_nu = t_c + t_q + t_g
     q_ns = q_nu / FS
     steps = [
@@ -89,8 +91,9 @@ def is6403_strip(B: float, Df: float, gamma: float, c: float, phi_deg: float,
                  note=f"Nc = {Nc:.2f}, Nq = {Nq:.2f}, Ngamma = {Ng:.2f}"),
         CalcStep("Overburden at founding level", "q", "gamma * Df", f"{ga} x {Df}", q, "kPa", C.IS6403_BC),
         CalcStep("Net ultimate bearing capacity", "q_nu",
-                 "c Nc + q(Nq-1) + 0.5 B gamma Ngamma W'",
-                 f"{t_c:.1f} + {t_q:.1f} + {t_g:.1f}", q_nu, "kPa", C.IS6403_BC),
+                 "c Nc + q(Nq-1) + 0.5 B gamma Ngamma W'" if shape == (1.0, 1.0, 1.0) else
+                 "c Nc sc + q(Nq-1) sq + 0.5 B gamma Ngamma sg W'  (circle: sc 1.3, sq 1.2, sg 0.6)",
+                 f"{t_c:.1f} + {t_q:.1f} + {t_g:.1f}", q_nu, "kPa", C.IS6403_BC if shape == (1.0, 1.0, 1.0) else C.IS6403_SHAPE),
         CalcStep("Net safe bearing capacity", "q_ns", "q_nu / FS", f"{q_nu:.1f} / {FS}", q_ns, "kPa", C.IS6403_BC),
         CalcStep("Gross safe bearing capacity", "q_gs", "q_ns + gamma Df", f"{q_ns:.1f} + {q:.1f}",
                  q_ns + q, "kPa", C.IS6403_BC),

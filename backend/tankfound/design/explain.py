@@ -38,8 +38,9 @@ CAUSES = {
                    "x (1 - 0.4 Av)."),
     "OVT-ANCH": ("The resisting moment 0.5 D (product + bottom + shell/roof + foundation + soil) is less than the "
                  "required ratio times the slab moment Ms."),
-    "UPL-GLOBAL": ("The weight of the ringwall, footing and soil over it (buoyant below the water table) does not "
-                   "give the required factor against the design uplift."),
+    "UPL-GLOBAL": ("The foundation's own weight (ringwall, footing and soil over it, or the raft; buoyant below the "
+                   "water table), plus the pile tension capacity where the foundation is piled, does not give the "
+                   "required factor against the design uplift."),
     "RW-HOOP": ("The fill inside the ring, loaded by the liquid head above it, pushes outward on the ringwall. "
                 "The ring resists this in hoop tension T = F D / 2. The hoop bars must carry the factored "
                 "tension at 0.87 fy, and the bars provided are not enough."),
@@ -49,6 +50,37 @@ CAUSES = {
     "RW-VERT": "The vertical bars on the two faces are below the minimum wall reinforcement of 0.12%.",
     "WIND-SLIDE": ("With the tank empty, the friction under the bottom (mu x shell, roof and bottom weight, less "
                    "internal pressure uplift) does not give the required factor against the wind shear."),
+    "RAFT-BRG": ("The gross pressure under the raft (tank and raft weight over the raft area, plus Ms/Z in the "
+                 "seismic case, or the peak spring pressure under the shell with the Winkler model) is higher than "
+                 "the gross allowable bearing. A larger projection spreads the load; otherwise improve the ground or "
+                 "use a piled raft."),
+    "RAFT-ECC": ("The seismic slab moment divided by the vertical load puts the resultant outside the kern of the "
+                 "circular raft (Dr/8), so part of the raft would lift off. A larger raft diameter or more weight "
+                 "brings it back inside."),
+    "RAFT-FLEX": ("The steel provided in this face is less than the steel needed for the factored plate moment "
+                  "(largest of radial and tangential) or the 0.12% minimum. Closer or larger bars fix it; a thicker "
+                  "raft raises the lever arm."),
+    "RAFT-SHEAR": ("The radial shear at d from the shell line, where the shell load and the liquid meet, exceeds "
+                   "the concrete shear strength tau_c. A thicker raft raises d."),
+    "RAFT-PUNCH": ("The most-loaded pile pushes up through the raft: the shear stress on the perimeter at d/2 from "
+                   "the pile face exceeds ks 0.25 sqrt(fck). Thicken the raft, add pile caps, or spread the load over "
+                   "more piles."),
+    "RAFT-FLAT": ("Between piles the raft spans like a flat slab. The column-strip moment from M0 = W Ln / 8 needs "
+                  "more steel than this face has, or than the minimum."),
+    "PILE-COMP": ("The load on the most-loaded pile (its share of the vertical load, plus the overturning share "
+                  "M x / sum x^2 in the seismic case) exceeds the safe pile capacity from the geotechnical data. "
+                  "More piles, or larger / longer piles with a new capacity from the geotech engineer."),
+    "PILE-TENSION": ("Under seismic or wind overturning with little vertical load, the most-loaded pile is pulled "
+                     "out of the ground beyond its safe tension capacity."),
+    "PILE-LAT": ("The base shear shared equally between the piles exceeds the safe lateral capacity of one pile."),
+    "PILE-SET": ("The pile settlement at its safe load (from the load test) is above the project limit."),
+    "RB-FLEX": ("The ringwall spans between piles like a continuous beam. Over each pile the top bars, and at "
+                "mid-span the bottom bars, are fewer than the factored moment (w L^2/12 and w L^2/24) needs."),
+    "RB-SHEAR-MAX": ("The shear stress in the ringwall beam next to the pile exceeds the IS 456 maximum. Stirrups "
+                     "cannot fix this: shorten the span (more piles) or enlarge the section."),
+    "RB-SHEAR": ("The stirrups provided are less than the shear the concrete cannot carry alone, or than the "
+                 "minimum shear reinforcement."),
+    "FOUNDATION": "",
     "SET": ("Settlement is driven by the tank load over the whole tank area, so changing the ringwall footing "
             "has almost no effect. The soil profile under the pad has to change (improvement, preloading) or "
             "the load has to go down to a stiffer stratum (piles)."),
@@ -59,7 +91,9 @@ def _cause(c: CheckResult) -> str:
     for prefix in ("BRG-SBC-SUPPORT", "BRG-RW", "BRG-PAD", "FTG-FLEX", "FTG-SHEAR", "ANCH-SEISMIC", "ANCH-WIND",
                    "ANCH-CONC", "ANCH-PULL",
                    "ANCH-J", "SEIS-SLIDE", "WIND-SLIDE", "RW-HOOP", "RW-TENSION", "RW-VERT", "OVT-ANCH",
-                   "UPL-GLOBAL", "SET"):
+                   "UPL-GLOBAL", "RAFT-BRG", "RAFT-ECC", "RAFT-FLEX", "RAFT-SHEAR", "RAFT-PUNCH", "RAFT-FLAT",
+                   "PILE-COMP", "PILE-TENSION", "PILE-LAT", "PILE-SET", "RB-SHEAR-MAX", "RB-SHEAR", "RB-FLEX",
+                   "SET"):
         if c.check_id.startswith(prefix):
             t = CAUSES[prefix]
             if prefix == "BRG-RW":

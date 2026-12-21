@@ -84,10 +84,19 @@ Server stack (needed only for AI document import and server-side revisions):
 
 ## Methods
 
-| Method | Status |
+| Method | Checks |
 |---|---|
-| RCC ringwall with strip footing | Full check set |
-| Ringwall only, raft, piled ringwall, piled raft, other | Planned; selectable, no automatic checks yet |
+| RCC ringwall with strip footing | Full check set (below) |
+| RCC ringwall without footing | Bearing under the wall (IS 6403), tank pad bearing, hoop / direct tension / vertical steel, anchors (ACI 318 Ch. 17), sliding, overturning, uplift, settlement |
+| RCC raft | Rigid-method bearing (P/A + Ms/Z) and kern eccentricity; plate bending as an axisymmetric Winkler plate (finite elements, needs ks) or a rigid free plate (closed form); shear at d from the shell; anchors in the raft; overturning, uplift, settlement of the raft |
+| Piled ringwall | Pile compression (operating, hydrotest, seismic), tension, lateral; ringwall as a closed continuous beam between piles (top / bottom steel, stirrups, shear limit); hoop steel; tank pad bearing and soil settlement inside the ring; differential settlement soil vs piles |
+| Piled raft | Pile loads on a square grid (rigid cap), punching over piles (IS 456 31.6), flat-slab bending between piles (IS 456 direct design method); piles carry the full load |
+| Other | Tank-level checks only (anchor steel, sliding); foundation checks are the engineer's |
+
+Pile capacities, the pile load-test settlement and the subgrade modulus ks are always the engineer's inputs
+from the geotechnical report; nothing is assumed in their place. The theory modules are tested against closed
+forms: simply supported plate (3 + nu) w a^2 / 16, beam on elastic foundation P / 4 beta (Hetenyi), and
+numerical integration of the plate equations.
 
 ## Checks (ringwall with strip footing)
 

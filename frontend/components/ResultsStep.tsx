@@ -44,7 +44,7 @@ export function ResultsStep({ result, suggestions, auto, busy, onApply, onAuto, 
       {(c.FAIL ?? 0) > 0 && (
         <Card title="Find a passing design" right={<Button onClick={onAuto} disabled={busy}>{busy ? "Working…" : "Run design search"}</Button>}>
           <p className="text-sm text-steel">
-            Changes only the approved design variables (footing width and thickness, ringwall thickness, bar sizes and spacing, hoop bars, number of anchors),
+            Changes only the approved design variables of the selected method (footing, ringwall or raft dimensions, number or spacing of piles, bar sizes and spacing, hoop bars, stirrups, number of anchors),
             reruns every check after each change, and stops when nothing more can be fixed. Soil data, vendor loads and limits are never changed.
           </p>
           {auto && <AutoPanel auto={auto} onApply={onApplyAuto} labelOf={labelOf} />}

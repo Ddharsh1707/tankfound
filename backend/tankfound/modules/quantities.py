@@ -36,7 +36,7 @@ def ring_length(D_shell: float, x_from_inner: float, xw: float) -> float:
 
 def take_off(D: float, b: float, Dft: float, t: float, hw: float, inner: float, Df: float, hs: float,
              pcc_t: float, pcc_offset: float, work_space: float, cover_mm: float,
-             ftg_bar: tuple[float, float], dist_bar: tuple[float, float] | None,
+             ftg_bar: tuple[float, float] | None, dist_bar: tuple[float, float] | None,
              hoop_bar: tuple[float, float] | None, vert_bar: tuple[float, float] | None,
              lap_percent: float) -> Quantities:
     q = Quantities()
@@ -46,9 +46,10 @@ def take_off(D: float, b: float, Dft: float, t: float, hw: float, inner: float, 
     L_wall = ring_length(D, xw, xw)
     V_ftg = b * Dft * L_ftg
     V_wall = t * hw * L_wall
-    q.add("RCC footing", V_ftg, "m3", f"{b} x {Dft} x pi x {L_ftg / math.pi:.3f}")
+    if V_ftg > 0:
+        q.add("RCC footing", V_ftg, "m3", f"{b} x {Dft} x pi x {L_ftg / math.pi:.3f}")
     q.add("RCC ringwall", V_wall, "m3", f"{t} x {hw} x pi x {L_wall / math.pi:.3f}")
-    q.add("RCC total", V_ftg + V_wall, "m3", "footing + ringwall")
+    q.add("RCC total", V_ftg + V_wall, "m3", "footing + ringwall" if V_ftg > 0 else "ringwall")
     w_pcc = b + 2.0 * pcc_offset
     V_pcc = w_pcc * pcc_t * L_ftg
     q.add("PCC below footing", V_pcc, "m3", f"({b} + 2 x {pcc_offset}) x {pcc_t} x ring length")
@@ -62,9 +63,10 @@ def take_off(D: float, b: float, Dft: float, t: float, hw: float, inner: float, 
     lap = 1.0 + lap_percent / 100.0
     c = cover_mm / 1000.0
     # footing transverse bottom bars: one bar across the width every spacing along the ring
-    dia, s = ftg_bar
-    n = L_ftg / (s / 1000.0)
-    q.steel(dia, n * (b - 2 * c))
+    if ftg_bar:
+        dia, s = ftg_bar
+        n = L_ftg / (s / 1000.0)
+        q.steel(dia, n * (b - 2 * c))
     if dist_bar:
         dia, s = dist_bar
         n_rings = max(2, math.floor((b - 2 * c) / (s / 1000.0)) + 1)

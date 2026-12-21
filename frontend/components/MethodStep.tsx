@@ -1,5 +1,5 @@
 "use client";
-import type { DesignInput, Schema } from "@/lib/types";
+import { forMethod, type DesignInput, type Schema } from "@/lib/types";
 import { Card } from "./ui";
 
 export function MethodStep({ schema, input, setInput }: {
@@ -36,7 +36,7 @@ export function MethodStep({ schema, input, setInput }: {
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-sm font-semibold">{m.label}</span>
                   <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${m.supported ? "bg-pass-bg text-pass" : "bg-nc-bg text-nc"}`}>
-                    {m.supported ? "Checks available" : "Planned"}
+                    {m.key === "other" ? "Tank checks only" : m.supported ? "Checks available" : "Planned"}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-steel">{m.note}</p>
@@ -56,7 +56,7 @@ export function MethodStep({ schema, input, setInput }: {
             <tr><th className="pb-2 font-medium">May change</th><th className="pb-2 font-medium">Design variable</th><th className="pb-2 font-medium">Limit</th></tr>
           </thead>
           <tbody>
-            {schema.search_limits.map((l) => {
+            {schema.search_limits.filter((l) => forMethod(l.methods, meta.method)).map((l) => {
               const cur = meta.limits?.[l.key] ?? {};
               const on = cur.allowed ?? true;
               const set = (patch: object) => setInput((d) => ({ ...d, meta: { ...d.meta, limits: { ...d.meta.limits, [l.key]: { ...(d.meta.limits?.[l.key] ?? {}), ...patch } } } }));

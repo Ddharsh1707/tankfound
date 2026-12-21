@@ -152,6 +152,14 @@ class BaseModel:
             if callable(fn) and getattr(fn, "__shim_validator__", None) == "after":
                 fn(self)
 
+    @classmethod
+    def model_validate(cls, data: Any):
+        if isinstance(data, cls):
+            return data
+        if not isinstance(data, dict):
+            raise ValidationError(f"{cls.__name__}: expected a mapping")
+        return cls(**data)
+
     def model_dump(self) -> dict[str, Any]:
         def dump(v: Any) -> Any:
             if isinstance(v, BaseModel):

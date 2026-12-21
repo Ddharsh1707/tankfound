@@ -118,7 +118,7 @@ def test_shell_courses_must_match_shell_height():
 
 def test_unsupported_method_runs_no_checks():
     inp = preset()
-    inp.meta.method = "raft"
+    inp.meta.method = "not_a_method"
     r = run_design(inp)
     assert r["method_supported"] is False and r["checks"][0]["status"] == "NOT_CHECKED"
 

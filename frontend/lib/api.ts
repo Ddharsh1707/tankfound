@@ -98,7 +98,7 @@ const hosted = {
     const [hash, res, d] = await Promise.all([engineCall<string>("hash", inp), engineCall<RunResult>("run", inp), db()]);
     const id = (crypto.randomUUID?.() ?? String(Date.now())).replace(/-/g, "");
     await d.doc(`runs/${id}`).set({
-      id, created_at: new Date().toISOString(), engine_version: "0.4.0 (browser)", note,
+      id, created_at: new Date().toISOString(), engine_version: "0.5.0 (browser)", note,
       tank_id: inp.meta.tank_id, revision: inp.meta.revision, input_snapshot_sha256: hash,
       summary: res.summary, input_snapshot: JSON.stringify(inp),
     });

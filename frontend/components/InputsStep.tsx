@@ -1,6 +1,6 @@
 "use client";
 import { z } from "zod";
-import type { DesignInput, FieldDef, Schema, TableValue } from "@/lib/types";
+import { forMethod, type DesignInput, type FieldDef, type Schema, type TableValue } from "@/lib/types";
 import { SUGGESTED_SOURCE } from "@/lib/api";
 import { Button, Card } from "./ui";
 
@@ -28,7 +28,7 @@ export function InputsStep({ schema, input, setInput, serverErrors }: {
   const verifyGroup = (g: string, on: boolean) =>
     setInput((d) => {
       const values = { ...d.values };
-      schema.fields.filter((f) => f.group === g).forEach((f) => {
+      schema.fields.filter((f) => f.group === g && forMethod(f.methods, d.meta.method)).forEach((f) => {
         if (values[f.key]?.value !== null && values[f.key]?.value !== undefined && values[f.key]?.value !== "")
           values[f.key] = { ...values[f.key], verified: on };
       });
@@ -40,9 +40,11 @@ export function InputsStep({ schema, input, setInput, serverErrors }: {
       <p className="text-sm text-steel">
         Enter every value with its source. Tick <b>Verified</b> only when the value is checked against the source document.
         Empty fields are never filled in by the software; the checks that need them show as <i>Not checked</i>.
+        Only the fields the selected foundation method uses are shown.
       </p>
       {schema.groups.map((g) => {
-        const fields = schema.fields.filter((f) => f.group === g.key);
+        const fields = schema.fields.filter((f) => f.group === g.key && forMethod(f.methods, input.meta.method));
+        if (fields.length === 0) return null;
         return (
           <Card key={g.key} title={g.label} right={
             <div className="flex gap-1"><Button kind="ghost" onClick={() => verifyGroup(g.key, true)}>Verify all filled</Button></div>}>

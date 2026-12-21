@@ -6,7 +6,7 @@ import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { Geometry, Ring } from "@/lib/types";
 
-export type PartStatus = Partial<Record<"ringwall" | "footing" | "anchors" | "ground", "FAIL" | "OK">>;
+export type PartStatus = Partial<Record<"ringwall" | "footing" | "anchors" | "ground" | "piles", "FAIL" | "OK">>;
 
 const COL = {
   concrete: "#b8bcc2", pcc: "#8d939b", fill: "#c9b48a", shell: "#5f7894", roof: "#4c6580",
@@ -125,9 +125,10 @@ function CameraRig({ view, g, nonce }: { view: View; g: Geometry; nonce: number 
     const c = controls as unknown as OrbitControlsImpl | null;
     let pos: number[] = [...VIEWS[view].pos], tgt: number[] = [...VIEWS[view].target];
     if (view === "detail") {
-      const f = g.rings.find((r) => r.name === "footing");
+      const f = g.rings.find((r) => r.name === "footing") ?? g.rings.find((r) => r.name === "ringwall");
+      const raft = g.rings.find((r) => r.name === "raft");
       const x = f ? (f.r_in + f.r_out) / 2 : (g.shell?.r ?? 10);
-      const y = f ? f.y0 + 1 : 0;
+      const y = f ? f.y0 + 1 : raft ? raft.y1 : 0;
       pos = [x, y + 0.6, 7.5]; tgt = [x, y, 0];
     }
     camera.position.set(pos[0], pos[1], pos[2]);
@@ -154,7 +155,7 @@ export default function TankModel({ g, status, statusNote }: { g: Geometry; stat
   const ringColor = (r: Ring) => {
     if (colourByStatus) {
       if (r.name === "ringwall" && status.ringwall === "FAIL") return COL.fail;
-      if (r.name === "footing" && status.footing === "FAIL") return COL.fail;
+      if ((r.name === "footing" || r.name === "raft") && status.footing === "FAIL") return COL.fail;
     }
     return COL[r.kind as keyof typeof COL] ?? COL.concrete;
   };
@@ -166,6 +167,7 @@ export default function TankModel({ g, status, statusNote }: { g: Geometry; stat
       const a = (2 * Math.PI * i) / f.count; return [f.r * Math.cos(a), f.r * Math.sin(a)] as [number, number];
     }));
   }, [g.rebar]);
+  const pileItems = useMemo(() => (g.piles?.positions ?? []).map(([x, z]) => [x, z] as [number, number]), [g.piles]);
   const soilR = g.ground?.extent_r ?? 25;
   const labels: Label[] = useMemo(() => {
     const out: Label[] = [];
@@ -192,6 +194,10 @@ export default function TankModel({ g, status, statusNote }: { g: Geometry; stat
           {show.Foundation && g.rings.map((r) => (
             <Lathe key={r.name} {...r} color={ringColor(r)} section={section} opacity={r.kind === "fill" ? 0.55 : 1} />
           ))}
+          {show.Foundation && g.piles && g.piles.n > 0 && (
+            <Instanced items={pileItems} dia={g.piles.dia} y0={g.piles.y_bottom} y1={g.piles.y_top}
+              color={colourByStatus && status.piles === "FAIL" ? COL.fail : COL.concrete} section={section} />
+          )}
           {show.Foundation && g.pad && (
             <Lathe {...g.pad} color={colourByStatus && status.ground === "FAIL" ? "#e2a49b" : COL.fill} opacity={0.45} section={section} seg={96} />
           )}
@@ -263,7 +269,7 @@ export default function TankModel({ g, status, statusNote }: { g: Geometry; stat
         <div>
           <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-nc">View</div>
           <div className="grid grid-cols-2 gap-1.5">
-            {([["iso", "3D"], ["front", "Front"], ["top", "Top"], ["detail", "Ringwall detail"]] as [View, string][]).map(([k, l]) => (
+            {([["iso", "3D"], ["front", "Front"], ["top", "Top"], ["detail", "Edge detail"]] as [View, string][]).map(([k, l]) => (
               <button key={k} type="button" onClick={() => go(k)}
                 className={`rounded border px-2 py-1.5 ${view === k ? "border-accent bg-[#eaf1f9] text-accent" : "border-line bg-white hover:border-steel"}`}>{l}</button>
             ))}

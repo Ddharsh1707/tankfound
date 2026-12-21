@@ -257,9 +257,21 @@ class Comp:
         return w
 
 
+WALL_ONLY = ("ringwall", "piled_ringwall")   # ringwall with no separate footing
+
+
+def method_of(a: Acc) -> str:
+    return a.inp.meta.method
+
+
 def ringwall(a: Acc) -> dict:
-    b, t, hw, Dft = a.v("footing_b"), a.v("wall_t"), a.v("wall_h"), a.v("footing_D")
-    inner, hs, Df = a.v("inner_proj"), a.v("soil_over_footing"), a.v("Df")
+    t, hw, Df = a.v("wall_t"), a.v("wall_h"), a.v("Df")
+    if method_of(a) in WALL_ONLY:
+        # the wall bears (or sits on piles) directly: no footing, no soil over a projection
+        b, Dft, inner, hs = t, 0.0, 0.0, 0.0
+    else:
+        b, Dft = a.v("footing_b"), a.v("footing_D")
+        inner, hs = a.v("inner_proj"), a.v("soil_over_footing")
     gc, gs = a.v("gamma_c"), a.v("gamma_soil")
     outer = b - t - inner
     if outer < -1e-9:
@@ -346,10 +358,20 @@ def _settle(q_net: float, D: float, Es: float, nu: float, layers_key: tuple, pad
     return ic_v, ie_v, cons_c, cons_e
 
 
-def settlement(a: Acc) -> dict:
+def load_area(a: Acc) -> tuple[float, float, float, str]:
+    """(diameter, gross pressure, founding depth, label) of the loaded circle for settlement."""
+    if method_of(a) == "raft":
+        from .methods import raft
+        rf = raft(a)
+        W = Units.tonne_to_kN(a.v("operating_t")) + rf["W"]
+        return rf["Dr"], W / rf["A"], rf["Df"], "raft"
     D = a.v("D")
-    q_pad = Units.tonne_to_kN(a.v("operating_t")) / (math.pi / 4 * D ** 2)
-    q_net = q_pad - a.v("gamma_soil") * a.v("pad_Df")
+    return D, Units.tonne_to_kN(a.v("operating_t")) / (math.pi / 4 * D ** 2), a.v("pad_Df"), "tank pad"
+
+
+def settlement(a: Acc) -> dict:
+    D, q_pad, Dfl, where = load_area(a)
+    q_net = q_pad - a.v("gamma_soil") * Dfl
     layers, elastic = [], []
     for i, r in enumerate(a.table("soil_layers")):
         def num(k, default=None):
@@ -364,9 +386,9 @@ def settlement(a: Acc) -> dict:
         }.items())))
     layered = all(e[1] is not None and e[2] is not None for e in elastic)
     Es, nu = (0.0, 0.0) if layered else (a.v("Es"), a.v("nu"))
-    ic, ie, cc, ce = _settle(q_net, D, Es, nu, tuple(layers), a.v("pad_Df"), a.v("gwt_depth"),
+    ic, ie, cc, ce = _settle(q_net, D, Es, nu, tuple(layers), Dfl, a.v("gwt_depth"),
                              tuple(elastic) if layered else ())
-    return {"q_pad": q_pad, "q_net": q_net, "imm_c": ic, "imm_e": ie, "cons_c": cc, "cons_e": ce,
+    return {"q_pad": q_pad, "q_net": q_net, "D_load": D, "Df_load": Dfl, "where": where, "imm_c": ic, "imm_e": ie, "cons_c": cc, "cons_e": ce,
             "centre": ic + cc, "edge": ie + ce,
             "imm_method": "layered (Steinbrenner sum, per-layer Es, rigid below last layer)" if layered
             else "homogeneous half-space (single Es; upper bound)"}
@@ -423,7 +445,8 @@ def c_sbc_support(a: Acc) -> CheckResult:
                            "kPa", C.IS6403_BC, "Soil parameters",
                            missing_inputs=[f"plate load test confirmation (IS 1888) of the improved-ground net SBC "
                                            f"{a.v('sbc_net'):.0f} kPa: required before construction"])
-    b, Df, gwt = a.v("footing_b"), a.v("Df"), a.v("gwt_depth")
+    rw = ringwall(a)
+    b, Df, gwt = rw["b"], rw["Df"], a.v("gwt_depth")
     gamma, gsat = a.v("gamma_soil"), a.v("gamma_sat")
     if gwt >= Df + b:
         W = 1.0
@@ -435,7 +458,8 @@ def c_sbc_support(a: Acc) -> CheckResult:
     r = brg.is6403_strip(b, Df, gamma, a.v("cohesion"), a.v("phi"), a.v("shear_mode"), a.v("fs_bearing"),
                          water_factor=W, gamma_above=g_above)
     chk = brg.sbc_consistency_check(a.v("sbc_net"), r)
-    chk.name = "Design SBC supported by IS 6403 shear capacity (under ringwall footing)"
+    chk.name = ("Design SBC supported by IS 6403 shear capacity (under ringwall footing)" if rw["Dft"] > 0
+                else "Design SBC supported by IS 6403 shear capacity (under the ringwall)")
     return chk
 
 
@@ -544,8 +568,17 @@ def c_vert(a: Acc) -> CheckResult:
 
 def quantities(inp: DesignInput, errors: dict) -> dict:
     a = Acc(inp, errors)
+    if inp.meta.method not in ("ringwall_strip", "ringwall"):
+        from .methods import method_quantities
+        return method_quantities(a)
     try:
         rw = ringwall(a)
+        if rw["Dft"] == 0:
+            q = qty.take_off(a.v("D"), rw["b"], 0.0, rw["t"], a.v("wall_h"), 0.0, rw["Df"], 0.0, a.v("pcc_t"),
+                             a.v("pcc_offset"), a.v("work_space"), a.v("cover"), None, None,
+                             (a.v("hoop_bar_dia"), a.v("hoop_bar_count")), (a.v("vert_bar_dia"), a.v("vert_spacing")),
+                             a.v("lap_percent"))
+            return {"lines": q.lines, "missing": [], "unverified_inputs": a.unverified}
         ftg_bar = (a.v("bar_dia"), a.v("spacing"))
         dist = (a.v("dist_bar_dia"), a.v("dist_spacing"))
         hoopb = (a.v("hoop_bar_dia"), a.v("hoop_bar_count"))
@@ -563,21 +596,35 @@ def quantities(inp: DesignInput, errors: dict) -> dict:
 def anchor_concrete(a: Acc, case: str) -> tuple[float, aci.AnchorConcrete, list[CalcStep]]:
     """Factored tension on the most-loaded anchor and its ACI 318 concrete capacities."""
     n = int(a.v("n_anchors"))
-    D, t = a.v("D"), a.v("wall_t")
+    D = a.v("D")
     rb = a.v("bolt_circle") / 2.0
     R = D / 2.0
-    ca_in, ca_out = (rb - (R - t / 2)) * 1000, ((R + t / 2) - rb) * 1000
-    if min(ca_in, ca_out) <= 0:
-        raise ValueError(f"Bolt circle radius {rb:.3f} m is not inside the ringwall (faces at {R - t / 2:.3f} and "
-                         f"{R + t / 2:.3f} m). Move the bolt circle or the wall.")
     hef = a.v("anchor_embedment") * 1000
-    depth = (a.v("wall_h") + a.v("footing_D")) * 1000 - a.v("cover")
-    if hef > depth:
-        raise ValueError(f"Embedment {hef:.0f} mm exceeds ringwall + footing depth less cover ({depth:.0f} mm)")
+    if method_of(a) in ("raft", "piled_raft"):
+        from .methods import raft
+        rf = raft(a)
+        ca_out = (rf["Dr"] / 2 - rb) * 1000
+        ca_in = 10.0 * hef          # continuous slab inward: no edge on that side
+        if ca_out <= 0:
+            raise ValueError(f"Bolt circle radius {rb:.3f} m is outside the raft (radius {rf['Dr'] / 2:.3f} m)")
+        depth = rf["t"] * 1000 - a.v("cover")
+        if hef > depth:
+            raise ValueError(f"Embedment {hef:.0f} mm exceeds raft thickness less cover ({depth:.0f} mm)")
+        per_face, As_r, bars_note = 0, 0.0, "none assumed in a raft (plain-concrete breakout governs)"
+    else:
+        t = a.v("wall_t")
+        ca_in, ca_out = (rb - (R - t / 2)) * 1000, ((R + t / 2) - rb) * 1000
+        if min(ca_in, ca_out) <= 0:
+            raise ValueError(f"Bolt circle radius {rb:.3f} m is not inside the ringwall (faces at {R - t / 2:.3f} and "
+                             f"{R + t / 2:.3f} m). Move the bolt circle or the wall.")
+        depth = (a.v("wall_h") + ringwall(a)["Dft"]) * 1000 - a.v("cover")
+        if hef > depth:
+            raise ValueError(f"Embedment {hef:.0f} mm exceeds ringwall + footing depth less cover ({depth:.0f} mm)")
+        sv = a.v("vert_spacing")
+        per_face = 2 * math.floor(0.5 * hef / sv) + 1
+        As_r = 2 * per_face * math.pi * a.v("vert_bar_dia") ** 2 / 4
+        bars_note = f"2 x {per_face} x pi x {a.v('vert_bar_dia')}^2/4"
     s_mm = math.pi * a.v("bolt_circle") * 1000 / n
-    sv = a.v("vert_spacing")
-    per_face = 2 * math.floor(0.5 * hef / sv) + 1
-    As_r = 2 * per_face * math.pi * a.v("vert_bar_dia") ** 2 / 4
     tb = c_anchor(case)(a).demand
     Nua = a.v("lf_anchor") * tb
     cap = aci.capacity(hef, ca_in, ca_out, s_mm, a.v("fck"), a.v("anchor_abrg"),
@@ -587,7 +634,7 @@ def anchor_concrete(a: Acc, case: str) -> tuple[float, aci.AnchorConcrete, list[
            CalcStep("Edge distances", "ca", "bolt circle vs wall faces", f"inner {ca_in:.0f} mm, outer {ca_out:.0f} mm",
                     min(ca_in, ca_out), "mm", C.STATICS),
            CalcStep("Anchor reinforcement near anchor", "As,ar", "2 faces x (2 floor(0.5 hef/s) + 1) bars",
-                    f"2 x {per_face} x pi x {a.v('vert_bar_dia')}^2/4", As_r, "mm2", C.ACI_17_REINF)]
+                    bars_note, As_r, "mm2", C.ACI_17_REINF)]
     return Nua, cap, pre
 
 
@@ -646,8 +693,9 @@ def c_uplift(a: Acc) -> CheckResult:
 def c_settle(which: str) -> Callable[[Acc], CheckResult]:
     def fn(a: Acc) -> CheckResult:
         s = settlement(a)
-        steps = [CalcStep("Net pad pressure", "q_net", "q_pad - gamma Df_pad",
-                          f"{s['q_pad']:.1f} - {a.v('gamma_soil')} x {a.v('pad_Df')}", s["q_net"], "kPa", C.STATICS),
+        steps = [CalcStep(f"Net pressure under the {s['where']}", "q_net", "q_gross - gamma Df",
+                          f"{s['q_pad']:.1f} - {a.v('gamma_soil')} x {s['Df_load']} (loaded diameter {s['D_load']:.2f} m)",
+                          s["q_net"], "kPa", C.STATICS),
                  CalcStep("Immediate settlement (centre)", "Si,c", "elastic, flexible circle", s["imm_method"],
                           s["imm_c"], "mm", C.IS8009_IMM),
                  CalcStep("Immediate (edge)", "Si,e", "(2/pi) Si,c", "", s["imm_e"], "mm", C.IS8009_IMM),
@@ -671,7 +719,26 @@ def c_settle(which: str) -> Callable[[Acc], CheckResult]:
 NOT_IMPLEMENTED: list[tuple[str, str, str]] = []
 
 
+def anchor_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckResult]]]:
+    n = None
+    fv = inp.values.get("n_anchors")
+    if fv is not None and fv.value not in (None, ""):
+        try:
+            n = int(float(fv.value))
+        except ValueError:
+            n = None
+    if n == 0:
+        return [("ANCH-J", "Anchorage ratio J (unanchored)", c_j)]
+    return [("ANCH-SEISMIC", "Peak anchor tension, seismic", c_anchor("seismic")),
+            ("ANCH-WIND", "Peak anchor tension, wind (empty)", c_anchor("wind")),
+            ("ANCH-CONC", "Anchor concrete breakout (ACI 318)", c_anchor_concrete("breakout")),
+            ("ANCH-PULL", "Anchor pull-out / blowout (ACI 318)", c_anchor_concrete("pullout"))]
+
+
 def check_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckResult]]]:
+    if inp.meta.method != "ringwall_strip":
+        from .methods import plan_for
+        return plan_for(inp)
     n = None
     fv = inp.values.get("n_anchors")
     if fv is not None and fv.value not in (None, ""):
@@ -790,9 +857,11 @@ def warnings_for(inp: DesignInput, errors: dict) -> list[str]:
     except (Missing, ValueError, ArithmeticError):
         pass
     try:
+        if inp.meta.method not in ("ringwall_strip", "ringwall"):
+            raise ValueError("no strip")
         qmax, qmin, _, _ = strip_pressure(a, "seismic")
         if qmin == 0:
-            w.append("Seismic case: footing in partial contact (e > b/6).")
+            w.append("Seismic case: footing / ringwall in partial contact (e > b/6).")
     except (Missing, ValueError, ArithmeticError):
         pass
     return w
@@ -827,9 +896,12 @@ def run_design(inp: DesignInput, explain: bool = True) -> dict:
     return result
 
 
-def run_checks(inp: DesignInput) -> list[CheckResult]:
+def run_checks(inp: DesignInput, skip: tuple[str, ...] = ()) -> list[CheckResult]:
+    """All checks of the plan; `skip` drops check ids by prefix (the optimiser skips ground checks
+    such as settlement while it searches, and verifies the final design with every check)."""
     errors = validate_inputs(inp)
-    return [_run_one(inp, errors, cid, name, fn) for cid, name, fn in check_plan(inp)]
+    return [_run_one(inp, errors, cid, name, fn) for cid, name, fn in check_plan(inp)
+            if not (skip and cid.startswith(skip))]
 
 
 def _summary(checks: list[CheckResult]) -> dict:

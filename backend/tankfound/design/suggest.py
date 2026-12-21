@@ -35,6 +35,45 @@ VARIABLES_FOR = [
     ("RW-VERT", ["vert_spacing", "vert_bar_dia"]),
 ]
 
+METHOD_VARIABLES = {
+    "ringwall": [
+        ("BRG-RW", ["wall_t"]), ("OVT-ANCH", ["wall_t"]), ("UPL-GLOBAL", ["wall_t"]),
+    ],
+    "raft": [
+        ("RAFT-BRG", ["raft_proj"]), ("RAFT-ECC", ["raft_proj"]),
+        ("RAFT-FLEX-BOT", ["raft_bot_spacing", "raft_bot_dia", "raft_t"]),
+        ("RAFT-FLEX-TOP", ["raft_top_spacing", "raft_top_dia", "raft_t"]),
+        ("RAFT-SHEAR", ["raft_t"]), ("UPL-GLOBAL", ["raft_t", "raft_proj"]), ("OVT-ANCH", ["raft_proj"]),
+        ("ANCH-CONC", []),
+    ],
+    "piled_ringwall": [
+        ("PILE-", ["n_piles"]), ("UPL-GLOBAL", ["n_piles"]),
+        ("RB-FLEX-SUPPORT", ["beam_top_n", "beam_top_dia", "n_piles"]),
+        ("RB-FLEX-SPAN", ["beam_bot_n", "beam_bot_dia", "n_piles"]),
+        ("RB-SHEAR-MAX", ["n_piles", "wall_t"]), ("RB-SHEAR", ["stirrup_spacing", "n_piles"]),
+        ("RW-TENSION", ["wall_t", "hoop_bar_count"]),
+    ],
+    "piled_raft": [
+        ("PILE-SET", []), ("PILE-", ["pile_spacing"]), ("UPL-GLOBAL", ["raft_t", "pile_spacing"]),
+        ("RAFT-PUNCH", ["raft_t", "pile_spacing"]),
+        ("RAFT-FLAT-TOP", ["raft_top_spacing", "raft_top_dia", "raft_t"]),
+        ("RAFT-FLAT-BOT", ["raft_bot_spacing", "raft_bot_dia", "raft_t"]),
+        ("ANCH-CONC", []),
+    ],
+    "other": [],
+}
+
+
+def variables_for(method: str, check_id: str) -> list[str]:
+    """Design variables that can fix a check, for the selected foundation method."""
+    for p, v in METHOD_VARIABLES.get(method, []):
+        if check_id.startswith(p):
+            return v
+    if check_id.startswith(("PILE-", "RAFT-", "RB-")):
+        return []
+    return next((v for p, v in VARIABLES_FOR if check_id.startswith(p)), [])
+
+
 SUGGESTED_SOURCE = "Suggested by design engine; engineer to approve"
 
 
@@ -95,21 +134,38 @@ def _candidates(inp: DesignInput, var: str) -> Iterator[dict[str, float]]:
             # founding level and top of concrete stay fixed: wall and soil cover shorten
             yield {"footing_D": cur + d, "wall_h": wall_h - d, "soil_over_footing": max(soil - d, 0.0)}
             n += 1
-    elif var in ("spacing", "vert_spacing"):
+    elif var in ("spacing", "vert_spacing", "raft_bot_spacing", "raft_top_spacing", "stirrup_spacing"):
         lo = _limit(inp, var, "min", 75.0 if var == "spacing" else 100.0)
         for s in SPACINGS:
             if lo - 1e-9 <= s < cur - 1e-9:
                 yield {var: s}
-    elif var in ("bar_dia", "hoop_bar_dia", "vert_bar_dia"):
+    elif var in ("bar_dia", "hoop_bar_dia", "vert_bar_dia", "raft_bot_dia", "raft_top_dia", "beam_bot_dia",
+                 "beam_top_dia"):
         for dia in BAR_DIAS:
             if cur + 1e-9 < dia <= _limit(inp, var, "max", 32.0) + 1e-9:
                 yield {var: dia}
-    elif var == "hoop_bar_count":
+    elif var in ("hoop_bar_count", "beam_bot_n", "beam_top_n"):
         n = int(cur) + 2
         while n <= hi + 1e-9:
-            yield {"hoop_bar_count": float(n)}
+            yield {var: float(n)}
             n += 2
-    elif var in ("anchor_embedment", "anchor_abrg"):
+    elif var == "pile_spacing":
+        lo = max(fd.bounds[0], _limit(inp, var, "min", fd.bounds[0]))
+        n = 1
+        while cur - n * fd.step >= lo - 1e-9:
+            yield {var: round(cur - n * fd.step, 4)}
+            n += 1
+    elif var == "n_piles":
+        n = int(cur) + 4
+        while n <= hi + 1e-9:
+            yield {var: float(n)}
+            n += 4
+    elif var == "wall_t" and inp.meta.method != "ringwall_strip":
+        n = 1
+        while cur + n * fd.step <= hi + 1e-9:
+            yield {"wall_t": cur + n * fd.step}
+            n += 1
+    elif var in ("anchor_embedment", "anchor_abrg", "raft_t", "raft_proj"):
         n = 1
         while cur + n * fd.step <= hi + 1e-9:
             yield {var: cur + n * fd.step}
@@ -237,7 +293,7 @@ def suggest(inp: DesignInput) -> list[dict]:
     for c in run_checks(inp):
         if c.status is not Status.FAIL:
             continue
-        variables = next((v for p, v in VARIABLES_FOR if c.check_id.startswith(p)), [])
+        variables = variables_for(inp.meta.method, c.check_id)
         options = [o for o in (_search(inp, c.check_id, v) for v in variables) if o]
         out.append({"check_id": c.check_id, "name": c.name, "options": options, "targets": _targets(inp, c),
                     "no_design_variable": not variables,
@@ -273,7 +329,7 @@ def auto_design(inp: DesignInput, max_rounds: int = 12) -> dict:
                  (c.status is Status.NOT_CHECKED and any(m.startswith("error:") for m in c.missing_inputs))]
     rec = []
     ground = [c.check_id for c in remaining if c.check_id.startswith(("BRG-PAD", "SET", "BRG-SBC", "BRG-RW"))]
-    if ground:
+    if ground and inp.meta.method in ("ringwall_strip", "ringwall"):
         rec.append("The remaining failures are governed by the ground, not by the ringwall dimensions. A ringwall on "
                    "the existing ground is not feasible. Options: improve the ground to the targets shown for each "
                    "check and rerun with the improved-ground parameters, or select a piled ringwall / piled raft.")

@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { api, download, HOSTED, SUGGESTED_SOURCE } from "@/lib/api";
 import { onEngineProgress } from "@/lib/engine-browser";
 import { DocImport, OptimisePanel, Revisions } from "@/components/Extras";
-import type { AutoResult, DesignInput, Geometry, RunResult, Schema, Suggestion, SuggestionOption } from "@/lib/types";
+import { forMethod, type AutoResult, type DesignInput, type Geometry, type RunResult, type Schema, type Suggestion, type SuggestionOption } from "@/lib/types";
 import type { PartStatus } from "@/components/TankModel";
 
 const TankModel = dynamic(() => import("@/components/TankModel"), {
@@ -56,8 +56,9 @@ export default function Home({ initial }: { initial?: Snapshot } = {}) {
     if (!result || stale) return {};
     const failed = (p: string[]) => result.checks.some((c) => c.status === "FAIL" && p.some((x) => c.check_id.startsWith(x)));
     return {
-      ringwall: failed(["RW-"]) ? "FAIL" : "OK",
-      footing: failed(["FTG-", "BRG-RW", "BRG-SBC", "UPL-"]) ? "FAIL" : "OK",
+      ringwall: failed(["RW-", "RB-"]) ? "FAIL" : "OK",
+      footing: failed(["FTG-", "BRG-RW", "BRG-SBC", "UPL-", "RAFT-"]) ? "FAIL" : "OK",
+      piles: failed(["PILE-"]) ? "FAIL" : "OK",
       anchors: failed(["ANCH-"]) ? "FAIL" : "OK",
       ground: failed(["BRG-PAD", "SET-"]) ? "FAIL" : "OK",
     };
@@ -145,7 +146,7 @@ export default function Home({ initial }: { initial?: Snapshot } = {}) {
   };
 
   const tabs: [Tab, string][] = [["method", "1 · Project & method"], ["inputs", "2 · Design inputs"], ["results", "3 · Checks & suggestions"], ["model", "4 · 3D model"], ["revisions", "5 · Revisions"]];
-  const missingCount = input && schema ? schema.fields.filter((f) => { const v = input.values[f.key]?.value; return v === null || v === undefined || v === ""; }).length : 0;
+  const missingCount = input && schema ? schema.fields.filter((f) => { if (!forMethod(f.methods, input.meta.method)) return false; const v = input.values[f.key]?.value; return v === null || v === undefined || v === ""; }).length : 0;
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-24 pt-6 md:px-8">
@@ -217,7 +218,7 @@ export default function Home({ initial }: { initial?: Snapshot } = {}) {
         <div className={tab === "model" ? "" : "hidden"}>
           <TankModel g={geom} status={partStatus}
             statusNote={!result ? "Run the checks to colour failing parts." : stale ? "Inputs changed since the last run: colours are off until you rerun." :
-              "Red: ringwall (hoop / tension / vertical steel), footing (bearing, flexure, shear, uplift), anchors, or tank pad and soil (pad bearing, settlement)."} />
+              "Red: ringwall (hoop / tension / steel, beam between piles), footing or raft (bearing, flexure, shear, punching, uplift), piles (compression, tension, lateral), anchors, or tank pad and soil (pad bearing, settlement)."} />
         </div>
       )}
     </div>

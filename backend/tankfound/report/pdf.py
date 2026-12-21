@@ -26,7 +26,7 @@ from .. import __version__
 from ..core import clauses as C
 from ..design.geometry import geometry
 from ..design.run import DesignInput, run_design
-from ..design.schema import FIELDS, GROUPS, TABLES
+from ..design.schema import FIELDS, GROUPS, METHODS, TABLES
 
 INK = colors.HexColor("#14181f")
 STEEL = colors.HexColor("#3b4656")
@@ -100,15 +100,46 @@ def P(text: str, style: ParagraphStyle = CELL) -> Paragraph:
     return Paragraph(text, style)
 
 
+METHOD_LIMITS = {
+    "ringwall_strip": ["Ringwall strip treated as straight for bearing and footing design (D >> b).",
+                       "Inner footing projection carries the liquid head and the pad fill up to the top of the ringwall."],
+    "ringwall": ["The ringwall bears directly on the soil and is treated as a straight strip of width t for bearing."],
+    "raft": ["Raft bearing by the rigid method (P/A + M/Z). Raft bending: axisymmetric plate on Winkler springs "
+             "(finite elements) or a rigid free plate (closed form), operating and hydrotest only; the seismic "
+             "overturning moment is not in the plate model and the edge zone needs a separate seismic bending check.",
+             "Modulus of subgrade reaction ks is a geotechnical input; results are sensitive to it.",
+             "Minimum steel 0.12% applied to each face (conservative)."],
+    "piled_ringwall": ["Piles on the ringwall centreline, rigid ring: pile load = line load x pi D / n (+ overturning "
+                       "share 4 M / (n D)). Pile capacities are geotechnical inputs.",
+                       "The ringwall spans between piles as a closed ring of equal spans (support wL^2/12, span "
+                       "wL^2/24); curvature torsion is neglected; deep-beam action to be confirmed where L/D < 2.5.",
+                       "All base shear is assigned to the piles. The tank floor rests on the pad: pad bearing and "
+                       "settlement of the soil inside the ring are still checked."],
+    "piled_raft": ["Piles carry the full load (raft-soil contact ignored, conservative). Square pile grid inside "
+                   "the raft edge distance; pile loads by rigid-cap statics.",
+                   "Raft between piles designed as an interior flat-slab panel (IS 456 direct design method); "
+                   "panels under the shell line load and at the raft edge need separate design.",
+                   "Pile group settlement to be confirmed by the geotechnical engineer."],
+    "other": ["Only tank-level checks (anchor steel, sliding) are automated; the foundation is engineer-defined."],
+}
+
+
 # ------------------------------------------------------------------ drawing
 def section_drawing(g: dict, width: float = 170 * mm, height: float = 115 * mm) -> Optional[Drawing]:
     rings = {r["name"]: r for r in g.get("rings", [])}
-    if "footing" not in rings or "ringwall" not in rings:
+    w = rings.get("ringwall") or rings.get("raft")
+    if w is None:
         return None
-    f, w = rings["footing"], rings["ringwall"]
+    f = rings.get("footing") or w                   # widest member at the founding level
     pcc = rings.get("PCC")
-    x0, x1 = f["r_in"] - 2.2, f["r_out"] + 1.6
-    y0 = (pcc["y0"] if pcc else f["y0"]) - 0.6
+    if "raft" in rings:
+        R = (g.get("shell") or {}).get("r", w["r_out"] - 1.0)
+        x0, x1 = R - 4.0, w["r_out"] + 1.6
+    else:
+        x0, x1 = f["r_in"] - 2.2, f["r_out"] + 1.6
+    piles = g.get("piles") or {}
+    pile_top = piles.get("y_top")
+    y0 = min((pcc["y0"] if pcc else f["y0"]), (pile_top - 2.0) if pile_top is not None else 0.0) - 0.6
     y1 = w["y1"] + 1.4
     sc = min(width / (x1 - x0), height / (y1 - y0))
     X = lambda x: (x - x0) * sc
@@ -127,11 +158,21 @@ def section_drawing(g: dict, width: float = 170 * mm, height: float = 115 * mm) 
         d.add(Rect(X(max(pad["r_in"], x0)), Y(pad["y0"]), (pad["r_out"] - max(pad["r_in"], x0)) * sc,
                    (pad["y1"] - pad["y0"]) * sc, fillColor=colors.HexColor("#eadfc8"), strokeColor=None))
         d.add(String(X(x0 + 0.1), Y(pad["y1"]) - 8, "tank pad fill", fontSize=6, fontName="Helvetica", fillColor=STEEL))
+    if pile_top is not None:
+        dp = piles["dia"]
+        for x, z in piles.get("positions", []):
+            if abs(z) < 1e-6 and x0 <= x <= x1:
+                d.add(Rect(X(x - dp / 2), Y(pile_top - 2.0), dp * sc, 2.0 * sc,
+                           fillColor=colors.HexColor("#c9cdd2"), strokeColor=INK, strokeWidth=0.5))
+                d.add(String(X(x), Y(pile_top - 2.0) - 7, f"pile dia {dp:.2f} m", fontSize=5.6, fontName="Helvetica",
+                             fillColor=STEEL, textAnchor="middle"))
     if pcc:
-        d.add(Rect(X(pcc["r_in"]), Y(pcc["y0"]), (pcc["r_out"] - pcc["r_in"]) * sc, (pcc["y1"] - pcc["y0"]) * sc,
+        xa = max(pcc["r_in"], x0)
+        d.add(Rect(X(xa), Y(pcc["y0"]), (pcc["r_out"] - xa) * sc, (pcc["y1"] - pcc["y0"]) * sc,
                    fillColor=colors.HexColor("#9aa1aa"), strokeColor=INK, strokeWidth=0.4))
-    for r in (f, w):
-        d.add(Rect(X(r["r_in"]), Y(r["y0"]), (r["r_out"] - r["r_in"]) * sc, (r["y1"] - r["y0"]) * sc,
+    for r in ({id(f): f, id(w): w}).values():
+        xa = max(r["r_in"], x0)
+        d.add(Rect(X(xa), Y(r["y0"]), (r["r_out"] - xa) * sc, (r["y1"] - r["y0"]) * sc,
                    fillColor=colors.HexColor("#c9cdd2"), strokeColor=INK, strokeWidth=0.7))
     rb = g.get("rebar") or {}
     for h in rb.get("hoops", []):
@@ -172,7 +213,7 @@ def section_drawing(g: dict, width: float = 170 * mm, height: float = 115 * mm) 
 def input_rows(inp: DesignInput, group: str) -> list[list]:
     rows = [["Parameter", "Value", "Unit", "Source / reference", "Verified"]]
     for f in FIELDS:
-        if f.group != group:
+        if f.group != group or (f.methods and inp.meta.method not in f.methods):
             continue
         fv = inp.values.get(f.key)
         val = "– (not given)" if fv is None or fv.value in (None, "") else fv.value
@@ -271,7 +312,7 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
           Paragraph(f"Foundation design: tank {esc(meta.get('tank_id', ''))}{esc(title_suffix)}",
                     ParagraphStyle("T", parent=H1, fontSize=20, leading=24)),
           P(esc(meta.get("project_name", "")), BODY), Spacer(1, 10)]
-    s.append(tbl([["Document", doc_no], ["Revision", meta.get("revision", "")], ["Foundation method", meta.get("method", "")],
+    s.append(tbl([["Document", doc_no], ["Revision", meta.get("revision", "")], ["Foundation method", next((m.label for m in METHODS if m.key == meta.get("method")), meta.get("method", ""))],
                   ["Generated", now], ["Engine", f"tankfound {__version__}{(' · git ' + git_sha[:8]) if git_sha else ''}"],
                   ["Input snapshot SHA-256", P(h, MONO)],
                   ["Result", P(f"PASS {counts['PASS']} · REVIEW {counts['REVIEW']} · FAIL {counts['FAIL']} · NOT CHECKED {counts['NOT_CHECKED']}")]],
@@ -290,7 +331,7 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
                  header=False))
     # ---------------- 2 design basis
     s.append(Paragraph("2. Design basis", H1))
-    basis = [f"Foundation method: <b>{esc(meta.get('method'))}</b>.",
+    basis = [f"Foundation method: <b>{esc(next((m.label for m in METHODS if m.key == meta.get('method')), meta.get('method')))}</b>.",
              "Status legend: PASS = numbers pass and every input and clause is verified; REVIEW = numbers pass but rest on "
              "unverified inputs or clauses; FAIL = numbers fail; NOT CHECKED = input missing or check not applicable.",
              "Statuses are computed from the numbers by the engine; no status is typed in."]
@@ -310,9 +351,12 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
     # ---------------- 4-7 inputs
     for num, title, groups in ((4, "Tank input data", ("tank", "product")), (5, "Vendor input data", ("vendor",)),
                                (6, "Geotechnical and site data", ("geotech", "seismic", "wind")),
-                               (7, "Foundation dimensions and materials", ("foundation", "ringwall", "anchors"))):
+                               (7, "Foundation dimensions and materials",
+                                ("foundation", "raft", "piles", "ringbeam", "ringwall", "anchors"))):
         s.append(Paragraph(f"{num}. {title}", H1))
         for gk in groups:
+            if len(input_rows(inp, gk)) == 1:
+                continue                      # group not used by this foundation method
             s.append(Paragraph(dict(GROUPS)[gk], H2))
             s.append(tbl(input_rows(inp, gk), [52 * mm, 24 * mm, 14 * mm, 72 * mm, 13 * mm]))
         if num == 4 and inp.shell_courses.rows:
@@ -332,9 +376,10 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
         if num == 7:
             dr = section_drawing(g)
             if dr:
-                s.append(KeepTogether([Paragraph("Ringwall cross-section (drawn from the engine geometry, to scale)", H2),
+                s.append(KeepTogether([Paragraph("Foundation cross-section at the shell (drawn from the engine geometry, "
+                                                 "to scale)", H2),
                                        dr, P("Red dots: hoop bars. Black: anchor bolt with head. Blue: tank shell line. "
-                                             "Levels in m relative to FGL.", SMALL)]))
+                                             "Piles drawn to the first 2 m only. Levels in m relative to FGL.", SMALL)]))
         s.append(PageBreak())
     # ---------------- 8 load combinations
     s.append(Paragraph("8. Load cases and combinations", H1))
@@ -363,11 +408,15 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
     sections = [(12, "Soil bearing capacity", ("BRG-",)), (13, "Settlement", ("SET-",)),
                 (14, "Anchorage and uplift on anchors", ("ANCH-",)),
                 (15, "Sliding and overturning", ("SEIS-SLIDE", "WIND-SLIDE", "OVT-")),
-                (16, "Ringwall design", ("RW-",)), (17, "Footing reinforcement design", ("FTG-",)),
+                (16, "Ringwall design", ("RW-", "RB-")),
+                (17, "Footing, raft and pile design", ("FTG-", "RAFT-", "PILE-", "FOUNDATION")),
                 (18, "Buoyancy and global uplift", ("UPL-",))]
     for num, title, pref in sections:
         s.append(Paragraph(f"{num}. {title}", H1))
-        for c in by_prefix(*pref):
+        found = by_prefix(*pref)
+        if not found:
+            s.append(P("Not applicable to the selected foundation method.", NOTE))
+        for c in found:
             s += check_block(c)
     # ---------------- 19 quantities
     s.append(Paragraph("19. Quantities", H1))
@@ -403,10 +452,13 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
             s.append(tbl(rows, [70 * mm, 40 * mm, 40 * mm]))
         if optimisation.get("ranking"):
             s.append(Paragraph("Best candidates (objective: %s)" % esc(optimisation.get("objective", "")), H2))
-            rows = [["Rank", "Wall t (m)", "Footing D (m)", "Footing b (m)", "Objective"]] + [
-                [str(i + 1), fmt(r["wall_t"]), fmt(r["footing_D"]), fmt(r["footing_b"]), fmt(r["value"])]
+            keys = [k for k in optimisation["ranking"][0] if k != "value"]
+            lab = {f.key: f"{f.label} ({f.unit})" for f in FIELDS}
+            rows = [["Rank"] + [P(esc(lab.get(k, k)), SMALL) for k in keys] + ["Objective"]] + [
+                [str(i + 1)] + [fmt(r.get(k)) for k in keys] + [fmt(r["value"])]
                 for i, r in enumerate(optimisation["ranking"])]
-            s.append(tbl(rows, [15 * mm, 30 * mm, 30 * mm, 30 * mm, 40 * mm]))
+            w_ = 120 * mm / max(len(keys), 1)
+            s.append(tbl(rows, [15 * mm] + [w_] * len(keys) + [40 * mm]))
         for alt in optimisation.get("alternatives", []):
             s.append(P("• " + esc(alt), BODY))
     else:
@@ -435,14 +487,14 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
     lims = [
         "Seismic spectral coefficients Ai, Ac are inputs; the mapping from IS 1893 / API Annex E is not computed by the engine.",
         "Wind load uses a uniform design pressure at the tank top over the projected shell area (conservative).",
-        "Ringwall strip treated as straight for bearing and footing design (D >> b).",
-        "Inner footing projection carries the liquid head and the pad fill up to the top of the ringwall.",
+    ] + METHOD_LIMITS.get(inp.meta.method, []) + [
         "Settlement: Boussinesq stresses under a flexible circle; immediate settlement by a layered (Steinbrenner) sum "
         "with rigid base below the last layer when per-layer Es is given, otherwise a half-space upper bound; "
         "consolidation by 1-D theory per sublayer. Settlement results are estimates pending geotechnical acceptance.",
-        "Anchor concrete capacity per ACI 318-19 Ch. 17 for cast-in headed anchors; f'c = 0.8 fck; the ringwall is treated "
-        "as a member with two free edges; anchor reinforcement taken as vertical wall bars within 0.5 hef of the anchor and "
-        "assumed fully developed both sides of the breakout surface (to be detailed).",
+        "Anchor concrete capacity per ACI 318-19 Ch. 17 for cast-in headed anchors; f'c = 0.8 fck. In a ringwall the wall is "
+        "a member with two free edges and anchor reinforcement is the vertical wall bars within 0.5 hef of the anchor, "
+        "assumed fully developed both sides of the breakout surface (to be detailed). In a raft only the outer edge "
+        "limits breakout and no anchor reinforcement is assumed.",
         "IS 456 Table 19 tau_c values and all clause references are transcribed for verification, not taken as authority.",
     ]
     s.append(Paragraph("Assumed input values (replace with project data)", H2))

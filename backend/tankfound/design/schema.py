@@ -26,6 +26,7 @@ class FieldDef:
     bounds: Optional[tuple[float, float]] = None
     step: Optional[float] = None
     needs_source_if_not: Optional[float] = None  # e.g. increase factor != 1 needs a source
+    methods: tuple[str, ...] = ()          # foundation methods that use this field (empty = all)
 
 
 GROUPS = [
@@ -36,6 +37,9 @@ GROUPS = [
     ("wind", "Wind (IS 875 Part 3) - used when the vendor wind moment/shear is not given"),
     ("geotech", "Geotechnical data"),
     ("foundation", "Foundation geometry and materials"),
+    ("raft", "RCC raft"),
+    ("piles", "Piles (capacities from the geotechnical report / pile load tests)"),
+    ("ringbeam", "Ringwall spanning between piles"),
     ("ringwall", "Ringwall reinforcement"),
     ("anchors", "Anchor bolts"),
     ("quantities", "Quantity take-off"),
@@ -44,6 +48,10 @@ GROUPS = [
 ]
 
 F = FieldDef
+STRIP = ("ringwall_strip",)
+WALL = ("ringwall_strip", "ringwall", "piled_ringwall")
+RAFTS = ("raft", "piled_raft")
+PILED = ("piled_ringwall", "piled_raft")
 FIELDS: list[FieldDef] = [
     # tank
     F("D", "tank", "Tank diameter", "m"),
@@ -101,34 +109,71 @@ FIELDS: list[FieldDef] = [
     F("Es", "geotech", "Elastic modulus for immediate settlement", "kPa"),
     F("nu", "geotech", "Poisson's ratio", "-", kind="fraction"),
     F("gwt_depth", "geotech", "Design groundwater depth below FGL", "m", kind="nonneg"),
-    F("pad_Df", "geotech", "Tank pad founding depth below FGL", "m", kind="nonneg"),
+    F("pad_Df", "geotech", "Tank pad founding depth below FGL", "m", kind="nonneg", methods=("ringwall_strip", "ringwall", "raft", "piled_ringwall")),
     # foundation
-    F("wall_t", "foundation", "Ringwall thickness", "m", design_variable=True, bounds=(0.3, 1.5), step=0.05),
-    F("wall_h", "foundation", "Ringwall height above footing", "m"),
-    F("footing_b", "foundation", "Footing width", "m", design_variable=True, bounds=(0.6, 8.0), step=0.05),
-    F("footing_D", "foundation", "Footing thickness", "m", design_variable=True, bounds=(0.3, 2.0), step=0.05),
-    F("inner_proj", "foundation", "Footing inner projection (tank side)", "m", kind="nonneg"),
-    F("Df", "foundation", "Founding depth to underside of footing", "m"),
+    F("wall_t", "foundation", "Ringwall thickness", "m", design_variable=True, bounds=(0.3, 1.5), step=0.05, methods=WALL),
+    F("wall_h", "foundation", "Ringwall height above footing (full ringwall depth if no footing)", "m", methods=WALL),
+    F("footing_b", "foundation", "Footing width", "m", design_variable=True, bounds=(0.6, 8.0), step=0.05, methods=STRIP),
+    F("footing_D", "foundation", "Footing thickness", "m", design_variable=True, bounds=(0.3, 2.0), step=0.05, methods=STRIP),
+    F("inner_proj", "foundation", "Footing inner projection (tank side)", "m", kind="nonneg", methods=STRIP),
+    F("Df", "foundation", "Founding depth to underside of footing (or of ringwall)", "m", methods=WALL),
     F("soil_over_footing", "foundation", "Soil height over outer footing projection", "m", kind="nonneg",
-      help="Inside the ring the pad fill is taken up to the top of the ringwall"),
+      help="Inside the ring the pad fill is taken up to the top of the ringwall", methods=STRIP),
     F("gamma_c", "foundation", "Concrete unit weight", "kN/m3"),
     F("fck", "foundation", "Concrete grade fck", "MPa"),
     F("fy", "foundation", "Reinforcement fy", "MPa"),
     F("cover", "foundation", "Clear cover (footing bottom)", "mm"),
-    F("bar_dia", "foundation", "Footing bottom bar diameter", "mm", design_variable=True),
-    F("spacing", "foundation", "Footing bottom bar spacing", "mm", design_variable=True),
+    F("bar_dia", "foundation", "Footing bottom bar diameter", "mm", design_variable=True, methods=STRIP),
+    F("spacing", "foundation", "Footing bottom bar spacing", "mm", design_variable=True, methods=STRIP),
     F("mu", "foundation", "Base friction coefficient", "-"),
+    # raft
+    F("raft_proj", "raft", "Raft projection beyond the shell", "m", design_variable=True, bounds=(0.3, 3.0), step=0.05,
+      methods=RAFTS),
+    F("raft_t", "raft", "Raft thickness", "m", design_variable=True, bounds=(0.3, 2.5), step=0.05, methods=RAFTS),
+    F("raft_Df", "raft", "Founding depth to underside of raft below FGL", "m", kind="nonneg", methods=RAFTS),
+    F("raft_model", "raft", "Raft analysis model", "-", kind="choice",
+      choices=("flexible (Winkler)", "rigid (IS 2950)"), methods=("raft",),
+      help="flexible: plate on springs (needs ks); rigid: uniform contact pressure (conservative for large tanks)"),
+    F("ks", "raft", "Modulus of subgrade reaction ks (from geotech)", "kN/m3", methods=("raft",)),
+    F("nu_c", "raft", "Poisson's ratio of concrete", "-", kind="fraction", methods=("raft",)),
+    F("raft_bot_dia", "raft", "Raft bottom bar diameter (each way)", "mm", design_variable=True, methods=RAFTS),
+    F("raft_bot_spacing", "raft", "Raft bottom bar spacing", "mm", design_variable=True, methods=RAFTS),
+    F("raft_top_dia", "raft", "Raft top bar diameter (each way)", "mm", design_variable=True, methods=RAFTS),
+    F("raft_top_spacing", "raft", "Raft top bar spacing", "mm", design_variable=True, methods=RAFTS),
+    # piles
+    F("pile_dia", "piles", "Pile diameter", "m", methods=PILED),
+    F("pile_length", "piles", "Pile length below cut-off (for quantities)", "m", methods=PILED),
+    F("n_piles", "piles", "Number of piles under the ringwall", "-", kind="int", design_variable=True,
+      bounds=(8, 400), step=4, methods=("piled_ringwall",)),
+    F("pile_spacing", "piles", "Pile grid spacing (square grid)", "m", design_variable=True, bounds=(0.9, 6.0), step=0.1,
+      methods=("piled_raft",)),
+    F("pile_edge", "piles", "Minimum distance from pile centre to raft edge", "m", methods=("piled_raft",)),
+    F("pile_comp", "piles", "Safe compression capacity per pile", "kN", methods=PILED),
+    F("pile_tension", "piles", "Safe tension (uplift) capacity per pile", "kN", kind="nonneg", methods=PILED),
+    F("pile_lateral", "piles", "Safe lateral capacity per pile", "kN", methods=PILED),
+    F("pile_increase", "piles", "Pile capacity increase for seismic / wind", "-", needs_source_if_not=1.0, methods=PILED),
+    F("pile_settlement", "piles", "Pile head settlement at safe load (load test)", "mm", kind="nonneg", methods=PILED),
+    # ringwall as a beam between piles
+    F("beam_bot_n", "ringbeam", "Bottom bars (count)", "-", kind="int", design_variable=True, bounds=(2, 60), step=2,
+      methods=("piled_ringwall",)),
+    F("beam_bot_dia", "ringbeam", "Bottom bar diameter", "mm", design_variable=True, methods=("piled_ringwall",)),
+    F("beam_top_n", "ringbeam", "Top bars (count)", "-", kind="int", design_variable=True, bounds=(2, 60), step=2,
+      methods=("piled_ringwall",)),
+    F("beam_top_dia", "ringbeam", "Top bar diameter", "mm", design_variable=True, methods=("piled_ringwall",)),
+    F("stirrup_dia", "ringbeam", "Stirrup diameter", "mm", methods=("piled_ringwall",)),
+    F("stirrup_legs", "ringbeam", "Stirrup legs", "-", kind="int", methods=("piled_ringwall",)),
+    F("stirrup_spacing", "ringbeam", "Stirrup spacing", "mm", design_variable=True, methods=("piled_ringwall",)),
     # ringwall reinforcement
-    F("K_lateral", "ringwall", "Lateral pressure coefficient on ringwall (K0 or Ka)", "-"),
+    F("K_lateral", "ringwall", "Lateral pressure coefficient on ringwall (K0 or Ka)", "-", methods=WALL),
     F("rw_tension_basis", "ringwall", "Ringwall hoop design basis", "-", kind="choice",
       choices=("uncracked (IS 3370)", "cracked (steel only)"),
-      help="uncracked: concrete direct tension limited per IS 3370; cracked: hoop steel carries all tension"),
-    F("sigma_ct_allow", "ringwall", "Permissible direct tension in concrete (IS 3370)", "MPa"),
-    F("hoop_bar_dia", "ringwall", "Hoop bar diameter", "mm", design_variable=True),
+      help="uncracked: concrete direct tension limited per IS 3370; cracked: hoop steel carries all tension", methods=WALL),
+    F("sigma_ct_allow", "ringwall", "Permissible direct tension in concrete (IS 3370)", "MPa", methods=WALL),
+    F("hoop_bar_dia", "ringwall", "Hoop bar diameter", "mm", design_variable=True, methods=WALL),
     F("hoop_bar_count", "ringwall", "Number of hoop bars (total, both faces)", "-", kind="int",
-      design_variable=True, bounds=(4, 400), step=2),
-    F("vert_bar_dia", "ringwall", "Vertical bar diameter (each face)", "mm", design_variable=True),
-    F("vert_spacing", "ringwall", "Vertical bar spacing (each face)", "mm", design_variable=True),
+      design_variable=True, bounds=(4, 400), step=2, methods=WALL),
+    F("vert_bar_dia", "ringwall", "Vertical bar diameter (each face)", "mm", design_variable=True, methods=WALL),
+    F("vert_spacing", "ringwall", "Vertical bar spacing (each face)", "mm", design_variable=True, methods=WALL),
     # anchors
     F("n_anchors", "anchors", "Number of anchor bolts (0 = unanchored)", "-", kind="int",
       design_variable=True, bounds=(0, 160), step=4),
@@ -145,8 +190,8 @@ FIELDS: list[FieldDef] = [
     F("pcc_t", "quantities", "PCC thickness", "m"),
     F("pcc_offset", "quantities", "PCC projection beyond footing (each side)", "m", kind="nonneg"),
     F("work_space", "quantities", "Excavation working space (each side)", "m", kind="nonneg"),
-    F("dist_bar_dia", "quantities", "Footing distribution bar diameter", "mm"),
-    F("dist_spacing", "quantities", "Footing distribution bar spacing", "mm"),
+    F("dist_bar_dia", "quantities", "Footing distribution bar diameter", "mm", methods=STRIP),
+    F("dist_spacing", "quantities", "Footing distribution bar spacing", "mm", methods=STRIP),
     F("lap_percent", "quantities", "Lap allowance on circumferential bars", "%", kind="nonneg"),
     # cost rates
     F("rate_rcc", "cost", "RCC incl. formwork", "per m3"),
@@ -155,6 +200,7 @@ FIELDS: list[FieldDef] = [
     F("rate_backfill", "cost", "Backfill", "per m3"),
     F("rate_steel", "cost", "Reinforcement", "per t"),
     F("rate_anchor", "cost", "Anchor bolt assembly", "each"),
+    F("rate_pile", "cost", "Pile (installed)", "per m", methods=PILED),
     # criteria
     F("lf_static", "criteria", "Load factor DL+LL (IS 456)", "-"),
     F("lf_seismic", "criteria", "Load factor DL+LL+EL (IS 456)", "-"),
@@ -201,13 +247,17 @@ class Method:
 
 METHODS = [
     Method("ringwall_strip", "RCC ringwall with strip footing (inverted T)", True,
-           "Full check set available."),
-    Method("ringwall", "RCC ringwall without separate footing", False,
-           "Planned: Phase 6 (treated as wall-only bearing strip)."),
-    Method("raft", "RCC raft foundation", False, "Planned: raft bearing, flexure and punching."),
-    Method("piled_ringwall", "Piled ringwall", False, "Planned: needs pile capacity inputs."),
-    Method("piled_raft", "Piled raft", False, "Planned: needs pile capacity inputs."),
-    Method("other", "Other (describe in notes)", False, "Engineer to define; no automatic checks."),
+           "Bearing, footing steel and shear, ringwall hoop / tension, anchors, stability, settlement."),
+    Method("ringwall", "RCC ringwall without separate footing", True,
+           "Ringwall bears directly on the soil: bearing under the wall, hoop / tension, anchors, settlement."),
+    Method("raft", "RCC raft foundation", True,
+           "Raft bearing and eccentricity, plate bending (Winkler or rigid), shear at the shell, settlement."),
+    Method("piled_ringwall", "Piled ringwall", True,
+           "Pile compression / tension / lateral loads, ringwall as a beam between piles, tank pad on soil."),
+    Method("piled_raft", "Piled raft", True,
+           "Pile loads on a square grid, punching over piles, flat-slab bending (piles carry the full load)."),
+    Method("other", "Other (describe in notes)", True,
+           "Tank-level checks only (anchorage, sliding); foundation checks are for the engineer to define."),
 ]
 
 
@@ -225,15 +275,27 @@ SEARCH_LIMITS = [
     ("vert_bar_dia", "max", 25.0),
     ("anchor_embedment", "max", 2.0),
     ("anchor_abrg", "max", 60000.0),
+    ("raft_t", "max", 1.5),
+    ("raft_proj", "max", 2.0),
+    ("raft_bot_spacing", "min", 100.0),
+    ("raft_bot_dia", "max", 32.0),
+    ("raft_top_spacing", "min", 100.0),
+    ("raft_top_dia", "max", 32.0),
+    ("n_piles", "max", 200.0),
+    ("pile_spacing", "min", 1.5),
+    ("beam_bot_n", "max", 40.0),
+    ("beam_top_n", "max", 40.0),
+    ("stirrup_spacing", "min", 100.0),
 ]
 
 
 def schema_dict() -> dict:
     return {
         "search_limits": [{"key": k, "label": FIELD_BY_KEY[k].label, "unit": FIELD_BY_KEY[k].unit,
-                           "which": w, "default": d} for k, w, d in SEARCH_LIMITS],
+                           "which": w, "default": d, "methods": list(FIELD_BY_KEY[k].methods)}
+                          for k, w, d in SEARCH_LIMITS],
         "groups": [{"key": k, "label": l} for k, l in GROUPS],
-        "fields": [{k: v for k, v in asdict(f).items()} for f in FIELDS],
+        "fields": [{**asdict(f), "methods": list(f.methods)} for f in FIELDS],
         "tables": {k: {"label": t["label"], "columns": [{"key": c[0], "label": c[1], "unit": c[2]}
                                                           for c in t["columns"]]}
                    for k, t in TABLES.items()},

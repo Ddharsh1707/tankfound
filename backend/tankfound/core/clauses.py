@@ -101,6 +101,28 @@ STATICS = _reg(Clause("THEORY.STATICS", "Statics", "n/a", "Equilibrium",
 PROJECT_SPEC = _reg(Clause("PROJECT.SPEC", "Project specification", "tender", "Tender limits",
                            "Project-specific acceptance limits"))
 
+# --- raft and piled foundations (all to be verified against the licensed editions) ---
+IS6403_SHAPE = _reg(Clause("IS6403.5.1.2", "IS 6403", "1981 (reaff.)", "5.1.2 (shape factors)",
+                           "Shape factors for circular footings sc, sq, sgamma"))
+IS2950_RIGID = _reg(Clause("IS2950-1.RIGID", "IS 2950 Part 1", "1981 (reaff.)", "Rigid foundation method",
+                           "Raft treated as rigid: linear contact pressure P/A +/- M/Z"))
+PLATE_AXI = _reg(Clause("THEORY.PLATE", "Plate theory", "Timoshenko & Woinowsky-Krieger, 2nd ed.",
+                        "Ch. 3, axisymmetric bending of circular plates",
+                        "Radial and tangential moments of a free circular plate (Kirchhoff)"))
+IS456_PUNCH = _reg(Clause("IS456.31.6", "IS 456", "2000", "31.6.2 / 31.6.3.1",
+                          "Punching shear: perimeter at d/2, tau_c' = ks 0.25 sqrt(fck)"))
+IS456_FS_M0 = _reg(Clause("IS456.31.4.2.2", "IS 456", "2000", "31.4.2.2",
+                          "Flat slab total design moment M0 = W Ln / 8, circular supports as equal-area squares"))
+IS456_FS_DIST = _reg(Clause("IS456.31.4.3", "IS 456", "2000", "31.4.3.2 / 31.5.5",
+                            "Interior span: -0.65 M0 / +0.35 M0; column strip 75% (negative), 60% (positive)"))
+IS456_TAU_MAX = _reg(Clause("IS456.40.2.3", "IS 456", "2000", "40.2.3 / Table 20",
+                            "Maximum shear stress tau_c,max"))
+IS456_STIRRUPS = _reg(Clause("IS456.40.4", "IS 456", "2000", "40.4(a) / 26.5.1.6",
+                             "Vertical stirrups Asv = Vus sv / (0.87 fy d); minimum Asv/(b sv) >= 0.4/(0.87 fy)"))
+IS2911_PILE = _reg(Clause("IS2911.CAP", "IS 2911 Part 1 / Part 4", "2010 / 2013",
+                          "Safe pile capacity (from geotech / load tests)",
+                          "Pile working loads compared with engineer-supplied safe capacities"))
+
 
 def is_verified(c: Clause) -> bool:
     """Verification state from the live registry (so marking a clause verified takes effect everywhere)."""

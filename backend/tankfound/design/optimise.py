@@ -24,11 +24,16 @@ from .run import DesignInput, FieldValue, quantities, run_checks, validate_input
 from .schema import BAR_DIAS, FIELD_BY_KEY, SPACINGS
 from .suggest import SUGGESTED_SOURCE, _limit, _val, allowed
 
-GROUND = ("BRG-PAD", "SET-", "BRG-SBC", "SEIS-SLIDE", "WIND-SLIDE")
+GROUND = ("BRG-PAD", "SET-", "BRG-SBC", "SEIS-SLIDE", "WIND-SLIDE", "PILE-SET")
 GEOMETRY = ("BRG-RW", "UPL-", "OVT-", "FTG-SHEAR", "RW-TENSION")
 
 RATE_KEYS = {"RCC total": "rate_rcc", "PCC below footing": "rate_pcc", "Excavation": "rate_excavation",
-             "Backfill to FGL": "rate_backfill", "Reinforcement total": "rate_steel"}
+             "Backfill to FGL": "rate_backfill", "Reinforcement total": "rate_steel", "Piles": "rate_pile"}
+
+
+def _rc(inp: DesignInput) -> list[CheckResult]:
+    """Checks the design variables control (ground checks skipped during the search)."""
+    return run_checks(inp, skip=GROUND)
 
 
 def _set(inp: DesignInput, changes: dict[str, float]) -> DesignInput:
@@ -51,7 +56,8 @@ def blocking(c: CheckResult) -> bool:
 
 
 def _fails(checks: list[CheckResult], prefixes: tuple[str, ...]) -> list[CheckResult]:
-    return [c for c in checks if blocking(c) and c.check_id.startswith(prefixes)]
+    # an empty prefix tuple means every check (str.startswith(()) is always False)
+    return [c for c in checks if blocking(c) and (not prefixes or c.check_id.startswith(prefixes))]
 
 
 def cost(inp: DesignInput, objective: str) -> tuple[Optional[float], dict]:
@@ -63,6 +69,8 @@ def cost(inp: DesignInput, objective: str) -> tuple[Optional[float], dict]:
     if objective == "cost":
         total, parts = 0.0, {}
         for item, key in RATE_KEYS.items():
+            if item not in items:
+                continue
             r = _val(inp, key)
             if r is None:
                 return None, {"missing": [key]}
@@ -98,11 +106,31 @@ def _cheapest_mesh(need: float, dmax: float, smin: float) -> Optional[tuple[floa
     return (best[1], best[2]) if best else None
 
 
+def embed_fit(inp: DesignInput) -> Optional[float]:
+    """Deepest anchor embedment (0.1 m steps) that fits the concrete below the anchor less cover and 50 mm."""
+    if (_val(inp, "n_anchors") or 0) <= 0:
+        return None
+    m = inp.meta.method
+    if m in ("raft", "piled_raft"):
+        depth = _val(inp, "raft_t")
+    elif m in ("ringwall", "piled_ringwall"):
+        depth = _val(inp, "wall_h")
+    elif m == "ringwall_strip":
+        wh, fd = _val(inp, "wall_h"), _val(inp, "footing_D")
+        depth = None if None in (wh, fd) else wh + fd
+    else:
+        return None
+    cov = _val(inp, "cover")
+    if depth is None or cov is None:
+        return None
+    return math.floor((depth * 1000 - cov - 50) / 100 + 1e-9) / 10
+
+
 def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
     """Least-steel bar choices and least anchors for the current geometry."""
     notes: list[str] = []
     cur = inp
-    ids = _by_id(run_checks(cur))
+    ids = _by_id(_rc(cur))
     ch: dict[str, float] = {}
     f = ids.get("FTG-FLEX")
     if f and f.demand is not None and allowed(cur, "spacing") and allowed(cur, "bar_dia"):
@@ -140,7 +168,7 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
         cur2 = _set(cur, ch)
         for n in range(8, int(_limit(cur, "n_anchors", "max", 160.0)) + 1, 4):
             t = _set(cur2, {"n_anchors": float(n)})
-            r = _by_id(run_checks(t))
+            r = _by_id(_rc(t))
             if all(r[k].numeric_pass is not False for k in ("ANCH-SEISMIC", "ANCH-WIND") if k in r):
                 ch["n_anchors"] = float(n)
                 break
@@ -148,9 +176,11 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
             notes.append("Anchor steel tension cannot pass within the anchor-count limit")
     cur = _set(cur, ch) if ch else cur
     # anchor concrete: more bars next to anchors, then embedment; pull-out: larger plate
-    for cid, seq in (("ANCH-CONC", ("vert_spacing", "vert_bar_dia", "anchor_embedment")), ("ANCH-PULL", ("anchor_abrg",))):
+    conc_seq = ("anchor_embedment", "raft_proj") if inp.meta.method in ("raft", "piled_raft") else \
+        ("vert_spacing", "vert_bar_dia", "anchor_embedment")
+    for cid, seq in (("ANCH-CONC", conc_seq), ("ANCH-PULL", ("anchor_abrg",))):
         for _ in range(40):
-            r = _by_id(run_checks(cur)).get(cid)
+            r = _by_id(_rc(cur)).get(cid)
             if r is None or r.numeric_pass is not False:
                 break
             moved = False
@@ -171,6 +201,8 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
                 else:
                     fd = FIELD_BY_KEY[var]
                     hi = min(fd.bounds[1], _limit(cur, var, "max", fd.bounds[1]))
+                    if var == "anchor_embedment" and embed_fit(cur) is not None:
+                        hi = min(hi, embed_fit(cur))
                     if x + fd.step <= hi + 1e-9:
                         cur = _set(cur, {var: x + fd.step}); moved = True; break
             if not moved:
@@ -179,10 +211,204 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
     return cur, notes
 
 
+MESH_FOR = {"RAFT-FLEX-BOT": ("raft_bot_dia", "raft_bot_spacing"), "RAFT-FLAT-BOT": ("raft_bot_dia", "raft_bot_spacing"),
+            "RAFT-FLEX-TOP": ("raft_top_dia", "raft_top_spacing"), "RAFT-FLAT-TOP": ("raft_top_dia", "raft_top_spacing")}
+BARS_FOR = {"RB-FLEX-SUPPORT": ("beam_top_dia", "beam_top_n"), "RB-FLEX-SPAN": ("beam_bot_dia", "beam_bot_n")}
+
+
+GEOMETRY_M = ("BRG-RW", "RAFT-BRG", "RAFT-ECC", "RAFT-SHEAR", "RAFT-PUNCH", "PILE-COMP", "PILE-TENSION", "PILE-LAT",
+              "UPL-", "OVT-", "RB-SHEAR-MAX", "RW-TENSION")
+
+
+def size_method_steel_meshes(inp: DesignInput) -> tuple[DesignInput, list[str]]:
+    """Least steel for raft meshes, ring-beam bars and stirrups, then hoops, verticals and anchors."""
+    cur, notes = inp, []
+    fit = embed_fit(cur)
+    hef = _val(cur, "anchor_embedment")
+    if allowed(cur, "anchor_embedment") and fit is not None and hef is not None and hef > fit \
+            and fit >= FIELD_BY_KEY["anchor_embedment"].bounds[0]:
+        cur = _set(cur, {"anchor_embedment": fit})
+    for _ in range(2):          # demand depends slightly on the bar size (effective depth): two passes
+        ids = _by_id(_rc(cur))
+        ch: dict[str, float] = {}
+        for cid, (dk, sk) in MESH_FOR.items():
+            c = ids.get(cid)
+            if c is None or c.demand is None or c.unit != "mm2/m" or not (allowed(cur, dk) and allowed(cur, sk)):
+                continue
+            m = _cheapest_mesh(c.demand, _limit(cur, dk, "max", 32.0), _limit(cur, sk, "min", 100.0))
+            if m:
+                ch.update({dk: m[0], sk: m[1]})
+            else:
+                notes.append(f"No mesh within limits for {cid}")
+        for cid, (dk, nk) in BARS_FOR.items():
+            c = ids.get(cid)
+            if c is None or c.demand is None or c.unit != "mm2" or not allowed(cur, nk):
+                continue
+            best = None
+            for d in BAR_DIAS:
+                if d < 12 or d > _limit(cur, dk, "max", 32.0) + 1e-9 or (not allowed(cur, dk) and d != _val(cur, dk)):
+                    continue
+                a = math.pi * d * d / 4
+                n = max(2, 2 * math.ceil(c.demand / a / 2))
+                if n <= _limit(cur, nk, "max", 60.0) and (best is None or n * a < best[0]):
+                    best = (n * a, d, n)
+            if best:
+                ch.update({dk: best[1], nk: float(best[2])})
+        c = ids.get("RB-SHEAR")
+        if c is not None and c.demand is not None and allowed(cur, "stirrup_spacing"):
+            legs, sd = _val(cur, "stirrup_legs"), _val(cur, "stirrup_dia")
+            if legs and sd:
+                ok = [s for s in SPACINGS if s >= _limit(cur, "stirrup_spacing", "min", 100.0) - 1e-9
+                      and legs * math.pi * sd * sd / 4 / s >= c.demand - 1e-12 and s <= 300]
+                if ok:
+                    ch["stirrup_spacing"] = max(ok)
+        cur = _set(cur, ch) if ch else cur
+    return cur, notes
+
+
+def size_method_steel(inp: DesignInput) -> tuple[DesignInput, list[str]]:
+    """Least steel for raft meshes, ring-beam bars and stirrups, then hoops, verticals and anchors."""
+    cur, notes = inp, []
+    fit = embed_fit(cur)
+    hef = _val(cur, "anchor_embedment")
+    if allowed(cur, "anchor_embedment") and fit is not None and hef is not None and hef > fit \
+            and fit >= FIELD_BY_KEY["anchor_embedment"].bounds[0]:
+        cur = _set(cur, {"anchor_embedment": fit})
+    for _ in range(2):          # demand depends slightly on the bar size (effective depth): two passes
+        ids = _by_id(_rc(cur))
+        ch: dict[str, float] = {}
+        for cid, (dk, sk) in MESH_FOR.items():
+            c = ids.get(cid)
+            if c is None or c.demand is None or c.unit != "mm2/m" or not (allowed(cur, dk) and allowed(cur, sk)):
+                continue
+            m = _cheapest_mesh(c.demand, _limit(cur, dk, "max", 32.0), _limit(cur, sk, "min", 100.0))
+            if m:
+                ch.update({dk: m[0], sk: m[1]})
+            else:
+                notes.append(f"No mesh within limits for {cid}")
+        for cid, (dk, nk) in BARS_FOR.items():
+            c = ids.get(cid)
+            if c is None or c.demand is None or c.unit != "mm2" or not allowed(cur, nk):
+                continue
+            best = None
+            for d in BAR_DIAS:
+                if d < 12 or d > _limit(cur, dk, "max", 32.0) + 1e-9 or (not allowed(cur, dk) and d != _val(cur, dk)):
+                    continue
+                a = math.pi * d * d / 4
+                n = max(2, 2 * math.ceil(c.demand / a / 2))
+                if n <= _limit(cur, nk, "max", 60.0) and (best is None or n * a < best[0]):
+                    best = (n * a, d, n)
+            if best:
+                ch.update({dk: best[1], nk: float(best[2])})
+        c = ids.get("RB-SHEAR")
+        if c is not None and c.demand is not None and allowed(cur, "stirrup_spacing"):
+            legs, sd = _val(cur, "stirrup_legs"), _val(cur, "stirrup_dia")
+            if legs and sd:
+                ok = [s for s in SPACINGS if s >= _limit(cur, "stirrup_spacing", "min", 100.0) - 1e-9
+                      and legs * math.pi * sd * sd / 4 / s >= c.demand - 1e-12 and s <= 300]
+                if ok:
+                    ch["stirrup_spacing"] = max(ok)
+        cur = _set(cur, ch) if ch else cur
+    before = _val(cur, "raft_proj")
+    cur, more = size_reinforcement(cur)
+    if _val(cur, "raft_proj") != before:      # anchors widened the raft: re-size the meshes once more
+        cur, again = size_method_steel_meshes(cur)
+        notes += again
+    return cur, notes + more
+
+
+METHOD_GRID = {
+    # (outer variable, its start, step), (inner variable, start, step, direction); the inner loop stops at the
+    # first passing value because cost rises along it
+    "ringwall": (("wall_t", 0.3, 0.1), None),
+    "raft": (("raft_t", 0.3, 0.1), ("raft_proj", 0.3, 0.1, +1)),
+    "piled_ringwall": (("wall_t", 0.4, 0.1), ("n_piles", 8, 4, +1)),
+    "piled_raft": (("raft_t", 0.4, 0.1), ("pile_spacing", None, 0.1, -1)),
+}
+
+
+def optimise_method(inp: DesignInput, objective: str) -> dict:
+    m = inp.meta.method
+    if m not in METHOD_GRID:
+        return {"feasible": False, "objective": objective,
+                "message": "The optimiser has no design variables for an engineer-defined method."}
+    (ov, olo, ostep), inner = METHOD_GRID[m]
+
+    def values(var: str, lo: Optional[float], step: float, direction: int = +1) -> list[float]:
+        cur = _val(inp, var)
+        if cur is None:
+            return []
+        if not allowed(inp, var):
+            return [cur]
+        fd = FIELD_BY_KEY[var]
+        hi = min(fd.bounds[1], _limit(inp, var, "max", fd.bounds[1]))
+        lo2 = max(fd.bounds[0], _limit(inp, var, "min", fd.bounds[0]) if lo is None else lo)
+        if direction < 0:
+            hi = min(fd.bounds[1], _limit(inp, var, "max", fd.bounds[1]))
+            return list(reversed(_grid(lo2, hi, step)))
+        return _grid(lo2, hi, step) if hi >= lo2 else [cur]
+
+    outer_vals = values(ov, olo, ostep)
+    inner_vals = values(inner[0], inner[1], inner[2], inner[3]) if inner else [None]
+    if not outer_vals or (inner and not inner_vals):
+        return {"feasible": False, "objective": objective, "message": "Foundation geometry inputs are incomplete"}
+    candidates, ground_fails, explored = [], None, 0
+    worse_in_a_row = 0
+    for x in outer_vals:
+        if worse_in_a_row >= 2:
+            break                        # cost has risen for two outer steps in a row: thicker / more is dearer
+        best_before = min((c["objective_value"] for c in candidates), default=None)
+        found_here = None
+        for y in inner_vals:
+            ch = {ov: x}
+            if inner:
+                ch[inner[0]] = y
+            trial = _set(inp, ch)
+            explored += 1
+            checks = run_checks(trial) if ground_fails is None else _rc(trial)
+            if ground_fails is None:
+                ground_fails = [{"check_id": c.check_id, "name": c.name} for c in _fails(checks, GROUND)]
+            if _fails(checks, GEOMETRY_M):
+                continue                 # steel cannot fix this; the next (larger) value may
+            sized, notes = size_method_steel(trial)
+            final = _rc(sized)
+            bad = [c for c in _fails(final, ()) if not c.check_id.startswith(GROUND)]
+            if not bad:
+                c, info = cost(sized, objective)
+                if c is not None:
+                    candidates.append({"objective_value": c, "input": sized, "info": info, "notes": notes,
+                                       "vars": ch})
+                    found_here = c
+                break
+        if found_here is not None and best_before is not None:
+            worse_in_a_row = worse_in_a_row + 1 if found_here > best_before else 0
+    if not candidates:
+        return {"feasible": False, "objective": objective, "explored": explored,
+                "message": "No combination of the approved design variables within your limits passes every "
+                           "check that the foundation controls.",
+                "ground_failures": ground_fails or []}
+    candidates.sort(key=lambda c: c["objective_value"])
+    best = candidates[0]
+    final = run_checks(best["input"])
+    changes = {k: {"from": _val(inp, k), "to": _val(best["input"], k)} for k in best["input"].values
+               if _val(inp, k) != _val(best["input"], k)}
+    return {
+        "feasible": True, "objective": objective, "explored": explored, "candidates": len(candidates),
+        "best_value": best["objective_value"], "baseline_value": cost(inp, objective)[0], "changes": changes,
+        "breakdown": best["info"].get("breakdown"), "quantities": best["info"].get("quantities"),
+        "notes": best["notes"], "input": best["input"].model_dump(),
+        "ranking": [{**c["vars"], "value": c["objective_value"]} for c in candidates[:10]],
+        "ground_failures": [{"check_id": c.check_id, "name": c.name} for c in _fails(final, GROUND)],
+        "all_other_checks_pass": not [c for c in _fails(final, ()) if not c.check_id.startswith(GROUND)],
+    }
+
+
 def optimise(inp: DesignInput, objective: str = "cost", t_step: float = 0.1, d_step: float = 0.1,
              b_step: float = 0.05) -> dict:
     if objective == "cost" and cost(inp, "cost")[0] is None:
         objective = "concrete"
+    if inp.meta.method != "ringwall_strip":
+        return optimise_method(inp, objective)
     t0, D0, b0 = _val(inp, "wall_t"), _val(inp, "footing_D"), _val(inp, "footing_b")
     inner0, wh0, hs0 = _val(inp, "inner_proj"), _val(inp, "wall_h"), _val(inp, "soil_over_footing")
     if None in (t0, D0, b0, inner0, wh0, hs0):

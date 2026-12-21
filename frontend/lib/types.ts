@@ -10,12 +10,16 @@ export interface FieldDef {
   choices: string[];
   design_variable: boolean;
   needs_source_if_not: number | null;
+  methods: string[];          // foundation methods that use this field (empty = all)
 }
+
+/** True if a field (or search limit) applies to the selected foundation method. */
+export const forMethod = (methods: string[] | undefined, method: string) => !methods || methods.length === 0 || methods.includes(method);
 
 export interface TableCol { key: string; label: string; unit: string }
 
 export interface Schema {
-  search_limits: { key: string; label: string; unit: string; which: "min" | "max"; default: number }[];
+  search_limits: { key: string; label: string; unit: string; which: "min" | "max"; default: number; methods: string[] }[];
   groups: { key: string; label: string }[];
   fields: FieldDef[];
   tables: Record<string, { label: string; columns: TableCol[] }>;
@@ -121,6 +125,7 @@ export interface Geometry {
   anchors?: { n: number; radius?: number; dia?: number; positions: number[][]; y_bottom?: number; y_top?: number; note?: string } | null;
   rebar?: { hoops: { r: number; y: number; dia: number }[]; vertical: { faces: { r: number; count: number }[]; dia: number; y0: number; y1: number } } | null;
   ground?: { layers: { name: string; y0: number; y1: number; compressible: boolean }[]; gwt_y: number; extent_r: number } | null;
+  piles?: { n: number; dia: number; positions: number[][]; y_top: number; y_bottom: number } | null;
 }
 
 export interface OptimiseResult {
@@ -128,7 +133,7 @@ export interface OptimiseResult {
   best_value?: number; baseline_value?: number | null;
   changes?: Record<string, { from: number | null; to: number | null }>;
   breakdown?: Record<string, number> | null; quantities?: Record<string, number>;
-  input?: DesignInput; ranking?: { wall_t: number; footing_D: number; footing_b: number; value: number }[];
+  input?: DesignInput; ranking?: Record<string, number>[];
   ground_failures: { check_id: string; name: string }[]; notes?: string[];
 }
 
