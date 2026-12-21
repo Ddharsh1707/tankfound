@@ -3,10 +3,18 @@ name = "tankfound"
 version = "0.1.0"
 description = "Deterministic engineering engine for above-ground storage tank foundations"
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.26", "scipy>=1.11", "pydantic>=2.5", "fastapi>=0.110"]
+dependencies = ["numpy>=1.26", "scipy>=1.11", "pydantic>=2.5", "fastapi>=0.110", "uvicorn>=0.30",
+                "reportlab>=4.0", "openpyxl>=3.1", "pypdf>=4.0", "httpx>=0.27", "python-multipart>=0.0.9",
+                "anthropic>=0.40"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["tankfound*"]
+
+[tool.setuptools.package-data]
+tankfound = ["design/presets/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -85,14 +85,39 @@ class FootingInput:
         return self.thickness_m * 1000.0 - self.cover_mm - self.bar_dia_mm / 2.0
 
 
+def mu_limit(fck: float, fy: float, b_mm: float, d_mm: float) -> float:
+    """IS 456 38.1: Mu,lim = 0.36 fck b xu,max (d - 0.42 xu,max), xu,max/d = 700/(1100 + 0.87 fy). kNm."""
+    xr = 700.0 / (1100.0 + 0.87 * fy)
+    xu = xr * d_mm
+    return 0.36 * fck * b_mm * xu * (d_mm - 0.42 * xu) / 1e6
+
+
 def design_footing(f: FootingInput, load_case: str = "Operating") -> list[CheckResult]:
     L = f.cantilever_m
     d = f.d_mm
+    if d <= 0:
+        raise ValueError("Effective depth is not positive: footing thinner than cover + bar")
     M = f.p_net_kPa * L ** 2 / 2.0
     Mu = f.load_factor * M
     s_M = CalcStep("Cantilever moment (service)", "M", "p L^2 / 2", f"{f.p_net_kPa} x {L:.3f}^2 / 2",
                    M, "kNm/m", C.STATICS)
     s_Mu = CalcStep("Factored moment", "Mu", "gamma_f M", f"{f.load_factor} x {M:.2f}", Mu, "kNm/m", C.STATICS)
+    Mlim = mu_limit(f.fck, f.fy, 1000.0, d)
+    if Mu > Mlim:
+        # section too shallow for a singly reinforced design: report as a FAIL, never as 'not checked'
+        s_lim = CalcStep("Limiting moment", "Mu,lim", "0.36 fck b xu,max (d - 0.42 xu,max)",
+                         f"fck = {f.fck}, fy = {f.fy}, d = {d:.0f}", Mlim, "kNm/m", C.IS456_FLEX)
+        flex = CheckResult("FTG-FLEX", "Footing flexure: section depth", Mu, Mlim, "<=", "kNm/m", C.IS456_FLEX,
+                           load_case, steps=[s_M, s_Mu, s_lim],
+                           corrective_actions=["Increase footing thickness", "Reduce the cantilever"])
+        Vu = f.load_factor * f.p_net_kPa * max(L - d / 1000.0, 0.0)
+        tv = Vu * 1000.0 / (1000.0 * d)
+        tc = tau_c(0.15, f.fck)
+        shear = CheckResult("FTG-SHEAR", "Footing one-way shear (tau_v <= tau_c)", tv, tc, "<=", "MPa", C.IS456_SHEAR,
+                            load_case, steps=[CalcStep("Nominal shear stress", "tau_v", "Vu / (b d)",
+                                                       f"{Vu:.1f}e3 / (1000 x {d:.0f})", tv, "MPa", C.IS456_SHEAR)],
+                            corrective_actions=["Increase footing thickness"] if tv > tc else [])
+        return [flex, shear]
     Ast_req = ast_required(Mu, f.fck, f.fy, 1000.0, d)
     Ast_min = 0.0012 * 1000.0 * f.thickness_m * 1000.0
     Ast_need = max(Ast_req, Ast_min)

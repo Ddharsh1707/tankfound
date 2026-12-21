@@ -179,3 +179,44 @@ def settlement_checks(centre_mm: float, edge_mm: float, D: float, limits: dict,
         out.append(CheckResult("SET-DIFF", "Centre-to-edge differential settlement", diff, cap, "<=", "mm",
                                C.PROJECT_SPEC, "Operating (long term)", steps=steps, unverified_inputs=tag))
     return out
+
+
+# ---------------------------------------------------------------- layered elastic settlement
+def disp_centre(q: float, a: float, z: float, E: float, nu: float) -> float:
+    """Vertical displacement (m) on the axis of a flexible uniformly loaded circle
+    (radius a) at depth z in a homogeneous half-space (Poulos & Davis closed form).
+    z = 0 gives 2 q a (1 - nu^2)/E."""
+    x = z / a
+    root = math.sqrt(1.0 + x * x)
+    return 2.0 * q * a * (1.0 - nu ** 2) / E * (root - x) * (1.0 + x / (2.0 * (1.0 - nu) * root))
+
+
+def disp_at(q: float, a: float, r: float, z: float, E: float, nu: float) -> float:
+    """Vertical displacement (m) at radius r, depth z by integrating the Boussinesq
+    point-load displacement w = P (1+nu)/(2 pi E R) [2(1-nu) + z^2/R^2] over the disk."""
+    if r == 0:
+        return disp_centre(q, a, z, E, nu)
+    zz = max(z, 1e-3 * a)
+
+    def f(theta: float, s: float) -> float:
+        R = math.sqrt(s * s + r * r - 2.0 * s * r * math.cos(theta) + zz * zz)
+        return s * (1.0 + nu) / (2.0 * math.pi * E * R) * (2.0 * (1.0 - nu) + zz * zz / (R * R))
+
+    val, _ = integrate.dblquad(f, 0.0, a, 0.0, 2.0 * math.pi, epsabs=1e-12, epsrel=1e-6)
+    return q * val
+
+
+def immediate_layered(q_net: float, D: float, layers: list[tuple[float, float, float]]) -> tuple[float, float]:
+    """Steinbrenner-type layered sum: each layer (thickness, Es, nu) contributes
+    w(top) - w(bottom) computed in a half-space with that layer's modulus.
+    Material below the last layer is taken as rigid. Returns (centre_mm, edge_mm)."""
+    a = D / 2.0
+    z = 0.0
+    sc = se = 0.0
+    for h, E, nu in layers:
+        if h <= 0 or E <= 0 or not 0 <= nu < 0.5:
+            raise ValueError("Each layer needs thickness > 0, Es > 0 and 0 <= nu < 0.5")
+        sc += disp_at(q_net, a, 0.0, z, E, nu) - disp_at(q_net, a, 0.0, z + h, E, nu)
+        se += disp_at(q_net, a, a, z, E, nu) - disp_at(q_net, a, a, z + h, E, nu)
+        z += h
+    return sc * 1000.0, se * 1000.0

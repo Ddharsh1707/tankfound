@@ -70,6 +70,12 @@ IS456_EC = _reg(Clause("IS456.6.2.3.1", "IS 456", "2000", "6.2.3.1", "Short-term
 IS456_WALL_MIN = _reg(Clause("IS456.32.5", "IS 456", "2000", "32.5", "Minimum reinforcement in walls"))
 IS3370_TENSION = _reg(Clause("IS3370-2.T1", "IS 3370 Part 2", "2009", "Table 1",
                              "Permissible direct tensile stress in concrete"))
+ACI_17_GEN = _reg(Clause("ACI318.17.1", "ACI 318", "19", "17.1-17.5", "Anchoring to concrete: general, phi factors"))
+ACI_17_NB = _reg(Clause("ACI318.17.6.2", "ACI 318", "19", "17.6.2", "Concrete breakout strength of anchor in tension"))
+ACI_17_REINF = _reg(Clause("ACI318.17.5.2.1", "ACI 318", "19", "17.5.2.1(a) / R17.5.2.1",
+                           "Anchor reinforcement in lieu of concrete breakout"))
+ACI_17_PULL = _reg(Clause("ACI318.17.6.3", "ACI 318", "19", "17.6.3", "Pull-out strength in tension"))
+ACI_17_SB = _reg(Clause("ACI318.17.6.4", "ACI 318", "19", "17.6.4", "Side-face blowout strength"))
 IS6403_BC = _reg(Clause("IS6403.5.1", "IS 6403", "1981 (reaff.)", "5.1",
                         "Ultimate net bearing capacity, general and local shear"))
 IS6403_FACTORS = _reg(Clause("IS6403.T1", "IS 6403", "1981 (reaff.)", "Table 1",

@@ -264,9 +264,9 @@
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p1"
   },
   "bolt_circle": {
-   "value": 27.6,
+   "value": 27.3,
    "verified": false,
-   "source": "ASSUMED for example - replace with project value"
+   "source": "ASSUMED: chairs just outside the shell; 150 mm to outer face of 0.6 m wall"
   },
   "anchor_allow": {
    "value": 220,
@@ -447,6 +447,61 @@
    "value": 1.5,
    "verified": false,
    "source": "ASSUMED for example - replace with project value"
+  },
+  "anchor_abrg": {
+   "value": 15000,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value (anchor plate / nut bearing area)"
+  },
+  "concrete_condition": {
+   "value": "cracked",
+   "verified": false,
+   "source": "Conservative default (ACI 318 17.6.2.5)"
+  },
+  "lf_anchor": {
+   "value": 1.0,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value (API Annex E loads are strength level)"
+  },
+  "sbc_basis": {
+   "value": "natural",
+   "verified": false,
+   "source": "Review p1: SBC 150 kPa on natural ground"
+  },
+  "rate_rcc": {
+   "value": 9500,
+   "verified": false,
+   "source": "Indicative rate, ASSUMED - replace with project schedule of rates (INR/m3, M25 incl. formwork)"
+  },
+  "rate_pcc": {
+   "value": 6000,
+   "verified": false,
+   "source": "Indicative rate, ASSUMED - replace with project schedule of rates"
+  },
+  "rate_excavation": {
+   "value": 350,
+   "verified": false,
+   "source": "Indicative rate, ASSUMED - replace with project schedule of rates"
+  },
+  "rate_backfill": {
+   "value": 300,
+   "verified": false,
+   "source": "Indicative rate, ASSUMED - replace with project schedule of rates"
+  },
+  "rate_steel": {
+   "value": 75000,
+   "verified": false,
+   "source": "Indicative rate, ASSUMED - replace with project schedule of rates (INR/t)"
+  },
+  "rate_anchor": {
+   "value": 25000,
+   "verified": false,
+   "source": "Indicative rate, ASSUMED - replace with project schedule of rates (INR, M48 assembly)"
+  },
+  "rw_tension_basis": {
+   "value": "uncracked (IS 3370)",
+   "verified": false,
+   "source": "Review p6: IS 3370 direct tension is the usual basis"
   }
  },
  "shell_courses": {
@@ -506,7 +561,9 @@
     "Cc": 0.11,
     "Cr": 0.02,
     "e0": 0.679,
-    "sigma_p": ""
+    "sigma_p": "",
+    "Es": 20000,
+    "nu": 0.3
    },
    {
     "name": "Dense sand",
@@ -517,10 +574,12 @@
     "Cc": "",
     "Cr": "",
     "e0": "",
-    "sigma_p": ""
+    "sigma_p": "",
+    "Es": 60000,
+    "nu": 0.3
    }
   ],
   "verified": false,
-  "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p8 (Cc, e0, 3.5 m clay); sand layer ASSUMED"
+  "source": "Review p8 (Cc, e0, 3.5 m clay, Es 20 MPa); dense sand layer and its Es 60 MPa ASSUMED"
  }
 }

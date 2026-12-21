@@ -39,6 +39,7 @@ GROUPS = [
     ("ringwall", "Ringwall reinforcement"),
     ("anchors", "Anchor bolts"),
     ("quantities", "Quantity take-off"),
+    ("cost", "Unit rates for the cost optimiser (optional)"),
     ("criteria", "Acceptance criteria and load factors"),
 ]
 
@@ -89,6 +90,8 @@ FIELDS: list[FieldDef] = [
     F("Cf", "wind", "Force coefficient Cf (circular shell)", "-"),
     # geotech
     F("sbc_net", "geotech", "Net allowable SBC (design)", "kPa"),
+    F("sbc_basis", "geotech", "Basis of the design SBC", "-", kind="choice", choices=("natural", "improved"),
+      help="natural: checked against IS 6403 from c, phi; improved: to be proven by plate load tests"),
     F("gamma_soil", "geotech", "Soil unit weight", "kN/m3"),
     F("gamma_sat", "geotech", "Saturated soil unit weight", "kN/m3"),
     F("cohesion", "geotech", "Cohesion c (founding stratum)", "kPa", kind="nonneg"),
@@ -117,6 +120,9 @@ FIELDS: list[FieldDef] = [
     F("mu", "foundation", "Base friction coefficient", "-"),
     # ringwall reinforcement
     F("K_lateral", "ringwall", "Lateral pressure coefficient on ringwall (K0 or Ka)", "-"),
+    F("rw_tension_basis", "ringwall", "Ringwall hoop design basis", "-", kind="choice",
+      choices=("uncracked (IS 3370)", "cracked (steel only)"),
+      help="uncracked: concrete direct tension limited per IS 3370; cracked: hoop steel carries all tension"),
     F("sigma_ct_allow", "ringwall", "Permissible direct tension in concrete (IS 3370)", "MPa"),
     F("hoop_bar_dia", "ringwall", "Hoop bar diameter", "mm", design_variable=True),
     F("hoop_bar_count", "ringwall", "Number of hoop bars (total, both faces)", "-", kind="int",
@@ -128,7 +134,12 @@ FIELDS: list[FieldDef] = [
       design_variable=True, bounds=(0, 160), step=4),
     F("bolt_circle", "anchors", "Anchor bolt circle diameter", "m"),
     F("anchor_dia", "anchors", "Anchor bolt diameter", "mm"),
-    F("anchor_embedment", "anchors", "Anchor embedment below top of ringwall", "m"),
+    F("anchor_embedment", "anchors", "Anchor embedment hef below top of ringwall", "m", design_variable=True,
+      bounds=(0.3, 3.0), step=0.1),
+    F("anchor_abrg", "anchors", "Anchor head / plate net bearing area Abrg", "mm2", design_variable=True,
+      bounds=(500, 200000), step=2500),
+    F("concrete_condition", "anchors", "Concrete condition at anchors (ACI 318)", "-", kind="choice",
+      choices=("cracked", "uncracked")),
     F("anchor_allow", "anchors", "Allowable tension per anchor (steel, from bolt spec)", "kN"),
     # quantities
     F("pcc_t", "quantities", "PCC thickness", "m"),
@@ -137,9 +148,17 @@ FIELDS: list[FieldDef] = [
     F("dist_bar_dia", "quantities", "Footing distribution bar diameter", "mm"),
     F("dist_spacing", "quantities", "Footing distribution bar spacing", "mm"),
     F("lap_percent", "quantities", "Lap allowance on circumferential bars", "%", kind="nonneg"),
+    # cost rates
+    F("rate_rcc", "cost", "RCC incl. formwork", "per m3"),
+    F("rate_pcc", "cost", "PCC", "per m3"),
+    F("rate_excavation", "cost", "Excavation", "per m3"),
+    F("rate_backfill", "cost", "Backfill", "per m3"),
+    F("rate_steel", "cost", "Reinforcement", "per t"),
+    F("rate_anchor", "cost", "Anchor bolt assembly", "each"),
     # criteria
     F("lf_static", "criteria", "Load factor DL+LL (IS 456)", "-"),
     F("lf_seismic", "criteria", "Load factor DL+LL+EL (IS 456)", "-"),
+    F("lf_anchor", "criteria", "Load factor on anchor tension for ACI 318 strength checks", "-"),
     F("seismic_bearing_increase", "criteria", "Bearing capacity increase, seismic", "-", needs_source_if_not=1.0),
     F("hydro_bearing_increase", "criteria", "Bearing capacity increase, hydrotest", "-", needs_source_if_not=1.0),
     F("fs_overturning", "criteria", "Required overturning ratio (E.6.2.3)", "-"),
@@ -166,7 +185,8 @@ TABLES = {
         "columns": [("name", "Layer", ""), ("thickness_m", "Thickness", "m"),
                     ("gamma", "Unit weight", "kN/m3"), ("gamma_sat", "Saturated unit wt", "kN/m3"),
                     ("compressible", "Compressible (1/0)", ""), ("Cc", "Cc", "-"), ("Cr", "Cr", "-"),
-                    ("e0", "e0", "-"), ("sigma_p", "Preconsolidation (blank = NC)", "kPa")],
+                    ("e0", "e0", "-"), ("sigma_p", "Preconsolidation (blank = NC)", "kPa"),
+                    ("Es", "Es (blank = use single Es)", "kPa"), ("nu", "Poisson's ratio", "-")],
     },
 }
 
@@ -203,6 +223,8 @@ SEARCH_LIMITS = [
     ("hoop_bar_dia", "max", 32.0),
     ("vert_spacing", "min", 100.0),
     ("vert_bar_dia", "max", 25.0),
+    ("anchor_embedment", "max", 2.0),
+    ("anchor_abrg", "max", 60000.0),
 ]
 
 

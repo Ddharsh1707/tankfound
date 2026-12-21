@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { api, SUGGESTED_SOURCE } from "@/lib/api";
+import { api, download, SUGGESTED_SOURCE } from "@/lib/api";
+import { DocImport, OptimisePanel, Revisions } from "@/components/Extras";
 import type { AutoResult, DesignInput, Geometry, RunResult, Schema, Suggestion, SuggestionOption } from "@/lib/types";
 import type { PartStatus } from "@/components/TankModel";
 
@@ -13,7 +14,7 @@ import { InputsStep } from "@/components/InputsStep";
 import { ResultsStep } from "@/components/ResultsStep";
 import { Button } from "@/components/ui";
 
-type Tab = "method" | "inputs" | "results" | "model";
+type Tab = "method" | "inputs" | "results" | "model" | "revisions";
 
 function blank(schema: Schema): DesignInput {
   return {
@@ -90,13 +91,41 @@ export default function Home() {
     setInputState(next); run(next);
   };
 
+  const load = (inp: DesignInput) => {
+    const c = structuredClone(inp); c.meta.limits ??= {};
+    setInputState(c); setResult(null); setSuggestions({}); setAuto(null); setStale(false); setTab("method");
+  };
+  const fileName = (ext: string) => `${(input?.meta.tank_id || "tank").replace(/[^A-Za-z0-9 ._-]/g, "")}_rev_${(input?.meta.revision || "").replace(/[^A-Za-z0-9 ._-]/g, "")}.${ext}`;
+  const [runsKey, setRunsKey] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const act = async (f: () => Promise<void>) => { setBusy(true); setError(null); try { await f(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } };
+  const toolbar = input && (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Button kind="secondary" disabled={busy} onClick={() => act(async () => download(await api.reportPdf(input), fileName("pdf")))}>PDF report</Button>
+      <Button kind="secondary" disabled={busy} onClick={() => act(async () => download(await api.reportXlsx(input), fileName("xlsx")))}>Excel</Button>
+      <Button kind="secondary" disabled={busy} onClick={() => act(async () => {
+        const note = window.prompt("Note for this revision", "") ?? "";
+        const r = await api.saveRun(input, note); setRunsKey((k) => k + 1);
+        setNotice(`Revision saved (fingerprint ${r.input_snapshot_sha256.slice(0, 12)}…)`);
+      })}>Save revision</Button>
+      <Button kind="ghost" onClick={() => download(new Blob([JSON.stringify(input, null, 1)], { type: "application/json" }), fileName("json"))}>Save file</Button>
+      <label className="cursor-pointer px-2 text-sm font-medium text-accent hover:underline">Open file
+        <input type="file" accept="application/json" className="hidden" onChange={async (e) => {
+          const f = e.target.files?.[0]; if (!f) return;
+          try { load(JSON.parse(await f.text()) as DesignInput); } catch { setError("Not a valid project file"); }
+          e.target.value = "";
+        }} />
+      </label>
+    </div>
+  );
+
   const runAuto = async () => {
     if (!input) return;
     setBusy(true);
     try { setAuto(await api.auto(input)); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
-  const tabs: [Tab, string][] = [["method", "1 · Project & method"], ["inputs", "2 · Design inputs"], ["results", "3 · Checks & suggestions"], ["model", "4 · 3D model"]];
+  const tabs: [Tab, string][] = [["method", "1 · Project & method"], ["inputs", "2 · Design inputs"], ["results", "3 · Checks & suggestions"], ["model", "4 · 3D model"], ["revisions", "5 · Revisions"]];
   const missingCount = input && schema ? schema.fields.filter((f) => { const v = input.values[f.key]?.value; return v === null || v === undefined || v === ""; }).length : 0;
 
   return (
@@ -112,18 +141,20 @@ export default function Home() {
             <select className="rounded border border-line bg-white px-2 py-1.5 text-sm" defaultValue=""
               onChange={(e) => {
                 const p = presets.find((x) => x.key === e.target.value);
-                if (p) { const { key: _k, ...rest } = p; void _k; const c = structuredClone(rest); c.meta.limits ??= {}; setInputState(c); setResult(null); setSuggestions({}); setAuto(null); setStale(false); }
+                if (p) { const { key: _k, ...rest } = p; void _k; load(rest); }
                 else if (e.target.value === "__blank") { setInputState(blank(schema)); setResult(null); }
               }}>
               <option value="" disabled>Load…</option>
               <option value="__blank">Blank design</option>
-              {presets.map((p) => <option key={p.key} value={p.key}>Example: {p.meta.tank_id}</option>)}
+              {presets.map((p) => <option key={p.key} value={p.key}>Example: {p.meta.tank_id} · Rev {p.meta.revision}</option>)}
             </select>
             <Button onClick={() => input && run(input)} disabled={busy || !input}>{busy ? "Checking…" : "Run all checks"}</Button>
           </div>
         )}
       </header>
 
+      {toolbar && <div className="-mt-3 mb-4 flex justify-end">{toolbar}</div>}
+      {notice && <div className="mb-4 rounded border border-pass bg-pass-bg px-4 py-2 text-sm text-pass" onClick={() => setNotice(null)}>{notice}</div>}
       {error && <div className="mb-4 rounded border border-fail bg-fail-bg px-4 py-3 text-sm text-fail">{error}</div>}
 
       <nav className="mb-5 flex flex-wrap gap-1 border-b border-line">
@@ -144,12 +175,18 @@ export default function Home() {
       {!schema || !input ? <p className="text-sm text-steel">{error ? "" : "Loading…"}</p> :
         tab === "method" ? <><MethodStep schema={schema} input={input} setInput={setInput} />
           <div className="mt-5 flex justify-end"><Button onClick={() => setTab("inputs")}>Next: design inputs →</Button></div></> :
-        tab === "inputs" ? <><InputsStep schema={schema} input={input} setInput={setInput} serverErrors={result?.input_errors ?? {}} />
+        tab === "inputs" ? <><div className="mb-5"><DocImport input={input} onAccept={(items) => setInput((d) => {
+            const values = { ...d.values };
+            items.forEach((i) => { values[i.key] = { value: i.value, verified: false, source: i.source }; });
+            return { ...d, values };
+          })} /></div><InputsStep schema={schema} input={input} setInput={setInput} serverErrors={result?.input_errors ?? {}} />
           <div className="mt-5 flex justify-end"><Button onClick={() => run(input)} disabled={busy}>Run all checks →</Button></div></> :
+        tab === "revisions" ? <Revisions refreshKey={runsKey} onLoad={load} /> :
         tab === "model" ? (geom ? null : <p className="text-sm text-steel">Building model…</p>) :
-        result ? <ResultsStep result={result} suggestions={suggestions} auto={auto} busy={busy} labelOf={labelOf}
+        result ? <>{result.method_supported && <div className="mb-5"><OptimisePanel input={input} labelOf={labelOf}
+          onApply={(inp) => { setInputState(inp); run(inp); }} /></div>}<ResultsStep result={result} suggestions={suggestions} auto={auto} busy={busy} labelOf={labelOf}
           onApply={(o: SuggestionOption) => apply(o.changes)} onAuto={runAuto}
-          onApplyAuto={() => { if (auto) { setInputState(auto.input); run(auto.input); } }} /> :
+          onApplyAuto={() => { if (auto) { setInputState(auto.input); run(auto.input); } }} /></> :
         <p className="text-sm text-steel">No results yet. Fill in the inputs and press <b>Run all checks</b>.</p>}
       {/* kept mounted once built (hidden on other tabs) so the camera state survives tab switches */}
       {geom && (

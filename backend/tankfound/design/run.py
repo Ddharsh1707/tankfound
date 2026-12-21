@@ -17,6 +17,7 @@ from ..core import clauses as C
 from ..core.inputs import Units
 from ..core.result import CalcStep, CheckResult, Status
 from ..modules import anchorage as an
+from ..modules import anchors_aci as aci
 from ..modules import bearing as brg
 from ..modules import footing as ftg
 from ..modules import seismic as sei
@@ -331,34 +332,44 @@ def strip_pressure(a: Acc, case: str) -> tuple[float, float, float, list[CalcSte
 # ------------------------------------------------------------------ settlement (cached)
 @functools.lru_cache(maxsize=256)
 def _settle(q_net: float, D: float, Es: float, nu: float, layers_key: tuple, pad_Df: float,
-            gwt: float) -> tuple[float, float, float, float]:
-    ic, ie = st.immediate_flexible_circle(q_net, D, Es, nu)
+            gwt: float, elastic_key: tuple) -> tuple[float, float, float, float]:
+    if elastic_key:
+        ic_v, ie_v = st.immediate_layered(q_net, D, list(elastic_key))
+    else:
+        ic, ie = st.immediate_flexible_circle(q_net, D, Es, nu)
+        ic_v, ie_v = ic.value, ie.value
     layers = [st.SoilLayer(**dict(l)) for l in layers_key]
     cons_c = cons_e = 0.0
     if any(l.compressible for l in layers):
         r = st.consolidation(q_net, D, layers, pad_Df, gwt)
         cons_c, cons_e = r.centre_mm, r.edge_mm
-    return ic.value, ie.value, cons_c, cons_e
+    return ic_v, ie_v, cons_c, cons_e
 
 
 def settlement(a: Acc) -> dict:
     D = a.v("D")
     q_pad = Units.tonne_to_kN(a.v("operating_t")) / (math.pi / 4 * D ** 2)
     q_net = q_pad - a.v("gamma_soil") * a.v("pad_Df")
-    layers = []
+    layers, elastic = [], []
     for i, r in enumerate(a.table("soil_layers")):
         def num(k, default=None):
             x = r.get(k)
             return default if x in (None, "") else float(x)
         comp = str(r.get("compressible", "0")).strip().lower() in ("1", "true", "yes", "y")
+        elastic.append((num("thickness_m"), num("Es"), num("nu")))
         layers.append(tuple(sorted({
             "name": str(r.get("name") or f"L{i + 1}"), "thickness_m": num("thickness_m"),
             "gamma_kN_m3": num("gamma"), "gamma_sat_kN_m3": num("gamma_sat"), "compressible": comp,
             "Cc": num("Cc"), "Cr": num("Cr"), "e0": num("e0"), "sigma_p_kPa": num("sigma_p"),
         }.items())))
-    ic, ie, cc, ce = _settle(q_net, D, a.v("Es"), a.v("nu"), tuple(layers), a.v("pad_Df"), a.v("gwt_depth"))
+    layered = all(e[1] is not None and e[2] is not None for e in elastic)
+    Es, nu = (0.0, 0.0) if layered else (a.v("Es"), a.v("nu"))
+    ic, ie, cc, ce = _settle(q_net, D, Es, nu, tuple(layers), a.v("pad_Df"), a.v("gwt_depth"),
+                             tuple(elastic) if layered else ())
     return {"q_pad": q_pad, "q_net": q_net, "imm_c": ic, "imm_e": ie, "cons_c": cc, "cons_e": ce,
-            "centre": ic + cc, "edge": ie + ce}
+            "centre": ic + cc, "edge": ie + ce,
+            "imm_method": "layered (Steinbrenner sum, per-layer Es, rigid below last layer)" if layered
+            else "homogeneous half-space (single Es; upper bound)"}
 
 
 # ------------------------------------------------------------------ checks
@@ -407,6 +418,11 @@ def c_pad(case: str) -> Callable[[Acc], CheckResult]:
 
 
 def c_sbc_support(a: Acc) -> CheckResult:
+    if a.opt("sbc_basis") == "improved":
+        return CheckResult("BRG-SBC-SUPPORT", "Improved-ground SBC confirmed by plate load tests", None, None, "<=",
+                           "kPa", C.IS6403_BC, "Soil parameters",
+                           missing_inputs=[f"plate load test confirmation (IS 1888) of the improved-ground net SBC "
+                                           f"{a.v('sbc_net'):.0f} kPa: required before construction"])
     b, Df, gwt = a.v("footing_b"), a.v("Df"), a.v("gwt_depth")
     gamma, gsat = a.v("gamma_soil"), a.v("gamma_sat")
     if gwt >= Df + b:
@@ -506,6 +522,11 @@ def c_hoop(a: Acc) -> CheckResult:
 
 
 def c_tension(a: Acc) -> CheckResult:
+    if a.v("rw_tension_basis") == "cracked (steel only)":
+        return CheckResult("RW-TENSION", "Ringwall concrete direct tension", None, None, "<=", "MPa",
+                           C.IS3370_TENSION, "-", missing_inputs=[
+                               "not applicable: engineer selected a cracked-section hoop design (steel only); "
+                               "crack width to be checked to the project specification"])
     h = hoop(a)
     st_ = rwm.direct_tension_stress(h["T"], a.v("wall_t"), a.v("wall_h"), h["As"].value, a.v("fck"))
     return _chk("RW-TENSION", "Ringwall concrete direct tension (uncracked)", st_[1].value, a.v("sigma_ct_allow"),
@@ -539,6 +560,69 @@ def quantities(inp: DesignInput, errors: dict) -> dict:
     return {"lines": q.lines, "missing": [], "unverified_inputs": a.unverified}
 
 
+def anchor_concrete(a: Acc, case: str) -> tuple[float, aci.AnchorConcrete, list[CalcStep]]:
+    """Factored tension on the most-loaded anchor and its ACI 318 concrete capacities."""
+    n = int(a.v("n_anchors"))
+    D, t = a.v("D"), a.v("wall_t")
+    rb = a.v("bolt_circle") / 2.0
+    R = D / 2.0
+    ca_in, ca_out = (rb - (R - t / 2)) * 1000, ((R + t / 2) - rb) * 1000
+    if min(ca_in, ca_out) <= 0:
+        raise ValueError(f"Bolt circle radius {rb:.3f} m is not inside the ringwall (faces at {R - t / 2:.3f} and "
+                         f"{R + t / 2:.3f} m). Move the bolt circle or the wall.")
+    hef = a.v("anchor_embedment") * 1000
+    depth = (a.v("wall_h") + a.v("footing_D")) * 1000 - a.v("cover")
+    if hef > depth:
+        raise ValueError(f"Embedment {hef:.0f} mm exceeds ringwall + footing depth less cover ({depth:.0f} mm)")
+    s_mm = math.pi * a.v("bolt_circle") * 1000 / n
+    sv = a.v("vert_spacing")
+    per_face = 2 * math.floor(0.5 * hef / sv) + 1
+    As_r = 2 * per_face * math.pi * a.v("vert_bar_dia") ** 2 / 4
+    tb = c_anchor(case)(a).demand
+    Nua = a.v("lf_anchor") * tb
+    cap = aci.capacity(hef, ca_in, ca_out, s_mm, a.v("fck"), a.v("anchor_abrg"),
+                       a.v("concrete_condition") == "cracked", case == "seismic", As_r, a.v("fy"))
+    pre = [CalcStep("Factored anchor tension", "Nua", "lf x peak anchor tension", f"{a.v('lf_anchor')} x {tb:.1f}",
+                    Nua, "kN", C.STATICS),
+           CalcStep("Edge distances", "ca", "bolt circle vs wall faces", f"inner {ca_in:.0f} mm, outer {ca_out:.0f} mm",
+                    min(ca_in, ca_out), "mm", C.STATICS),
+           CalcStep("Anchor reinforcement near anchor", "As,ar", "2 faces x (2 floor(0.5 hef/s) + 1) bars",
+                    f"2 x {per_face} x pi x {a.v('vert_bar_dia')}^2/4", As_r, "mm2", C.ACI_17_REINF)]
+    return Nua, cap, pre
+
+
+def c_anchor_concrete(kind: str) -> Callable[[Acc], CheckResult]:
+    def fn(a: Acc) -> CheckResult:
+        worst: Optional[CheckResult] = None
+        for case in ("seismic", "wind"):
+            try:
+                Nua, cap, pre = anchor_concrete(a, case)
+            except Missing:
+                if case == "wind":
+                    continue
+                raise
+            if kind == "breakout":
+                capN = max(cap.breakout, cap.reinforcement) / 1000
+                note = ("anchor reinforcement governs (17.5.2.1)" if cap.reinforcement > cap.breakout
+                        else "plain concrete breakout governs")
+                r = _chk("ANCH-CONC", "Anchor concrete breakout / anchor reinforcement (ACI 318)", Nua, capN, "<=",
+                         "kN", C.ACI_17_NB, case.capitalize(), pre + cap.steps,
+                         ["Add vertical bars next to each anchor (anchor reinforcement)", "Increase embedment",
+                          "Thicken the ringwall (more edge distance)"] if Nua > capN else [])
+                r.steps.append(CalcStep("Governing resistance", "phi Nn", "max(phi Ncb, 0.75 As fy)", note, capN, "kN",
+                                        C.ACI_17_REINF))
+            else:
+                capN = min(cap.pullout, cap.blowout) / 1000
+                r = _chk("ANCH-PULL", "Anchor pull-out / side-face blowout (ACI 318)", Nua, capN, "<=", "kN",
+                         C.ACI_17_PULL, case.capitalize(), pre + cap.steps,
+                         ["Larger anchor plate / washer (Abrg)", "Thicken the ringwall"] if Nua > capN else [])
+            if worst is None or (r.utilisation or 0) > (worst.utilisation or 0):
+                worst = r
+        assert worst is not None
+        return worst
+    return fn
+
+
 def c_overturning(a: Acc) -> CheckResult:
     rw = ringwall(a)
     Wfd = ring_total(a, rw, {"ringwall", "footing"})
@@ -564,8 +648,8 @@ def c_settle(which: str) -> Callable[[Acc], CheckResult]:
         s = settlement(a)
         steps = [CalcStep("Net pad pressure", "q_net", "q_pad - gamma Df_pad",
                           f"{s['q_pad']:.1f} - {a.v('gamma_soil')} x {a.v('pad_Df')}", s["q_net"], "kPa", C.STATICS),
-                 CalcStep("Immediate (half-space, centre)", "Si,c", "q D (1-nu^2)/Es", "", s["imm_c"], "mm",
-                          C.IS8009_IMM),
+                 CalcStep("Immediate settlement (centre)", "Si,c", "elastic, flexible circle", s["imm_method"],
+                          s["imm_c"], "mm", C.IS8009_IMM),
                  CalcStep("Immediate (edge)", "Si,e", "(2/pi) Si,c", "", s["imm_e"], "mm", C.IS8009_IMM),
                  CalcStep("Consolidation (centre)", "Sc,c", "sum Cc h/(1+e0) log10(..), Boussinesq circle", "",
                           s["cons_c"], "mm", C.IS8009_CONS),
@@ -584,10 +668,7 @@ def c_settle(which: str) -> Callable[[Acc], CheckResult]:
     return fn
 
 
-NOT_IMPLEMENTED = [
-    ("ANCH-CONC", "Anchor concrete breakout / pull-out / embedment",
-     "needs the anchor design standard to be chosen: ACI 318 Ch. 17, EN 1992-4 or project spec"),
-]
+NOT_IMPLEMENTED: list[tuple[str, str, str]] = []
 
 
 def check_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckResult]]]:
@@ -623,6 +704,8 @@ def check_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckRe
     else:
         plan.insert(8, ("ANCH-SEISMIC", "Peak anchor tension, seismic", c_anchor("seismic")))
         plan.insert(9, ("ANCH-WIND", "Peak anchor tension, wind (empty)", c_anchor("wind")))
+        plan.insert(10, ("ANCH-CONC", "Anchor concrete breakout (ACI 318)", c_anchor_concrete("breakout")))
+        plan.insert(11, ("ANCH-PULL", "Anchor pull-out / blowout (ACI 318)", c_anchor_concrete("pullout")))
     return plan
 
 

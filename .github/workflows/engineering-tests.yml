@@ -39,3 +39,16 @@ jobs:
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+
+  image:
+    runs-on: ubuntu-latest
+    needs: engine
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build engine image
+        run: docker build -t tankfound-engine backend
+      - name: Smoke test
+        run: |
+          docker run -d -p 8000:8000 --name eng tankfound-engine
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          curl -sf localhost:8000/health

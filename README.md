@@ -19,7 +19,7 @@ settlement), it states the target the ground must reach instead.
 # 1. calculation engine (Python 3.11+)
 cd backend
 pip install -e ".[dev]"
-pytest -q                                  # 111 passed, 1 skipped
+pytest -q                                  # 136 passed, 1 skipped
 uvicorn tankfound.api.main:app --port 8000
 
 # 2. web app (Node 22), in a second terminal
@@ -49,6 +49,33 @@ Applied suggestions are marked unverified with the source "Suggested by design e
    show/hide shell, roof, liquid, foundation, reinforcement, anchors, soil layers and water table. The model
    updates as inputs are typed, and parts whose checks fail turn red after a run.
 
+5. **Optimise**: least cost (with unit rates), least concrete, steel or excavation. Exhaustive search over wall
+   thickness, footing thickness and width inside your limits; bars and anchors sized at least steel for each
+   geometry; every candidate re-checked in full. A design is accepted only if every check produced a number and
+   none fails.
+6. **Reports**: PDF calculation report (24 sections: inputs with sources, every formula with substitution,
+   cross-section drawn from the engine geometry, PASS/FAIL summary, optimisation history, outstanding issues,
+   assumptions, sign-off block, input SHA-256 for reproducibility) and an Excel workbook.
+7. **Revisions**: *Save revision* stores the exact inputs, fingerprint and results (local folder, or Supabase
+   when `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` are set); *Save file* / *Open file* for project JSON.
+8. **Import from documents**: upload a PDF (MDS, GA, soil report); Claude proposes values with page and quote,
+   conflicts with existing values are flagged, and nothing is used until accepted. Needs `ANTHROPIC_API_KEY`.
+
+## Completed design: 112-TT-CR-019C&D
+
+`python -m scripts.completed_design OUT_DIR` (from `backend/`) reproduces the completed design: it shows the
+natural ground is infeasible, scans ground-improvement targets, optimises the ringwall, compares a cracked-section
+alternative, saves the preset `112_TT_CR_019CD_completed.json` and writes the PDF and Excel reports.
+
+## Deploy
+
+- Engine: `backend/Dockerfile` (FastAPI/uvicorn; AWS App Runner or ECS Fargate, logs to CloudWatch).
+  Environment: see `backend/.env.example`.
+- Web: `amplify.yml` (AWS Amplify Hosting, app root `frontend`); set `NEXT_PUBLIC_API_URL`.
+- Database: `supabase/migrations/0001_init.sql`, `0002_saved_runs.sql`.
+- CI: `.github/workflows/engineering-tests.yml` runs the golden tests, the full suite, the web build and an image
+  build + health smoke test.
+
 ## Methods
 
 | Method | Status |
@@ -70,8 +97,9 @@ differ by more than 10%.
 
 Quantities: RCC (footing, ringwall), PCC, excavation, backfill, and reinforcement by bar diameter.
 
-Not built yet (listed as *Not checked*): anchor concrete breakout / pull-out. It needs the anchor design
-standard to be chosen (ACI 318 Ch. 17, EN 1992-4 or a project specification).
+Anchor concrete: ACI 318-19 Ch. 17 (breakout with ringwall edge effects, or anchor reinforcement per
+17.5.2.1; pull-out; side-face blowout; 0.75 seismic factor). Chosen by default because no standard was named;
+confirm or replace for the project.
 
 ## Layout
 

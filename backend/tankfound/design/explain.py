@@ -28,6 +28,11 @@ CAUSES = {
                      "This exceeds the allowable tension of one bolt."),
     "ANCH-WIND": ("With the tank empty, the most-loaded anchor carries 4 Mw/(N d_bc) minus its share of the shell "
                   "and roof weight, plus internal pressure uplift. This exceeds the allowable bolt tension."),
+    "ANCH-CONC": ("The factored tension on the most-loaded anchor exceeds both the plain-concrete breakout strength "
+                  "(small here because the anchor sits close to both faces of a narrow ringwall) and the strength of "
+                  "the vertical bars next to the anchor acting as anchor reinforcement."),
+    "ANCH-PULL": ("The anchor head bears on too small an area: pull-out (8 Abrg f'c) or side-face blowout of the "
+                  "thin wall governs."),
     "ANCH-J": "J above 1.54 means the tank is not stable without mechanical anchorage.",
     "SEIS-SLIDE": ("The seismic base shear exceeds the friction resistance mu x (shell + roof + bottom + product) "
                    "x (1 - 0.4 Av)."),
@@ -52,6 +57,7 @@ CAUSES = {
 
 def _cause(c: CheckResult) -> str:
     for prefix in ("BRG-SBC-SUPPORT", "BRG-RW", "BRG-PAD", "FTG-FLEX", "FTG-SHEAR", "ANCH-SEISMIC", "ANCH-WIND",
+                   "ANCH-CONC", "ANCH-PULL",
                    "ANCH-J", "SEIS-SLIDE", "WIND-SLIDE", "RW-HOOP", "RW-TENSION", "RW-VERT", "OVT-ANCH",
                    "UPL-GLOBAL", "SET"):
         if c.check_id.startswith(prefix):

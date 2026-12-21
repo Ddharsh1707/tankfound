@@ -2,10 +2,12 @@
 bearing endpoints. Each response returns full CheckResult records."""
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 import json
+import os
 from pathlib import Path
 
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,7 +20,7 @@ from ..modules import bearing as b
 from ..modules import footing as f
 
 app = FastAPI(title="tankfound engine", version="0.2.0")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(","),
                    allow_methods=["*"], allow_headers=["*"])
 
 PRESETS = Path(__file__).resolve().parent.parent / "design" / "presets"
@@ -43,6 +45,66 @@ def design_run_ep(inp: design_run.DesignInput) -> dict:
 def design_geometry_ep(inp: design_run.DesignInput) -> dict:
     from ..design.geometry import geometry
     return geometry(inp)
+
+
+@app.post("/design/optimise")
+def design_optimise_ep(inp: design_run.DesignInput, objective: str = "cost") -> dict:
+    from ..design.optimise import optimise
+    if objective not in ("cost", "concrete", "steel", "excavation"):
+        raise HTTPException(422, "objective must be cost, concrete, steel or excavation")
+    r = optimise(inp, objective)
+    return r
+
+
+@app.post("/design/report.pdf")
+def design_report_pdf(inp: design_run.DesignInput) -> Response:
+    from ..report.pdf import build_report
+    name = (inp.meta.tank_id or "tank").replace("&", "").replace(" ", "_")
+    return Response(build_report(inp), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}_foundation_calculation.pdf"'})
+
+
+@app.post("/design/report.xlsx")
+def design_report_xlsx(inp: design_run.DesignInput) -> Response:
+    from ..report.excel import build_workbook
+    name = (inp.meta.tank_id or "tank").replace("&", "").replace(" ", "_")
+    return Response(build_workbook(inp),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}_foundation_calculation.xlsx"'})
+
+
+@app.post("/runs")
+def save_run(inp: design_run.DesignInput, note: str = "") -> dict:
+    from ..store import get_store
+    rec = get_store().save(inp, note)
+    return {k: rec[k] for k in ("id", "created_at", "input_snapshot_sha256", "summary")}
+
+
+@app.get("/runs")
+def list_runs() -> list[dict]:
+    from ..store import get_store
+    return get_store().list()
+
+
+@app.get("/runs/{run_id}")
+def get_run(run_id: str) -> dict:
+    from ..store import get_store
+    r = get_store().get(run_id)
+    if r is None:
+        raise HTTPException(404, "run not found")
+    return r
+
+
+@app.post("/documents/extract")
+async def extract_ep(file: UploadFile = File(...), current: str = Form("{}")) -> dict:
+    from ..extract import ExtractionUnavailable, extract
+    data = await file.read()
+    if len(data) > 25 * 1024 * 1024:
+        raise HTTPException(413, "PDF larger than 25 MB")
+    try:
+        return extract(data, file.filename or "document.pdf", json.loads(current or "{}"))
+    except ExtractionUnavailable as e:
+        raise HTTPException(503, str(e)) from e
 
 
 @app.post("/design/suggest")

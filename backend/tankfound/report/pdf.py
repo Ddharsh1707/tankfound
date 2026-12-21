@@ -1,0 +1,454 @@
+"""Phase 9 - PDF engineering calculation report.
+
+The report is a rendering of the engine's own results (run_design output,
+geometry, optimisation record), so it cannot disagree with the calculation.
+Every number shown comes from a CalcStep or CheckResult.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import io
+import json
+import math
+from typing import Any, Optional
+
+from reportlab.graphics.shapes import Circle, Drawing, Group, Line, Rect, String
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import (KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table,
+                                TableStyle)
+
+from .. import __version__
+from ..core import clauses as C
+from ..design.geometry import geometry
+from ..design.run import DesignInput, run_design
+from ..design.schema import FIELDS, GROUPS, TABLES
+
+INK = colors.HexColor("#14181f")
+STEEL = colors.HexColor("#3b4656")
+LINE = colors.HexColor("#c9d0d8")
+ACCENT = colors.HexColor("#1d4e89")
+STATUS_COL = {"PASS": colors.HexColor("#1f7a4d"), "FAIL": colors.HexColor("#b42318"),
+              "REVIEW": colors.HexColor("#a15c07"), "NOT_CHECKED": colors.HexColor("#667085")}
+STATUS_BG = {"PASS": colors.HexColor("#e3f3ea"), "FAIL": colors.HexColor("#fdecea"),
+             "REVIEW": colors.HexColor("#fdf3dd"), "NOT_CHECKED": colors.HexColor("#eef0f3")}
+
+ss = getSampleStyleSheet()
+H1 = ParagraphStyle("H1", parent=ss["Heading1"], fontName="Helvetica-Bold", fontSize=13, textColor=INK,
+                    spaceBefore=10, spaceAfter=6)
+H2 = ParagraphStyle("H2", parent=ss["Heading2"], fontName="Helvetica-Bold", fontSize=10.5, textColor=INK,
+                    spaceBefore=8, spaceAfter=4)
+BODY = ParagraphStyle("B", parent=ss["BodyText"], fontName="Helvetica", fontSize=9, leading=12, textColor=INK,
+                      alignment=TA_LEFT)
+SMALL = ParagraphStyle("S", parent=BODY, fontSize=7.6, leading=9.6, textColor=STEEL)
+CELL = ParagraphStyle("C", parent=BODY, fontSize=7.6, leading=9.4)
+MONO = ParagraphStyle("M", parent=CELL, fontName="Courier", fontSize=7.2, leading=9)
+NOTE = ParagraphStyle("N", parent=BODY, fontSize=8.4, leading=11, textColor=STEEL)
+
+
+def esc(x: Any) -> str:
+    return (str(x).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+
+
+def fmt(x: Optional[float], unit: str = "") -> str:
+    if x is None or (isinstance(x, float) and (math.isnan(x) or math.isinf(x))):
+        return "–"
+    a = abs(x)
+    s = f"{x:,.0f}" if a >= 1000 else f"{x:.1f}" if a >= 10 else f"{x:.2f}" if a >= 1 else f"{x:.3f}"
+    return f"{s} {unit}".strip() if unit and unit != "-" else s
+
+
+def input_hash(inp: DesignInput) -> str:
+    return hashlib.sha256(json.dumps(inp.model_dump(), sort_keys=True).encode()).hexdigest()
+
+
+def tbl(rows: list[list], widths: list[float], header: bool = True, zebra: bool = True,
+        extra: Optional[list] = None) -> Table:
+    t = Table(rows, colWidths=widths, repeatRows=1 if header else 0)
+    st = [("FONT", (0, 0), (-1, -1), "Helvetica", 7.6), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+          ("LINEBELOW", (0, 0), (-1, -1), 0.25, LINE), ("TOPPADDING", (0, 0), (-1, -1), 2.2),
+          ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2), ("LEFTPADDING", (0, 0), (-1, -1), 3),
+          ("RIGHTPADDING", (0, 0), (-1, -1), 3)]
+    if header:
+        st += [("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 7.4), ("TEXTCOLOR", (0, 0), (-1, 0), STEEL),
+               ("LINEBELOW", (0, 0), (-1, 0), 0.8, INK)]
+    if zebra:
+        for i in range(1 if header else 0, len(rows)):
+            if i % 2 == 0:
+                st.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor("#f6f7f8")))
+    t.setStyle(TableStyle(st + (extra or [])))
+    return t
+
+
+def P(text: str, style: ParagraphStyle = CELL) -> Paragraph:
+    return Paragraph(text, style)
+
+
+# ------------------------------------------------------------------ drawing
+def section_drawing(g: dict, width: float = 170 * mm, height: float = 115 * mm) -> Optional[Drawing]:
+    rings = {r["name"]: r for r in g.get("rings", [])}
+    if "footing" not in rings or "ringwall" not in rings:
+        return None
+    f, w = rings["footing"], rings["ringwall"]
+    pcc = rings.get("PCC")
+    x0, x1 = f["r_in"] - 2.2, f["r_out"] + 1.6
+    y0 = (pcc["y0"] if pcc else f["y0"]) - 0.6
+    y1 = w["y1"] + 1.4
+    sc = min(width / (x1 - x0), height / (y1 - y0))
+    X = lambda x: (x - x0) * sc
+    Y = lambda y: (y - y0) * sc
+    d = Drawing((x1 - x0) * sc, (y1 - y0) * sc)
+    # ground
+    d.add(Line(0, Y(0), X(x1), Y(0), strokeColor=colors.HexColor("#7a6a4f"), strokeWidth=0.8))
+    d.add(String(X(x1) - 2, Y(0) + 2, "FGL +0.000", fontSize=6, fontName="Helvetica", textAnchor="end",
+                 fillColor=STEEL))
+    soil = rings.get("soil over outer projection")
+    if soil:
+        d.add(Rect(X(soil["r_in"]), Y(soil["y0"]), (soil["r_out"] - soil["r_in"]) * sc, (soil["y1"] - soil["y0"]) * sc,
+                   fillColor=colors.HexColor("#eadfc8"), strokeColor=None))
+    pad = g.get("pad")
+    if pad:
+        d.add(Rect(X(max(pad["r_in"], x0)), Y(pad["y0"]), (pad["r_out"] - max(pad["r_in"], x0)) * sc,
+                   (pad["y1"] - pad["y0"]) * sc, fillColor=colors.HexColor("#eadfc8"), strokeColor=None))
+        d.add(String(X(x0 + 0.1), Y(pad["y1"]) - 8, "tank pad fill", fontSize=6, fontName="Helvetica", fillColor=STEEL))
+    if pcc:
+        d.add(Rect(X(pcc["r_in"]), Y(pcc["y0"]), (pcc["r_out"] - pcc["r_in"]) * sc, (pcc["y1"] - pcc["y0"]) * sc,
+                   fillColor=colors.HexColor("#9aa1aa"), strokeColor=INK, strokeWidth=0.4))
+    for r in (f, w):
+        d.add(Rect(X(r["r_in"]), Y(r["y0"]), (r["r_out"] - r["r_in"]) * sc, (r["y1"] - r["y0"]) * sc,
+                   fillColor=colors.HexColor("#c9cdd2"), strokeColor=INK, strokeWidth=0.7))
+    rb = g.get("rebar") or {}
+    for h in rb.get("hoops", []):
+        d.add(Circle(X(h["r"]), Y(h["y"]), max(1.1, h["dia"] / 2 * sc), fillColor=colors.HexColor("#a5462b"),
+                     strokeColor=None))
+    an = g.get("anchors") or {}
+    if an.get("n"):
+        r = an["radius"]
+        d.add(Line(X(r), Y(an["y_bottom"]), X(r), Y(an["y_top"]), strokeColor=INK, strokeWidth=1.6))
+        d.add(Line(X(r) - 4, Y(an["y_bottom"]), X(r) + 4, Y(an["y_bottom"]), strokeColor=INK, strokeWidth=1.6))
+    sh = g.get("shell")
+    if sh:
+        d.add(Line(X(sh["r"]), Y(w["y1"]), X(sh["r"]), Y(y1), strokeColor=ACCENT, strokeWidth=1.4))
+        d.add(String(X(sh["r"]) + 3, Y(y1) - 8, "tank shell", fontSize=6, fontName="Helvetica", fillColor=ACCENT))
+    for dim in g.get("dims", []):
+        a, b = dim["a"], dim["b"]
+        if not (x0 <= a[0] <= x1 and x0 <= b[0] <= x1 and y0 <= a[1] <= y1):
+            continue
+        d.add(Line(X(a[0]), Y(a[1]), X(b[0]), Y(b[1]), strokeColor=ACCENT, strokeWidth=0.5))
+        vert = abs(a[0] - b[0]) < 1e-6
+        mx, my = (X(a[0]) + X(b[0])) / 2, (Y(a[1]) + Y(b[1])) / 2
+        if vert:   # rotated label beside the dimension line
+            lab = Group(String(0, 0, dim["label"], fontSize=6, fontName="Helvetica", fillColor=ACCENT, textAnchor="middle"))
+            lab.transform = (0, 1, -1, 0, mx - 2.5, my)
+            d.add(lab)
+        else:
+            above = a[1] > (w["y1"] - 0.01)
+            d.add(String(mx, my + (3 if above else -7), dim["label"], fontSize=6, fontName="Helvetica",
+                         fillColor=ACCENT, textAnchor="middle"))
+    for name, lv in (g.get("levels") or {}).items():
+        if name == "FGL":
+            continue
+        d.add(String(X(x0) + 2, Y(lv) + 1.5, f"{name} {lv:+.3f}", fontSize=5.6, fontName="Helvetica", fillColor=STEEL))
+    return d
+
+
+# ------------------------------------------------------------------ helpers
+def input_rows(inp: DesignInput, group: str) -> list[list]:
+    rows = [["Parameter", "Value", "Unit", "Source / reference", "Verified"]]
+    for f in FIELDS:
+        if f.group != group:
+            continue
+        fv = inp.values.get(f.key)
+        val = "– (not given)" if fv is None or fv.value in (None, "") else fv.value
+        rows.append([P(esc(f.label)), P(esc(val if isinstance(val, str) else fmt(float(val)))), f.unit,
+                     P(esc(fv.source if fv else ""), SMALL), "yes" if fv and fv.verified else "no"])
+    return rows
+
+
+def check_block(c: dict) -> list:
+    out: list = []
+    st = c["status"]
+    head = Table([[P(f"<b>{esc(c['name'])}</b>", BODY), P(f"<b>{st.replace('_', ' ')}</b>",
+                  ParagraphStyle("st", parent=CELL, textColor=STATUS_COL[st], alignment=1))]],
+                 colWidths=[150 * mm, 25 * mm])
+    head.setStyle(TableStyle([("BACKGROUND", (1, 0), (1, 0), STATUS_BG[st]), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                              ("LINEABOVE", (0, 0), (-1, 0), 0.6, INK), ("TOPPADDING", (0, 0), (-1, -1), 3),
+                              ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
+    out.append(head)
+    cl = c.get("clause")
+    meta = f"Check {esc(c['check_id'])} · load case: {esc(c['load_case'])}"
+    if cl:
+        meta += f" · {esc(cl['standard'])} {esc(cl['edition'])}, {esc(cl['reference'])}" + \
+                ("" if cl.get("verified") else " (clause not yet verified against licensed code)")
+    out.append(P(meta, SMALL))
+    if c["steps"]:
+        rows = [["Quantity", "Formula", "Substitution", "Result"]]
+        for s in c["steps"]:
+            rows.append([P(f"<b>{esc(s['symbol'])}</b> {esc(s['name'])}"), P(esc(s["formula"]), MONO),
+                         P(esc(s["substitution"]), MONO), P(f"<b>{esc(fmt(s['value'], s['unit']))}</b>")])
+        out.append(tbl(rows, [42 * mm, 52 * mm, 55 * mm, 26 * mm]))
+    if c["demand"] is not None:
+        sym = {"<=": "≤", ">=": "≥", "<": "<", ">": ">"}[c["comparator"]]
+        u = c.get("utilisation")
+        out.append(P(f"<b>Comparison:</b> {fmt(c['demand'], c['unit'])} {sym} {fmt(c['capacity'], c['unit'])}"
+                     + (f" · utilisation {u:.0%}" if u is not None else "") + f" → <b>{st}</b>", BODY))
+    e = c.get("explanation") or {}
+    if st == "FAIL" and e.get("why"):
+        out.append(P(esc(e["why"]), NOTE))
+    if st == "REVIEW":
+        n_in = len(c["unverified_inputs"])
+        cl_txt = "" if not cl or cl.get("verified") else f" and code clause {esc(cl['standard'])} {esc(cl['reference'])}"
+        out.append(P(f"Passes on the numbers. Not yet PASS because {n_in} input{'s' if n_in != 1 else ''}{cl_txt} "
+                     f"{'are' if n_in != 1 or cl_txt else 'is'} unverified (listed in section 22).", NOTE))
+    if st == "NOT_CHECKED":
+        out.append(P("Not checked: " + esc("; ".join(c["missing_inputs"])), NOTE))
+    if st == "FAIL" and c["corrective_actions"]:
+        out.append(P("Corrective actions: " + esc("; ".join(c["corrective_actions"])), NOTE))
+    out.append(Spacer(1, 5))
+    return [KeepTogether(out[:3]), *out[3:]]
+
+
+def derived_rows(derived: list[dict], symbols: tuple[str, ...]) -> list[list]:
+    rows = [["Quantity", "Formula", "Substitution", "Result", "Clause"]]
+    for d in derived:
+        if d["symbol"] in symbols:
+            cl = d.get("clause") or {}
+            rows.append([P(f"<b>{esc(d['symbol'])}</b> {esc(d['name'])}"), P(esc(d["formula"]), MONO),
+                         P(esc(d["substitution"]), MONO), P(f"<b>{esc(fmt(d['value'], d['unit']))}</b>"),
+                         P(esc(f"{cl.get('standard', '')} {cl.get('reference', '')}"), SMALL)])
+    return rows
+
+
+# ------------------------------------------------------------------ main
+def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario_notes: Optional[list[str]] = None,
+                 git_sha: str = "", title_suffix: str = "") -> bytes:
+    res = run_design(inp)
+    g = geometry(inp)
+    checks = res["checks"]
+    by_prefix = lambda *p: [c for c in checks if c["check_id"].startswith(p)]
+    meta = res["meta"]
+    h = input_hash(inp)
+    now = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).strftime("%d %b %Y %H:%M IST")
+    doc_no = f"{meta.get('project_number') or 'PRJ'}-{meta.get('tank_id') or 'TANK'}-FDN-CAL"
+    buf = io.BytesIO()
+
+    def on_page(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7)
+        canvas.setFillColor(STEEL)
+        canvas.drawString(18 * mm, 287 * mm, f"{doc_no} · Rev {meta.get('revision', '')}")
+        canvas.drawRightString(192 * mm, 287 * mm, f"{meta.get('project_name', '')} · Tank {meta.get('tank_id', '')}")
+        canvas.setStrokeColor(LINE)
+        canvas.line(18 * mm, 285.5 * mm, 192 * mm, 285.5 * mm)
+        canvas.drawString(18 * mm, 10 * mm, f"tankfound {__version__} · input SHA-256 {h[:16]}… · generated {now}")
+        canvas.drawRightString(192 * mm, 10 * mm, f"Page {doc.page}")
+        canvas.restoreState()
+
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm,
+                            bottomMargin=16 * mm, title=f"Foundation calculation {meta.get('tank_id', '')}",
+                            author="tankfound", subject="Tank foundation design calculation")
+    s: list = []
+    counts = res["summary"]["counts"]
+
+    # ---------------- cover
+    s += [Spacer(1, 30 * mm), P("<font color='#1d4e89'><b>ENGINEERING CALCULATION</b></font>", BODY), Spacer(1, 3),
+          Paragraph(f"Foundation design: tank {esc(meta.get('tank_id', ''))}{esc(title_suffix)}",
+                    ParagraphStyle("T", parent=H1, fontSize=20, leading=24)),
+          P(esc(meta.get("project_name", "")), BODY), Spacer(1, 10)]
+    s.append(tbl([["Document", doc_no], ["Revision", meta.get("revision", "")], ["Foundation method", meta.get("method", "")],
+                  ["Generated", now], ["Engine", f"tankfound {__version__}{(' · git ' + git_sha[:8]) if git_sha else ''}"],
+                  ["Input snapshot SHA-256", P(h, MONO)],
+                  ["Result", P(f"PASS {counts['PASS']} · REVIEW {counts['REVIEW']} · FAIL {counts['FAIL']} · NOT CHECKED {counts['NOT_CHECKED']}")]],
+                 [45 * mm, 130 * mm], header=False, zebra=False))
+    s += [Spacer(1, 10), P("<b>Status of this document.</b> This calculation is produced by a deterministic engine from the "
+                           "inputs listed in sections 4–7. It is <b>not</b> an approved design. PASS requires every input and "
+                           "every code clause to be verified by an engineer; values marked ASSUMED in the source column are "
+                           "placeholders that must be replaced with project data. Software tests passing is not an engineering "
+                           "design pass. Final design requires review and approval by qualified structural and geotechnical "
+                           "engineers (section 24).", NOTE), PageBreak()]
+
+    # ---------------- 1 project
+    s.append(Paragraph("1. Project information", H1))
+    s.append(tbl([["Project", meta.get("project_name", "")], ["Project number", meta.get("project_number", "")],
+                  ["Tank", meta.get("tank_id", "")], ["Revision", meta.get("revision", "")]], [45 * mm, 130 * mm],
+                 header=False))
+    # ---------------- 2 design basis
+    s.append(Paragraph("2. Design basis", H1))
+    basis = [f"Foundation method: <b>{esc(meta.get('method'))}</b>.",
+             "Status legend: PASS = numbers pass and every input and clause is verified; REVIEW = numbers pass but rest on "
+             "unverified inputs or clauses; FAIL = numbers fail; NOT CHECKED = input missing or check not applicable.",
+             "Statuses are computed from the numbers by the engine; no status is typed in."]
+    if meta.get("method_notes"):
+        basis.append(f"Engineer's instructions: <i>{esc(meta['method_notes'])}</i>")
+    for b_ in basis + [esc(n) for n in (scenario_notes or [])]:
+        s.append(P("• " + b_, BODY))
+    # ---------------- 3 standards
+    s.append(Paragraph("3. Applicable standards and clauses", H1))
+    rows = [["Standard", "Edition", "Clause", "Subject", "Verified"]]
+    for c in C.all_clauses():
+        rows.append([c.standard, c.edition, P(esc(c.reference)), P(esc(c.title)), "yes" if C.is_verified(c) else "no"])
+    s.append(tbl(rows, [30 * mm, 22 * mm, 30 * mm, 78 * mm, 15 * mm]))
+    s.append(P("Formulas were implemented from the design review of MISPL-9003-C215-112-STR-CAL-003 and standard "
+               "references; each clause must be verified against the licensed edition before this calculation can reach PASS.", SMALL))
+    s.append(PageBreak())
+    # ---------------- 4-7 inputs
+    for num, title, groups in ((4, "Tank input data", ("tank", "product")), (5, "Vendor input data", ("vendor",)),
+                               (6, "Geotechnical and site data", ("geotech", "seismic", "wind")),
+                               (7, "Foundation dimensions and materials", ("foundation", "ringwall", "anchors"))):
+        s.append(Paragraph(f"{num}. {title}", H1))
+        for gk in groups:
+            s.append(Paragraph(dict(GROUPS)[gk], H2))
+            s.append(tbl(input_rows(inp, gk), [52 * mm, 24 * mm, 14 * mm, 72 * mm, 13 * mm]))
+        if num == 4 and inp.shell_courses.rows:
+            s.append(Paragraph("Shell courses (course 1 = bottom)", H2))
+            rows = [["Course", "Height (m)", "Thickness (mm)", "CA (mm)"]] + [
+                [str(i + 1), fmt(float(r["height_m"])), fmt(float(r["thickness_mm"])), fmt(float(r.get("ca_mm") or 0))]
+                for i, r in enumerate(inp.shell_courses.rows)]
+            s.append(tbl(rows, [25 * mm, 30 * mm, 30 * mm, 30 * mm]))
+            s.append(P(f"Source: {esc(inp.shell_courses.source)} · verified: {'yes' if inp.shell_courses.verified else 'no'}", SMALL))
+        if num == 6 and inp.soil_layers.rows:
+            s.append(Paragraph(TABLES["soil_layers"]["label"], H2))
+            cols = TABLES["soil_layers"]["columns"]
+            rows = [[P(f"<b>{esc(c[1])}</b>", SMALL) for c in cols]] + [
+                [P(esc(r.get(c[0], "")), SMALL) for c in cols] for r in inp.soil_layers.rows]
+            s.append(tbl(rows, [175 * mm / len(cols)] * len(cols)))
+            s.append(P(f"Source: {esc(inp.soil_layers.source)} · verified: {'yes' if inp.soil_layers.verified else 'no'}", SMALL))
+        if num == 7:
+            dr = section_drawing(g)
+            if dr:
+                s.append(KeepTogether([Paragraph("Ringwall cross-section (drawn from the engine geometry, to scale)", H2),
+                                       dr, P("Red dots: hoop bars. Black: anchor bolt with head. Blue: tank shell line. "
+                                             "Levels in m relative to FGL.", SMALL)]))
+        s.append(PageBreak())
+    # ---------------- 8 load combinations
+    s.append(Paragraph("8. Load cases and combinations", H1))
+    lf = lambda k: fmt(float(inp.values[k].value)) if k in inp.values and inp.values[k].value not in (None, "") else "–"
+    s.append(tbl([["Case", "Loads", "Used for", "Factor / capacity increase"],
+                  ["Operating", "DL (shell, roof, foundation, soil) + product at HL", "Bearing, footing, hoop, settlement",
+                   f"service; ULS x {lf('lf_static')}"],
+                  ["Hydrotest", "DL + water at hydrotest level", "Bearing, hoop", f"SBC x {lf('hydro_bearing_increase')}"],
+                  ["Seismic", "DL + product + Mrw line load 1.273 Mrw/D²", "Bearing, footing, anchors, sliding, overturning",
+                   f"SBC x {lf('seismic_bearing_increase')}; ULS x {lf('lf_seismic')}; anchors x {lf('lf_anchor')}"],
+                  ["Wind (tank empty)", "Shell + roof + bottom, wind moment and shear, internal pressure uplift",
+                   "Anchors, wind sliding", f"anchors x {lf('lf_anchor')}"],
+                  ["Uplift", "MDS uplift vs foundation weight (buoyant below GWT)", "Global uplift", f"FS ≥ {lf('fs_uplift')}"]],
+                 [26 * mm, 62 * mm, 47 * mm, 40 * mm]))
+    # ---------------- 9 weights
+    s.append(Paragraph("9. Tank weight calculations", H1))
+    s.append(tbl(derived_rows(res["derived"], ("Ws", "Xs", "Wf", "gamma_L", "Wp")), [40 * mm, 45 * mm, 50 * mm, 22 * mm, 18 * mm]))
+    # ---------------- 10 wind
+    s.append(Paragraph("10. Wind calculations (IS 875 Part 3)", H1))
+    s.append(tbl(derived_rows(res["derived"], ("Vz", "pz", "pd", "Fw", "Mw")), [40 * mm, 45 * mm, 50 * mm, 22 * mm, 18 * mm]))
+    # ---------------- 11 seismic
+    s.append(Paragraph("11. Seismic calculations (API 650 Annex E)", H1))
+    s.append(tbl(derived_rows(res["derived"], ("Wi", "Wc", "Xi", "Xc", "Ti", "Tc", "Mrw", "Ms", "V", "wa", "J")),
+                 [40 * mm, 45 * mm, 50 * mm, 22 * mm, 18 * mm]))
+    s.append(PageBreak())
+    sections = [(12, "Soil bearing capacity", ("BRG-",)), (13, "Settlement", ("SET-",)),
+                (14, "Anchorage and uplift on anchors", ("ANCH-",)),
+                (15, "Sliding and overturning", ("SEIS-SLIDE", "WIND-SLIDE", "OVT-")),
+                (16, "Ringwall design", ("RW-",)), (17, "Footing reinforcement design", ("FTG-",)),
+                (18, "Buoyancy and global uplift", ("UPL-",))]
+    for num, title, pref in sections:
+        s.append(Paragraph(f"{num}. {title}", H1))
+        for c in by_prefix(*pref):
+            s += check_block(c)
+    # ---------------- 19 quantities
+    s.append(Paragraph("19. Quantities", H1))
+    q = res.get("quantities") or {}
+    if q.get("lines"):
+        rows = [["Item", "Quantity", "Basis"]] + [[l["item"], fmt(l["quantity"], l["unit"]), P(esc(l["basis"]), MONO)]
+                                                  for l in q["lines"]]
+        s.append(tbl(rows, [45 * mm, 30 * mm, 100 * mm]))
+    else:
+        s.append(P("Not calculated: " + esc(", ".join(q.get("missing", []))), NOTE))
+    s.append(PageBreak())
+    # ---------------- 20 summary
+    s.append(Paragraph("20. PASS / FAIL summary", H1))
+    rows = [["Check", "Load case", "Demand", "Limit", "Util.", "Status"]]
+    style_extra = []
+    for i, c in enumerate(checks, start=1):
+        rows.append([P(esc(c["name"])), P(esc(c["load_case"]), SMALL), fmt(c["demand"], c["unit"]),
+                     fmt(c["capacity"], c["unit"]), f"{c['utilisation']:.0%}" if c.get("utilisation") is not None else "–",
+                     c["status"].replace("_", " ")])
+        style_extra += [("TEXTCOLOR", (5, i), (5, i), STATUS_COL[c["status"]]), ("FONT", (5, i), (5, i), "Helvetica-Bold", 7.2),
+                        ("BACKGROUND", (5, i), (5, i), STATUS_BG[c["status"]])]
+    s.append(tbl(rows, [64 * mm, 25 * mm, 25 * mm, 25 * mm, 13 * mm, 23 * mm], extra=style_extra))
+    s.append(P(f"Totals: PASS {counts['PASS']}, REVIEW {counts['REVIEW']}, FAIL {counts['FAIL']}, NOT CHECKED "
+               f"{counts['NOT_CHECKED']}. {esc(res['summary']['note'])}", NOTE))
+    # ---------------- 21 optimisation
+    s.append(Paragraph("21. Design optimisation history", H1))
+    if optimisation:
+        for line in optimisation.get("narrative", []):
+            s.append(P("• " + esc(line), BODY))
+        if optimisation.get("changes"):
+            rows = [["Design variable", "Trial value", "Optimised value"]] + [
+                [esc(k), fmt(v["from"]), fmt(v["to"])] for k, v in optimisation["changes"].items()]
+            s.append(tbl(rows, [70 * mm, 40 * mm, 40 * mm]))
+        if optimisation.get("ranking"):
+            s.append(Paragraph("Best candidates (objective: %s)" % esc(optimisation.get("objective", "")), H2))
+            rows = [["Rank", "Wall t (m)", "Footing D (m)", "Footing b (m)", "Objective"]] + [
+                [str(i + 1), fmt(r["wall_t"]), fmt(r["footing_D"]), fmt(r["footing_b"]), fmt(r["value"])]
+                for i, r in enumerate(optimisation["ranking"])]
+            s.append(tbl(rows, [15 * mm, 30 * mm, 30 * mm, 30 * mm, 40 * mm]))
+        for alt in optimisation.get("alternatives", []):
+            s.append(P("• " + esc(alt), BODY))
+    else:
+        s.append(P("No optimisation run is attached to this calculation.", NOTE))
+    # ---------------- 22 outstanding
+    s.append(Paragraph("22. Outstanding engineering issues", H1))
+    issues = list(res["warnings"])
+    issues += [f"{c['name']}: FAIL" for c in checks if c["status"] == "FAIL"]
+    issues += [f"{c['name']}: {'; '.join(c['missing_inputs'])}" for c in checks if c["status"] == "NOT_CHECKED"]
+    unv = sorted({k for c in checks for k in c["unverified_inputs"]})
+    if unv:
+        issues.append(f"{len(unv)} inputs used by the checks are not yet verified: " + ", ".join(unv))
+    unclauses = sorted({c["clause"]["reference"] + " " + c["clause"]["standard"] for c in checks
+                        if c.get("clause") and not c["clause"].get("verified")})
+    if unclauses:
+        issues.append("Code clauses not yet verified against the licensed editions: " + "; ".join(unclauses))
+    for i in issues or ["None."]:
+        s.append(P("• " + esc(i), BODY))
+    # ---------------- 23 assumptions
+    s.append(Paragraph("23. Assumptions and limitations", H1))
+    assumed = [f"{f.label}: {inp.values[f.key].value} {f.unit} ({inp.values[f.key].source})" for f in FIELDS
+               if f.key in inp.values and "ASSUMED" in (inp.values[f.key].source or "").upper()]
+    for t_ in (inp.shell_courses, inp.soil_layers):
+        if "ASSUMED" in t_.source.upper():
+            assumed.append(t_.source)
+    lims = [
+        "Seismic spectral coefficients Ai, Ac are inputs; the mapping from IS 1893 / API Annex E is not computed by the engine.",
+        "Wind load uses a uniform design pressure at the tank top over the projected shell area (conservative).",
+        "Ringwall strip treated as straight for bearing and footing design (D >> b).",
+        "Inner footing projection carries the liquid head and the pad fill up to the top of the ringwall.",
+        "Settlement: Boussinesq stresses under a flexible circle; immediate settlement by a layered (Steinbrenner) sum "
+        "with rigid base below the last layer when per-layer Es is given, otherwise a half-space upper bound; "
+        "consolidation by 1-D theory per sublayer. Settlement results are estimates pending geotechnical acceptance.",
+        "Anchor concrete capacity per ACI 318-19 Ch. 17 for cast-in headed anchors; f'c = 0.8 fck; the ringwall is treated "
+        "as a member with two free edges; anchor reinforcement taken as vertical wall bars within 0.5 hef of the anchor and "
+        "assumed fully developed both sides of the breakout surface (to be detailed).",
+        "IS 456 Table 19 tau_c values and all clause references are transcribed for verification, not taken as authority.",
+    ]
+    s.append(Paragraph("Assumed input values (replace with project data)", H2))
+    for a_ in assumed or ["None."]:
+        s.append(P("• " + esc(a_), SMALL))
+    s.append(Paragraph("Method limitations", H2))
+    for l_ in lims:
+        s.append(P("• " + esc(l_), SMALL))
+    # ---------------- 24 approval
+    s.append(Paragraph("24. Engineer review and approval", H1))
+    s.append(tbl([["Role", "Name", "Signature", "Date", "Decision / comments"],
+                  ["Design engineer", "", "", "", ""], ["Checker / reviewer", "", "", "", ""],
+                  ["Geotechnical engineer", "", "", "", ""], ["Approver", "", "", "", ""]],
+                 [35 * mm, 35 * mm, 30 * mm, 20 * mm, 55 * mm], zebra=False,
+                 extra=[("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white]), ("TOPPADDING", (0, 1), (-1, -1), 9),
+                        ("BOTTOMPADDING", (0, 1), (-1, -1), 9), ("GRID", (0, 0), (-1, -1), 0.3, LINE)]))
+    s.append(Spacer(1, 6))
+    s.append(P("Approval confirms that every input has been verified against its source, every code clause against the "
+               "licensed edition, and that the outstanding issues in section 22 are closed.", NOTE))
+    doc.build(s, onFirstPage=on_page, onLaterPages=on_page)
+    return buf.getvalue()

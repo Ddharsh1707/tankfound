@@ -27,7 +27,7 @@ export function ResultsStep({ result, suggestions, auto, busy, onApply, onAuto, 
         ))}
       </div>
 
-      <div className={`rounded-md border px-4 py-3 text-sm ${result.summary.engineering_feasible ? "border-pass bg-pass-bg" : "border-fail bg-fail-bg"}`}>
+      <div className={`rounded-md border px-4 py-3 text-sm ${result.summary.engineering_feasible ? "border-pass bg-pass-bg" : (c.FAIL ?? 0) > 0 ? "border-fail bg-fail-bg" : "border-review bg-review-bg"}`}>
         <b>{result.summary.engineering_feasible ? "All checks pass with verified inputs and clauses." :
           (c.FAIL ?? 0) > 0 ? `Design not acceptable: ${c.FAIL} check${c.FAIL === 1 ? "" : "s"} fail.` :
             "No numerical failures, but the design is not yet verified."}</b>{" "}

@@ -122,3 +122,23 @@ export interface Geometry {
   rebar?: { hoops: { r: number; y: number; dia: number }[]; vertical: { faces: { r: number; count: number }[]; dia: number; y0: number; y1: number } } | null;
   ground?: { layers: { name: string; y0: number; y1: number; compressible: boolean }[]; gwt_y: number; extent_r: number } | null;
 }
+
+export interface OptimiseResult {
+  feasible: boolean; objective: string; explored: number; message?: string; candidates?: number;
+  best_value?: number; baseline_value?: number | null;
+  changes?: Record<string, { from: number | null; to: number | null }>;
+  breakdown?: Record<string, number> | null; quantities?: Record<string, number>;
+  input?: DesignInput; ranking?: { wall_t: number; footing_D: number; footing_b: number; value: number }[];
+  ground_failures: { check_id: string; name: string }[]; notes?: string[];
+}
+
+export interface RunListItem {
+  id: string; created_at: string; tank_id: string; revision: string; note: string;
+  input_snapshot_sha256: string; engine_version: string; summary: RunResult["summary"];
+}
+
+export interface ExtractItem {
+  key: string; label: string; value: number; unit: string; expected_unit: string; page: number;
+  quote: string; note: string; source: string; current?: number; conflict?: boolean;
+}
+export interface ExtractResult { document: string; items: ExtractItem[]; pages?: number; message?: string }

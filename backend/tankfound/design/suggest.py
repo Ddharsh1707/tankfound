@@ -25,6 +25,8 @@ VARIABLES_FOR = [
     ("FTG-SHEAR", ["footing_D"]),
     ("OVT-ANCH", ["footing_b", "footing_D"]),
     ("UPL-GLOBAL", ["footing_b", "footing_D"]),
+    ("ANCH-CONC", ["vert_spacing", "vert_bar_dia", "anchor_embedment"]),
+    ("ANCH-PULL", ["anchor_abrg"]),
     ("ANCH-SEISMIC", ["n_anchors"]),
     ("ANCH-WIND", ["n_anchors"]),
     ("ANCH-J", ["n_anchors"]),
@@ -107,6 +109,11 @@ def _candidates(inp: DesignInput, var: str) -> Iterator[dict[str, float]]:
         while n <= hi + 1e-9:
             yield {"hoop_bar_count": float(n)}
             n += 2
+    elif var in ("anchor_embedment", "anchor_abrg"):
+        n = 1
+        while cur + n * fd.step <= hi + 1e-9:
+            yield {var: cur + n * fd.step}
+            n += 1
     elif var == "wall_t":
         inner, b = _val(inp, "inner_proj"), _val(inp, "footing_b")
         if inner is None or b is None:
@@ -262,7 +269,8 @@ def auto_design(inp: DesignInput, max_rounds: int = 12) -> dict:
     final = run_checks(cur)
     diff = {k: {"from": _val(inp, k), "to": _val(cur, k)} for k in cur.values
             if _val(inp, k) != _val(cur, k)}
-    remaining = [c for c in final if c.status is Status.FAIL]
+    remaining = [c for c in final if c.status is Status.FAIL or
+                 (c.status is Status.NOT_CHECKED and any(m.startswith("error:") for m in c.missing_inputs))]
     rec = []
     ground = [c.check_id for c in remaining if c.check_id.startswith(("BRG-PAD", "SET", "BRG-SBC", "BRG-RW"))]
     if ground:
