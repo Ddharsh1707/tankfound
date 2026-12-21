@@ -70,14 +70,14 @@ alternative, saves the preset `112_TT_CR_019CD_completed.json` and writes the PD
 ## Deploy
 
 **Recommended: static site on AWS (engine runs in the browser).** See `deploy/aws/DEPLOY_AWS.md`:
-Amplify drag-and-drop zip, one-command S3 + CloudFront (`deploy/aws/deploy.sh`), or automatic deploys
+Amplify connected to GitHub (`amplify.yml`, every push deploys), Amplify drag-and-drop zip, one-command S3 + CloudFront (`deploy/aws/deploy.sh`), or automatic deploys
 from GitHub with an OIDC role. Build the site with `cd frontend && npm run build:hosted`.
 
 Server stack (needed only for AI document import and server-side revisions):
 
 - Engine: `backend/Dockerfile` (FastAPI/uvicorn; AWS App Runner or ECS Fargate, logs to CloudWatch).
   Environment: see `backend/.env.example`.
-- Web: `amplify.yml` (AWS Amplify Hosting, app root `frontend`); set `NEXT_PUBLIC_API_URL`.
+- Web (server mode): build the Next.js app in `frontend/` (`npm run build`) on any Node host; set `NEXT_PUBLIC_API_URL`. The repo's `amplify.yml` builds the static browser-engine site instead.
 - Database: `supabase/migrations/0001_init.sql`, `0002_saved_runs.sql`.
 - CI: `.github/workflows/engineering-tests.yml` runs the golden tests, the full suite, the web build and an image
   build + health smoke test.

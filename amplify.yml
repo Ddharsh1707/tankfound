@@ -1,4 +1,5 @@
-# AWS Amplify Hosting: web app in /frontend (Next.js SSR). Set NEXT_PUBLIC_API_URL in the Amplify console.
+# AWS Amplify Hosting, connected to this GitHub repository: every push to main rebuilds and redeploys.
+# Builds the self-contained site (Python engine runs in the browser), so no server is needed.
 version: 1
 applications:
   - appRoot: frontend
@@ -6,13 +7,15 @@ applications:
       phases:
         preBuild:
           commands:
-            - npm ci
+            - nvm install 22 && nvm use 22
+            - command -v python3.11 || dnf install -y python3.11 python3.11-pip
+            - python3.11 -m pip --version || python3.11 -m ensurepip
+            - npm ci --no-audit --no-fund
         build:
           commands:
-            - npm run typecheck
-            - npm run build
+            - PYTHON=python3.11 npm run build:hosted
       artifacts:
-        baseDirectory: .next
+        baseDirectory: hosted/dist
         files:
           - '**/*'
       cache:

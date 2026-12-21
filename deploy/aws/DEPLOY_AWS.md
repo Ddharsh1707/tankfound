@@ -11,7 +11,28 @@ The app is a static website: the Python calculation engine runs inside each user
 | Saved revisions | kept in each user's browser; share designs with **Save file** / **Open file** (.json) |
 | Not available in this version | AI document import (needs the server stack; see the end) |
 
-Choose **one** of the three ways below.
+Choose **one** of the ways below. **Option G (Git)** is recommended: connect once, then every push deploys.
+
+## Option G: Amplify Hosting connected to GitHub (recommended)
+
+The repo already contains `amplify.yml` (build settings) and `frontend/customHttp.yml` (security headers).
+
+1. AWS console → region **Asia Pacific (Mumbai)** → **AWS Amplify** → **Create new app**.
+2. Choose **GitHub** → **Next**. GitHub asks you to authorise *AWS Amplify*; allow it access to
+   the repository `Ddharsh1707/tankfound` only.
+3. Repository `Ddharsh1707/tankfound`, branch `main`. Tick **My app is a monorepo** and enter `frontend`
+   as the root directory → **Next**.
+4. Amplify reads `amplify.yml` from the repo; leave the build settings as shown.
+   (No environment variables or service role are needed.) → **Next** → **Save and deploy**.
+5. The first build takes about 5–8 minutes (installs Node 22 and Python 3.11, packages the engine).
+   When it shows *Deployed*, open the `https://main.xxxxx.amplifyapp.com` link.
+
+From then on, every push to `main` rebuilds and redeploys automatically. To deploy only after the
+engineering tests pass, turn off auto-build and use the **deploy-aws** GitHub workflow instead (Option C),
+or keep auto-build and rely on branch protection so only tested commits reach `main`.
+
+If the build log shows a Python install error, open **Hosting → Build settings → Build image settings**
+and choose the **Amazon Linux 2023** image, then redeploy.
 
 ## Option A: Amplify Hosting, upload a zip (simplest, no tools)
 
@@ -61,5 +82,5 @@ name on the distribution, then point a CNAME (or Route 53 alias) at the CloudFro
 ## Later: full server stack
 
 If you need AI document import or shared revisions on the server, the repo also contains
-`backend/Dockerfile` (engine API for AWS App Runner / ECS) and `amplify.yml` (Next.js web app);
-see the main README. That stack costs roughly US$30–60 per month.
+`backend/Dockerfile` (engine API for AWS App Runner / ECS) and the Next.js web app in `frontend/`
+(`npm run build`); see the main README. That stack costs roughly US$30–60 per month.
