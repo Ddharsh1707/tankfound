@@ -1,0 +1,652 @@
+"""Full design run for one tank foundation.
+
+``run_design(inp)`` evaluates every check for the selected method. Each check
+reads its inputs through an accessor that records which inputs it used, so the
+result knows exactly which unverified or missing inputs it depends on.
+"""
+from __future__ import annotations
+
+import dataclasses
+import functools
+import math
+from typing import Any, Callable, Optional
+
+from pydantic import BaseModel, Field
+
+from ..core import clauses as C
+from ..core.inputs import Units
+from ..core.result import CalcStep, CheckResult, Status
+from ..modules import anchorage as an
+from ..modules import bearing as brg
+from ..modules import footing as ftg
+from ..modules import seismic as sei
+from ..modules import settlement as st
+from ..modules import stability as stab
+from ..modules import weights as wts
+from .schema import FIELD_BY_KEY, METHODS
+
+GW = 9.81  # kN/m3, water
+
+
+# ------------------------------------------------------------------ input model
+class FieldValue(BaseModel):
+    value: Optional[float | str] = None
+    verified: bool = False
+    source: str = ""
+
+
+class TableValue(BaseModel):
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+    verified: bool = False
+    source: str = ""
+
+
+class Meta(BaseModel):
+    project_name: str = ""
+    project_number: str = ""
+    tank_id: str = ""
+    revision: str = ""
+    method: str = "ringwall_strip"
+    method_notes: str = ""
+
+
+class DesignInput(BaseModel):
+    meta: Meta = Field(default_factory=Meta)
+    values: dict[str, FieldValue] = Field(default_factory=dict)
+    shell_courses: TableValue = Field(default_factory=TableValue)
+    soil_layers: TableValue = Field(default_factory=TableValue)
+
+
+class Missing(Exception):
+    def __init__(self, keys: list[str]):
+        super().__init__(", ".join(keys))
+        self.keys = keys
+
+
+def validate_inputs(inp: DesignInput) -> dict[str, str]:
+    """Return {key: error} for values that break their field's rules."""
+    errs: dict[str, str] = {}
+    for key, fv in inp.values.items():
+        fd = FIELD_BY_KEY.get(key)
+        if fd is None or fv.value is None or fv.value == "":
+            continue
+        if fd.kind == "choice":
+            if fv.value not in fd.choices:
+                errs[key] = f"must be one of {', '.join(fd.choices)}"
+            continue
+        try:
+            x = float(fv.value)
+        except (TypeError, ValueError):
+            errs[key] = "not a number"
+            continue
+        if not math.isfinite(x):
+            errs[key] = "not a finite number"
+        elif fd.kind == "positive" and x <= 0:
+            errs[key] = "must be greater than 0"
+        elif fd.kind in ("nonneg", "int") and x < 0:
+            errs[key] = "must be 0 or more"
+        elif fd.kind == "int" and x != int(x):
+            errs[key] = "must be a whole number"
+        elif fd.kind == "fraction" and not 0 <= x < 0.5:
+            errs[key] = "must be in [0, 0.5)"
+        elif fd.needs_source_if_not is not None and x != fd.needs_source_if_not and not fv.source.strip():
+            errs[key] = f"a value other than {fd.needs_source_if_not} needs a documented source"
+    return errs
+
+
+class Acc:
+    """Input accessor for one check: records used, unverified and missing keys."""
+
+    def __init__(self, inp: DesignInput, errors: dict[str, str]):
+        self.inp = inp
+        self.errors = errors
+        self.used: set[str] = set()
+
+    def v(self, key: str) -> float:
+        self.used.add(key)
+        fv = self.inp.values.get(key)
+        if fv is None or fv.value is None or fv.value == "" or key in self.errors:
+            raise Missing([key])
+        return fv.value if FIELD_BY_KEY[key].kind == "choice" else float(fv.value)  # type: ignore[return-value]
+
+    def opt(self, key: str) -> Optional[float]:
+        try:
+            return self.v(key)
+        except Missing:
+            self.used.discard(key)
+            return None
+
+    def table(self, name: str) -> list[dict]:
+        self.used.add(name)
+        tv: TableValue = getattr(self.inp, name)
+        if not tv.rows:
+            raise Missing([name])
+        return tv.rows
+
+    @property
+    def unverified(self) -> list[str]:
+        out = []
+        for k in sorted(self.used):
+            if k in ("shell_courses", "soil_layers"):
+                if not getattr(self.inp, k).verified:
+                    out.append(k)
+            else:
+                fv = self.inp.values.get(k)
+                if fv is not None and not fv.verified:
+                    out.append(k)
+        return out
+
+
+# ------------------------------------------------------------------ derived quantities
+def gammaL(a: Acc) -> float:
+    return Units.density_to_unit_weight(a.v("rho"))
+
+
+def shell(a: Acc) -> wts.ShellResult:
+    rows = a.table("shell_courses")
+    try:
+        courses = [wts.ShellCourse(i + 1, float(r["height_m"]), float(r["thickness_mm"]),
+                                   float(r.get("ca_mm") or 0.0)) for i, r in enumerate(rows)]
+    except (KeyError, TypeError) as e:
+        raise ValueError(f"Shell course table incomplete: {e}") from e
+    res = wts.shell_weights(a.v("D"), courses, a.v("steel_gamma"))
+    H = a.v("H_shell")
+    if not math.isclose(res.total_height_m, H, abs_tol=0.01):
+        raise ValueError(f"Shell courses sum to {res.total_height_m:.3f} m but shell height is {H} m")
+    return res
+
+
+def Wf(a: Acc) -> float:
+    return wts.bottom_plate_weight(a.v("bottom_plate_dia"), a.v("bottom_plate_t"), a.v("steel_gamma")).value
+
+
+def Wp(a: Acc) -> float:
+    return wts.product_weight(a.v("D"), a.v("HL"), gammaL(a)).value
+
+
+def masses(a: Acc) -> sei.LiquidMasses:
+    return sei.effective_masses(a.v("D"), a.v("HL"), Wp(a))
+
+
+def Mrw(a: Acc) -> CalcStep:
+    m, s = masses(a), shell(a)
+    return sei.ringwall_moment(a.v("Ai"), a.v("Ac"), m.Wi, m.Xi, s.total_weight_kN, s.cg_m,
+                               a.v("roof_weight"), a.v("roof_cg"), m.Wc, m.Xc)
+
+
+def Ms(a: Acc) -> CalcStep:
+    m, s = masses(a), shell(a)
+    xis, xcs = sei.slab_heights(a.v("D"), a.v("HL"))
+    return sei.slab_moment(a.v("Ai"), a.v("Ac"), m.Wi, xis.value, s.total_weight_kN, s.cg_m,
+                           a.v("roof_weight"), a.v("roof_cg"), m.Wc, xcs.value)
+
+
+def base_shear(a: Acc) -> CalcStep:
+    m, s = masses(a), shell(a)
+    return sei.base_shear(a.v("Ai"), a.v("Ac"), s.total_weight_kN, a.v("roof_weight"), Wf(a), m.Wi, m.Wc)
+
+
+def shell_roof_kN(a: Acc) -> float:
+    return shell(a).total_weight_kN + a.v("roof_weight")
+
+
+def J(a: Acc) -> an.JResult:
+    D, HL, Av = a.v("D"), a.v("HL"), a.v("Av")
+    Ge = a.v("rho") / 1000.0 * (1.0 - 0.4 * Av)
+    wa = an.annulus_resistance(a.v("annular_t"), a.v("annular_Fy"), HL, D, Ge)
+    wt = shell_roof_kN(a) / (math.pi * D) * 1000.0
+    wint = a.v("design_pressure") * D / 4.0 * 1000.0
+    r = an.anchorage_ratio(Mrw(a).value, D, wt, Av, wa.value, wint)
+    return an.JResult(r.J, r.wa_N_m, r.classification, [wa] + r.steps)
+
+
+# ------------------------------------------------------------------ ringwall geometry
+@dataclasses.dataclass
+class Comp:
+    name: str
+    area: float      # m2 per m of wall
+    x: float         # m from inner edge of footing
+    ztop: float      # depth below FGL (m), may be negative
+    zbot: float
+    gamma: float
+
+    def weight(self, gwt: Optional[float]) -> float:
+        w = self.area * self.gamma
+        if gwt is not None and self.zbot > gwt:
+            frac = (self.zbot - max(self.ztop, gwt)) / (self.zbot - self.ztop)
+            w -= GW * self.area * frac
+        return w
+
+
+def ringwall(a: Acc) -> dict:
+    b, t, hw, Dft = a.v("footing_b"), a.v("wall_t"), a.v("wall_h"), a.v("footing_D")
+    inner, hs, Df = a.v("inner_proj"), a.v("soil_over_footing"), a.v("Df")
+    gc, gs = a.v("gamma_c"), a.v("gamma_soil")
+    outer = b - t - inner
+    if outer < -1e-9:
+        raise ValueError(f"Inner projection {inner} m + wall {t} m exceeds footing width {b} m")
+    outer = max(outer, 0.0)
+    xw = inner + t / 2.0
+    top_ftg = Df - Dft
+    comps = [
+        Comp("ringwall", t * hw, xw, top_ftg - hw, top_ftg, gc),
+        Comp("footing", b * Dft, b / 2.0, top_ftg, Df, gc),
+        Comp("soil (inner)", inner * hs, inner / 2.0, top_ftg - hs, top_ftg, gs),
+        Comp("soil (outer)", outer * hs, inner + t + outer / 2.0, top_ftg - hs, top_ftg, gs),
+    ]
+    comps = [c for c in comps if c.area > 0]
+    return {"b": b, "t": t, "inner": inner, "outer": outer, "xw": xw, "Dft": Dft, "hs": hs, "Df": Df,
+            "comps": comps, "gc": gc, "gs": gs}
+
+
+def ring_total(a: Acc, rw: dict, names: Optional[set[str]] = None, buoyant: bool = False) -> float:
+    D = a.v("D")
+    gwt = a.v("gwt_depth") if buoyant else None
+    tot = 0.0
+    for c in rw["comps"]:
+        if names and c.name not in names:
+            continue
+        perim = math.pi * (D + 2.0 * (c.x - rw["xw"]))
+        tot += c.weight(gwt) * perim
+    return tot
+
+
+def strip_pressure(a: Acc, case: str) -> tuple[float, float, float, list[CalcStep]]:
+    """Gross pressure under the footing strip for a load case.
+    Returns (q_max, q_min, P, steps)."""
+    rw = ringwall(a)
+    D, xw, b = a.v("D"), rw["xw"], rw["b"]
+    loads: list[tuple[str, float, float]] = []
+    loads.append(("shell + roof DL", shell_roof_kN(a) / (math.pi * D), xw))
+    liq_w = rw["t"] / 2.0 + rw["inner"]
+    if case == "hydrotest":
+        loads.append(("hydrotest water on inner strip", GW * a.v("HL_hydro") * liq_w, liq_w / 2.0))
+    else:
+        loads.append(("liquid on inner strip", gammaL(a) * a.v("HL") * liq_w, liq_w / 2.0))
+    for c in rw["comps"]:
+        loads.append((c.name, c.area * c.gamma, c.x))
+    steps = []
+    if case == "seismic":
+        mrw = Mrw(a).value
+        wm = 1.273 * mrw / D ** 2
+        loads.append(("seismic Mrw line load 1.273 Mrw/D^2", wm, xw))
+        steps.append(CalcStep("Line load from Mrw", "w_M", "1.273 Mrw / D^2", f"1.273 x {mrw:.0f} / {D}^2",
+                              wm, "kN/m", C.STATICS))
+    P = sum(w for _, w, _ in loads)
+    xbar = sum(w * x for _, w, x in loads) / P
+    e = xbar - b / 2.0
+    if abs(e) <= b / 6.0:
+        qmax, qmin = P / b * (1 + 6 * abs(e) / b), P / b * (1 - 6 * abs(e) / b)
+        form = "P/b (1 + 6e/b)"
+    else:
+        qmax, qmin = 2.0 * P / (3.0 * (b / 2.0 - abs(e))), 0.0
+        form = "2P / (3 (b/2 - e))  [partial contact]"
+    steps.append(CalcStep("Vertical load on strip", "P", "sum of line loads",
+                          "; ".join(f"{n} {w:.1f}" for n, w, _ in loads), P, "kN/m", C.STATICS))
+    steps.append(CalcStep("Eccentricity", "e", "x_bar - b/2", f"{xbar:.3f} - {b / 2:.3f}", e, "m", C.STATICS))
+    steps.append(CalcStep("Max gross pressure", "q_max", form, f"P = {P:.1f}, b = {b}, e = {e:.3f}",
+                          qmax, "kPa", C.STATICS))
+    return qmax, qmin, P, steps
+
+
+# ------------------------------------------------------------------ settlement (cached)
+@functools.lru_cache(maxsize=256)
+def _settle(q_net: float, D: float, Es: float, nu: float, layers_key: tuple, pad_Df: float,
+            gwt: float) -> tuple[float, float, float, float]:
+    ic, ie = st.immediate_flexible_circle(q_net, D, Es, nu)
+    layers = [st.SoilLayer(**dict(l)) for l in layers_key]
+    cons_c = cons_e = 0.0
+    if any(l.compressible for l in layers):
+        r = st.consolidation(q_net, D, layers, pad_Df, gwt)
+        cons_c, cons_e = r.centre_mm, r.edge_mm
+    return ic.value, ie.value, cons_c, cons_e
+
+
+def settlement(a: Acc) -> dict:
+    D = a.v("D")
+    q_pad = Units.tonne_to_kN(a.v("operating_t")) / (math.pi / 4 * D ** 2)
+    q_net = q_pad - a.v("gamma_soil") * a.v("pad_Df")
+    layers = []
+    for i, r in enumerate(a.table("soil_layers")):
+        def num(k, default=None):
+            x = r.get(k)
+            return default if x in (None, "") else float(x)
+        comp = str(r.get("compressible", "0")).strip().lower() in ("1", "true", "yes", "y")
+        layers.append(tuple(sorted({
+            "name": str(r.get("name") or f"L{i + 1}"), "thickness_m": num("thickness_m"),
+            "gamma_kN_m3": num("gamma"), "gamma_sat_kN_m3": num("gamma_sat"), "compressible": comp,
+            "Cc": num("Cc"), "Cr": num("Cr"), "e0": num("e0"), "sigma_p_kPa": num("sigma_p"),
+        }.items())))
+    ic, ie, cc, ce = _settle(q_net, D, a.v("Es"), a.v("nu"), tuple(layers), a.v("pad_Df"), a.v("gwt_depth"))
+    return {"q_pad": q_pad, "q_net": q_net, "imm_c": ic, "imm_e": ie, "cons_c": cc, "cons_e": ce,
+            "centre": ic + cc, "edge": ie + ce}
+
+
+# ------------------------------------------------------------------ checks
+def _chk(check_id: str, name: str, demand, capacity, comp: str, unit: str, clause, case: str,
+         steps: list[CalcStep], actions: Optional[list[str]] = None, extra_unverified=()) -> CheckResult:
+    return CheckResult(check_id, name, demand, capacity, comp, unit, clause, case, steps=steps,
+                       unverified_inputs=list(extra_unverified), corrective_actions=actions or [])
+
+
+def c_bearing_strip(case: str, inc_key: Optional[str]) -> Callable[[Acc], CheckResult]:
+    def fn(a: Acc) -> CheckResult:
+        qmax, _, _, steps = strip_pressure(a, case)
+        inc = a.v(inc_key) if inc_key else 1.0
+        src = a.inp.values[inc_key].source if inc_key else ""
+        allow = brg.gross_allowable(a.v("sbc_net"), a.v("gamma_soil"), a.v("Df"), inc, src)
+        steps.append(CalcStep("Gross allowable", "q_ga", "k x SBC_net + gamma Df",
+                              f"{inc} x {a.v('sbc_net')} + {a.v('gamma_soil')} x {a.v('Df')}", allow.value_kPa,
+                              "kPa", C.IS6403_BC))
+        r = brg.bearing_check(f"BRG-RW-{case.upper()}", brg.Pressure(qmax, "gross"), allow,
+                              case.capitalize(), steps)
+        r.name = f"Ringwall footing bearing, {case}"
+        return r
+    return fn
+
+
+def c_pad(case: str) -> Callable[[Acc], CheckResult]:
+    def fn(a: Acc) -> CheckResult:
+        D = a.v("D")
+        W = Units.tonne_to_kN(a.v("operating_t" if case == "operating" else "hydrotest_t"))
+        q = W / (math.pi / 4 * D ** 2)
+        inc = a.v("hydro_bearing_increase") if case == "hydrotest" else 1.0
+        src = a.inp.values["hydro_bearing_increase"].source if case == "hydrotest" else ""
+        allow = brg.gross_allowable(a.v("sbc_net"), a.v("gamma_soil"), a.v("pad_Df"), inc, src)
+        steps = [CalcStep("Tank pad pressure", "q_pad", "W / (pi D^2 / 4)", f"{W:.0f} / (pi x {D}^2 / 4)",
+                          q, "kPa", C.STATICS),
+                 CalcStep("Gross allowable", "q_ga", "k x SBC_net + gamma Df_pad",
+                          f"{inc} x {a.v('sbc_net')} + {a.v('gamma_soil')} x {a.v('pad_Df')}",
+                          allow.value_kPa, "kPa", C.IS6403_BC)]
+        r = brg.bearing_check(f"BRG-PAD-{case.upper()}", brg.Pressure(q, "gross"), allow, case.capitalize(), steps)
+        r.name = f"Tank pad bearing, {case}"
+        r.corrective_actions = ["Ground improvement under the tank pad (stone columns, DSM, preloading)",
+                                "Replace / densify the founding layer",
+                                "Piled raft or piled ringwall foundation"] if r.numeric_pass is False else []
+        return r
+    return fn
+
+
+def c_sbc_support(a: Acc) -> CheckResult:
+    b, Df, gwt = a.v("footing_b"), a.v("Df"), a.v("gwt_depth")
+    gamma, gsat = a.v("gamma_soil"), a.v("gamma_sat")
+    if gwt >= Df + b:
+        W = 1.0
+    elif gwt <= Df:
+        W = 0.5
+    else:
+        W = 0.5 + 0.5 * (gwt - Df) / b
+    g_above = gamma if gwt >= Df else (gamma * gwt + (gsat - GW) * (Df - gwt)) / Df if Df > 0 else gamma
+    r = brg.is6403_strip(b, Df, gamma, a.v("cohesion"), a.v("phi"), a.v("shear_mode"), a.v("fs_bearing"),
+                         water_factor=W, gamma_above=g_above)
+    chk = brg.sbc_consistency_check(a.v("sbc_net"), r)
+    chk.name = "Design SBC supported by IS 6403 shear capacity (under ringwall footing)"
+    return chk
+
+
+def c_footing(kind: str) -> Callable[[Acc], CheckResult]:
+    def fn(a: Acc) -> CheckResult:
+        rw = ringwall(a)
+        worst: Optional[CheckResult] = None
+        for case, lf_key in (("operating", "lf_static"), ("seismic", "lf_seismic")):
+            qmax, _, _, psteps = strip_pressure(a, case)
+            p_net = qmax - rw["gc"] * rw["Dft"] - rw["gs"] * rw["hs"]
+            fi = ftg.FootingInput(width_m=rw["b"], thickness_m=rw["Dft"], wall_thickness_m=rw["t"],
+                                  p_net_kPa=p_net, fck=a.v("fck"), fy=a.v("fy"), cover_mm=a.v("cover"),
+                                  bar_dia_mm=a.v("bar_dia"), spacing_mm=a.v("spacing"),
+                                  load_factor=a.v(lf_key), inner_projection_m=rw["inner"],
+                                  outer_projection_m=rw["outer"])
+            flex, shear = ftg.design_footing(fi, case.capitalize())
+            r = flex if kind == "flex" else shear
+            r.steps = psteps + [CalcStep("Net upward pressure", "p_net", "q_max - gamma_c D_f - gamma_s h_s",
+                                         f"{qmax:.1f} - {rw['gc']} x {rw['Dft']} - {rw['gs']} x {rw['hs']}",
+                                         p_net, "kPa", C.STATICS)] + r.steps
+            if worst is None or (r.utilisation or 0) > (worst.utilisation or 0):
+                worst = r
+        assert worst is not None
+        worst.name = "Footing bottom steel (governing case)" if kind == "flex" else \
+            "Footing one-way shear (governing case)"
+        return worst
+    return fn
+
+
+def c_j(a: Acc) -> CheckResult:
+    j = J(a)
+    return _chk("ANCH-J", "Anchorage ratio J, unanchored tank", j.J, 1.54, "<=", "-", C.API650_E_J,
+                "Seismic", j.steps, ["Provide mechanical anchorage"] if j.J > 1.54 else [])
+
+
+def c_slide(a: Acc) -> CheckResult:
+    s = shell(a)
+    V = base_shear(a)
+    Vs = sei.sliding_resistance(a.v("mu"), s.total_weight_kN, a.v("roof_weight"), Wf(a), Wp(a), a.v("Av"))
+    return _chk("SEIS-SLIDE", "Seismic sliding", V.value, Vs.value, "<=", "kN", C.API650_E_SLIDE, "Seismic",
+                [V, Vs], ["Provide shear keys or anchorage designed for shear",
+                          "Confirm base friction coefficient with test data"] if V.value > Vs.value else [])
+
+
+def c_anchor(case: str) -> Callable[[Acc], CheckResult]:
+    def fn(a: Acc) -> CheckResult:
+        n = int(a.v("n_anchors"))
+        D = a.v("D")
+        if case == "seismic":
+            M, W = Mrw(a).value, shell_roof_kN(a) * (1.0 - 0.4 * a.v("Av"))
+        else:
+            M, W = a.v("wind_moment"), shell_roof_kN(a)
+        Upress = a.v("design_pressure") * math.pi * D ** 2 / 4.0
+        step = an.max_anchor_tension(M, n, a.v("bolt_circle"), W - Upress)
+        return _chk(f"ANCH-{case.upper()}", f"Peak anchor tension, {case}{' (tank empty)' if case == 'wind' else ''}",
+                    step.value, a.v("anchor_allow"), "<=", "kN", C.STATICS, case.capitalize(), [step],
+                    ["Increase number of anchors", "Increase bolt diameter / grade",
+                     "Increase bolt circle"] if step.value > a.v("anchor_allow") else [])
+    return fn
+
+
+def c_overturning(a: Acc) -> CheckResult:
+    rw = ringwall(a)
+    Wfd = ring_total(a, rw, {"ringwall", "footing"})
+    Wg = ring_total(a, rw, {"soil (inner)", "soil (outer)"})
+    r = stab.overturning_anchored(a.v("D"), Wp(a), Wf(a), shell_roof_kN(a), Wfd, Wg, Ms(a).value,
+                                  a.v("fs_overturning"))
+    r.steps = [Ms(a)] + r.steps
+    return r
+
+
+def c_uplift(a: Acc) -> CheckResult:
+    U = a.v("uplift_mds")
+    rw = ringwall(a)
+    R = ring_total(a, rw, buoyant=True)
+    r = stab.global_uplift(U, R, a.v("fs_uplift"), "MDS uplift vs foundation weight (buoyant where below GWT)")
+    if r.numeric_pass is False:
+        r.corrective_actions = ["Increase footing width or thickness", "Increase soil cover over footing"]
+    return r
+
+
+def c_settle(which: str) -> Callable[[Acc], CheckResult]:
+    def fn(a: Acc) -> CheckResult:
+        s = settlement(a)
+        steps = [CalcStep("Net pad pressure", "q_net", "q_pad - gamma Df_pad",
+                          f"{s['q_pad']:.1f} - {a.v('gamma_soil')} x {a.v('pad_Df')}", s["q_net"], "kPa", C.STATICS),
+                 CalcStep("Immediate (half-space, centre)", "Si,c", "q D (1-nu^2)/Es", "", s["imm_c"], "mm",
+                          C.IS8009_IMM),
+                 CalcStep("Immediate (edge)", "Si,e", "(2/pi) Si,c", "", s["imm_e"], "mm", C.IS8009_IMM),
+                 CalcStep("Consolidation (centre)", "Sc,c", "sum Cc h/(1+e0) log10(..), Boussinesq circle", "",
+                          s["cons_c"], "mm", C.IS8009_CONS),
+                 CalcStep("Consolidation (edge)", "Sc,e", "same at r = R", "", s["cons_e"], "mm", C.IS8009_CONS)]
+        tag = ["settlement method: estimate pending geotech acceptance"]
+        acts = ["Ground improvement (stone columns, DSM)", "Preloading / surcharge with wick drains",
+                "Piled raft or piled ringwall"]
+        if which == "centre":
+            d, lim, nm = s["centre"], a.v("limit_centre"), "Total settlement, centre"
+        elif which == "edge":
+            d, lim, nm = s["edge"], a.v("limit_edge"), "Total settlement, edge"
+        else:
+            d, lim, nm = s["centre"] - s["edge"], a.v("limit_diff"), "Centre-to-edge differential settlement"
+        return _chk(f"SET-{which.upper()}", nm, d, lim, "<=", "mm", C.PROJECT_SPEC, "Operating (long term)",
+                    steps, acts if d > lim else [], tag)
+    return fn
+
+
+NOT_IMPLEMENTED = [
+    ("RW-HOOP", "Ringwall hoop tension and steel (IS 3370 direct tension)", "Phase 6"),
+    ("RW-VERT", "Ringwall vertical steel and wall flexure", "Phase 6"),
+    ("ANCH-CONC", "Anchor concrete breakout / pull-out / embedment", "Phase 6"),
+    ("WIND-IS875", "Wind pressure from basic wind speed (IS 875-3)", "Phase 5 (vendor wind moment used meanwhile)"),
+    ("QTY", "Quantities (concrete, steel, excavation)", "Phase 6"),
+]
+
+
+def check_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckResult]]]:
+    n = None
+    fv = inp.values.get("n_anchors")
+    if fv is not None and fv.value not in (None, ""):
+        try:
+            n = int(float(fv.value))
+        except ValueError:
+            n = None
+    plan = [
+        ("BRG-SBC-SUPPORT", "Design SBC supported by IS 6403", c_sbc_support),
+        ("BRG-RW-OPERATING", "Ringwall footing bearing, operating", c_bearing_strip("operating", None)),
+        ("BRG-RW-HYDROTEST", "Ringwall footing bearing, hydrotest", c_bearing_strip("hydrotest", "hydro_bearing_increase")),
+        ("BRG-RW-SEISMIC", "Ringwall footing bearing, seismic", c_bearing_strip("seismic", "seismic_bearing_increase")),
+        ("BRG-PAD-OPERATING", "Tank pad bearing, operating", c_pad("operating")),
+        ("BRG-PAD-HYDROTEST", "Tank pad bearing, hydrotest", c_pad("hydrotest")),
+        ("FTG-FLEX", "Footing bottom steel", c_footing("flex")),
+        ("FTG-SHEAR", "Footing one-way shear", c_footing("shear")),
+        ("SEIS-SLIDE", "Seismic sliding", c_slide),
+        ("OVT-ANCH", "Overturning stability (E.6.2.3)", c_overturning),
+        ("UPL-GLOBAL", "Global uplift", c_uplift),
+        ("SET-CENTRE", "Total settlement, centre", c_settle("centre")),
+        ("SET-EDGE", "Total settlement, edge", c_settle("edge")),
+        ("SET-DIFF", "Differential settlement", c_settle("diff")),
+    ]
+    if n == 0:
+        plan.insert(8, ("ANCH-J", "Anchorage ratio J (unanchored)", c_j))
+    else:
+        plan.insert(8, ("ANCH-SEISMIC", "Peak anchor tension, seismic", c_anchor("seismic")))
+        plan.insert(9, ("ANCH-WIND", "Peak anchor tension, wind (empty)", c_anchor("wind")))
+    return plan
+
+
+def _run_one(inp: DesignInput, errors: dict, cid: str, name: str, fn) -> CheckResult:
+    a = Acc(inp, errors)
+    try:
+        r = fn(a)
+    except Missing as m:
+        missing = sorted(set(m.keys) | {k for k in a.used if k in errors})
+        return CheckResult(cid, name, None, None, "<=", "", None, "-",
+                           missing_inputs=[f"{k}{' (' + errors[k] + ')' if k in errors else ''}" for k in missing])
+    except (ValueError, ArithmeticError, TypeError, KeyError) as e:
+        return CheckResult(cid, name, None, None, "<=", "", None, "-", missing_inputs=[f"error: {e}"])
+    unv = sorted(set(r.unverified_inputs) | set(a.unverified))
+    return dataclasses.replace(r, unverified_inputs=unv)
+
+
+def derived_values(inp: DesignInput, errors: dict) -> list[dict]:
+    items: list[tuple[str, Callable[[Acc], Any]]] = [
+        ("Ws", lambda a: shell(a).steps[0]), ("Xs", lambda a: shell(a).steps[1]),
+        ("Wf", lambda a: wts.bottom_plate_weight(a.v("bottom_plate_dia"), a.v("bottom_plate_t"), a.v("steel_gamma"))),
+        ("gamma_L", lambda a: CalcStep("Liquid unit weight", "gamma_L", "rho g / 1000", f"{a.v('rho')} x 9.81 / 1000",
+                                       gammaL(a), "kN/m3", C.STATICS)),
+        ("Wp", lambda a: wts.product_weight(a.v("D"), a.v("HL"), gammaL(a))),
+        ("masses", lambda a: masses(a).steps),
+        ("Ti", lambda a: sei.impulsive_period(a.v("Ci"), a.v("HL"), a.v("D"),
+                                              float(a.table("shell_courses")[0]["thickness_mm"]), a.v("rho"), a.v("E_steel"))),
+        ("Tc", lambda a: sei.convective_period(a.v("D"), a.v("HL"))),
+        ("Mrw", Mrw), ("Ms", Ms), ("V", base_shear),
+        ("J", lambda a: J(a).steps),
+    ]
+    out = []
+    for key, fn in items:
+        a = Acc(inp, errors)
+        try:
+            res = fn(a)
+        except (Missing, ValueError, ArithmeticError, TypeError, KeyError):
+            continue
+        for s in (res if isinstance(res, list) else [res]):
+            out.append({"symbol": s.symbol, "name": s.name, "value": s.value, "unit": s.unit, "formula": s.formula,
+                        "substitution": s.substitution, "note": s.note,
+                        "clause": s.clause.to_dict() if s.clause else None,
+                        "unverified_inputs": a.unverified})
+    return out
+
+
+def warnings_for(inp: DesignInput, errors: dict) -> list[str]:
+    w = []
+    a = Acc(inp, errors)
+    try:
+        comp = shell_roof_kN(a) + Wf(a)
+        vend = Units.tonne_to_kN(a.v("empty_t"))
+        if abs(comp - vend) / vend > 0.10:
+            w.append(f"Computed empty weight {comp:.0f} kN differs from vendor {vend:.0f} kN by "
+                     f"{100 * (comp - vend) / vend:+.0f}%. Reconcile shell/roof data with the vendor.")
+    except (Missing, ValueError, ArithmeticError):
+        pass
+    try:
+        op = Units.tonne_to_kN(a.v("operating_t"))
+        est = shell_roof_kN(a) + Wf(a) + Wp(a)
+        if abs(est - op) / op > 0.05:
+            w.append(f"Vendor operating weight {op:.0f} kN vs empty + product at HL {est:.0f} kN "
+                     f"({100 * (op - est) / est:+.1f}%). Check design density and liquid height.")
+    except (Missing, ValueError, ArithmeticError):
+        pass
+    try:
+        m, mv = Mrw(a).value, a.v("seismic_moment_vendor")
+        if mv > 0 and abs(m - mv) / mv > 0.10:
+            w.append(f"Computed Mrw {m:.0f} kNm vs vendor seismic moment {mv:.0f} kNm (ratio {m / mv:.2f}). "
+                     "Reconcile with the mechanical vendor; the engine uses the computed Mrw.")
+    except (Missing, ValueError, ArithmeticError):
+        pass
+    try:
+        qmax, qmin, _, _ = strip_pressure(a, "seismic")
+        if qmin == 0:
+            w.append("Seismic case: footing in partial contact (e > b/6).")
+    except (Missing, ValueError, ArithmeticError):
+        pass
+    return w
+
+
+def run_design(inp: DesignInput, explain: bool = True) -> dict:
+    method = next((m for m in METHODS if m.key == inp.meta.method), None)
+    errors = validate_inputs(inp)
+    result: dict[str, Any] = {"meta": inp.meta.model_dump(), "input_errors": errors, "checks": [],
+                              "derived": [], "warnings": [], "method_supported": bool(method and method.supported)}
+    if method is None or not method.supported:
+        result["checks"] = [CheckResult("METHOD", f"Method '{inp.meta.method}' has no automatic checks yet",
+                                        None, None, "<=", "", None, "-",
+                                        missing_inputs=[method.note if method else "unknown method"]).to_dict()]
+        result["summary"] = _summary([])
+        return result
+    checks = [_run_one(inp, errors, cid, name, fn) for cid, name, fn in check_plan(inp)]
+    checks += [CheckResult(cid, name, None, None, "<=", "", None, "-",
+                           missing_inputs=[f"module not implemented yet ({ph})"]) for cid, name, ph in NOT_IMPLEMENTED]
+    result["checks_obj"] = checks
+    result["checks"] = [c.to_dict() for c in checks]
+    result["derived"] = derived_values(inp, errors)
+    result["warnings"] = warnings_for(inp, errors)
+    result["summary"] = _summary(checks[:len(checks) - len(NOT_IMPLEMENTED)])
+    result["summary"]["not_implemented"] = len(NOT_IMPLEMENTED)
+    if explain:
+        from .explain import explain_check
+        for cd, c in zip(result["checks"], checks):
+            cd["explanation"] = explain_check(c)
+    result.pop("checks_obj")
+    return result
+
+
+def run_checks(inp: DesignInput) -> list[CheckResult]:
+    errors = validate_inputs(inp)
+    return [_run_one(inp, errors, cid, name, fn) for cid, name, fn in check_plan(inp)]
+
+
+def _summary(checks: list[CheckResult]) -> dict:
+    counts = {s.value: 0 for s in Status}
+    for c in checks:
+        counts[c.status.value] += 1
+    return {"counts": counts,
+            "engineering_feasible": bool(checks) and all(c.status is Status.PASS for c in checks),
+            "numerically_passing": bool(checks) and all(c.numeric_pass is True for c in checks
+                                                        if c.status is not Status.NOT_CHECKED)
+            and counts["NOT_CHECKED"] == 0,
+            "note": "Software checks are not engineering approval. PASS requires verified inputs and "
+                    "verified code clauses; final design needs sign-off by qualified engineers."}

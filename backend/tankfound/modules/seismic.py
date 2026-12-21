@@ -105,3 +105,38 @@ def base_shear(Ai: float, Ac: float, Ws: float, Wr: float, Wf: float, Wi: float,
     Vc = Ac * Wc
     return CalcStep("Seismic base shear", "V", "sqrt([Ai(Ws+Wr+Wf+Wi)]^2 + [Ac Wc]^2)",
                     f"sqrt({Vi:.0f}^2 + {Vc:.0f}^2)", math.hypot(Vi, Vc), "kN", C.API650_E_V)
+
+
+def slab_heights(D: float, H: float) -> tuple[CalcStep, CalcStep]:
+    """Xis, Xcs for the slab (Ms) moment, including bottom pressure (E.6.1.2.2)."""
+    r = D / H
+    if r >= 1.333:
+        a = 0.866 * r
+        Xis = 0.375 * (1.0 + 1.333 * (a / math.tanh(a) - 1.0)) * H
+        fi = "0.375 [1 + 1.333 (0.866 D/H / tanh(0.866 D/H) - 1)] H"
+    else:
+        Xis = (0.500 + 0.060 * r) * H
+        fi = "(0.500 + 0.060 D/H) H"
+    k = 3.67 * H / D
+    Xcs = (1.0 - (math.cosh(k) - 1.937) / (k * math.sinh(k))) * H
+    return (CalcStep("Impulsive height for slab moment", "Xis", fi, f"D/H = {r:.4f}, H = {H}", Xis, "m",
+                     C.API650_E_HEIGHT),
+            CalcStep("Convective height for slab moment", "Xcs",
+                     "[1 - (cosh(3.67H/D) - 1.937)/((3.67H/D) sinh(3.67H/D))] H",
+                     f"k = {k:.4f}, H = {H}", Xcs, "m", C.API650_E_HEIGHT))
+
+
+def slab_moment(Ai: float, Ac: float, Wi: float, Xis: float, Ws: float, Xs: float, Wr: float, Xr: float,
+                Wc: float, Xcs: float) -> CalcStep:
+    imp = Ai * (Wi * Xis + Ws * Xs + Wr * Xr)
+    con = Ac * Wc * Xcs
+    return CalcStep("Slab overturning moment", "Ms", "sqrt([Ai(Wi Xis + Ws Xs + Wr Xr)]^2 + [Ac Wc Xcs]^2)",
+                    f"sqrt({imp:.0f}^2 + {con:.0f}^2)", math.hypot(imp, con), "kNm", C.API650_E_MRW)
+
+
+def sliding_resistance(mu: float, Ws: float, Wr: float, Wf: float, Wp: float, Av: float) -> CalcStep:
+    """Vs = mu (Ws + Wr + Wf + Wp)(1 - 0.4 Av)  (E.7.6, as cited)."""
+    Vs = mu * (Ws + Wr + Wf + Wp) * (1.0 - 0.4 * Av)
+    return CalcStep("Sliding resistance", "Vs", "mu (Ws + Wr + Wf + Wp)(1 - 0.4 Av)",
+                    f"{mu} x ({Ws:.0f} + {Wr:.0f} + {Wf:.0f} + {Wp:.0f}) x (1 - 0.4 x {Av})", Vs, "kN",
+                    C.API650_E_SLIDE)

@@ -12,7 +12,7 @@ import operator
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from .clauses import Clause
+from .clauses import Clause, is_verified as clause_verified
 
 
 class Status(str, enum.Enum):
@@ -77,7 +77,7 @@ class CheckResult:
         self.numeric_pass = bool(_COMPARATORS[self.comparator](self.demand, self.capacity))
         if not self.numeric_pass:
             self.status = Status.FAIL
-        elif self.unverified_inputs or (self.clause is not None and not self.clause.verified):
+        elif self.unverified_inputs or (self.clause is not None and not clause_verified(self.clause)):
             self.status = Status.REVIEW
         else:
             self.status = Status.PASS
@@ -109,7 +109,8 @@ class CheckResult:
             "utilisation": self.utilisation,
             "unit": self.unit,
             "load_case": self.load_case,
-            "clause": self.clause.to_dict() if self.clause else None,
+            "clause": ({**self.clause.to_dict(), "verified": clause_verified(self.clause)}
+                       if self.clause else None),
             "unverified_inputs": self.unverified_inputs,
             "missing_inputs": self.missing_inputs,
             "corrective_actions": self.corrective_actions,

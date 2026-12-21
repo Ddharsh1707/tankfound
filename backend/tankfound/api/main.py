@@ -5,11 +5,48 @@ from __future__ import annotations
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+import json
+from pathlib import Path
+
+from fastapi.middleware.cors import CORSMiddleware
+
 from ..core import clauses as C
+from ..design import run as design_run
+from ..design import schema as design_schema
+from ..design import suggest as design_suggest
 from ..modules import bearing as b
 from ..modules import footing as f
 
-app = FastAPI(title="tankfound engine", version="0.1.0")
+app = FastAPI(title="tankfound engine", version="0.2.0")
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+                   allow_methods=["*"], allow_headers=["*"])
+
+PRESETS = Path(__file__).resolve().parent.parent / "design" / "presets"
+
+
+@app.get("/design/schema")
+def design_schema_ep() -> dict:
+    return design_schema.schema_dict()
+
+
+@app.get("/design/presets")
+def design_presets() -> list[dict]:
+    return [{"key": p.stem, **json.loads(p.read_text())} for p in sorted(PRESETS.glob("*.json"))]
+
+
+@app.post("/design/run")
+def design_run_ep(inp: design_run.DesignInput) -> dict:
+    return design_run.run_design(inp)
+
+
+@app.post("/design/suggest")
+def design_suggest_ep(inp: design_run.DesignInput) -> list[dict]:
+    return design_suggest.suggest(inp)
+
+
+@app.post("/design/auto")
+def design_auto_ep(inp: design_run.DesignInput) -> dict:
+    return design_suggest.auto_design(inp)
 
 
 @app.get("/health")

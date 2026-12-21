@@ -57,6 +57,10 @@ API650_E_WA = _reg(Clause("API650.E.6.2.1.1", "API 650", "13th ed. (2020)", "E.6
                           "Resisting force of annulus wa"))
 API650_E_OVT = _reg(Clause("API650.E.6.2.3", "API 650", "13th ed. (2020)", "E.6.2.3",
                            "Foundation overturning stability (anchored tank)"))
+API650_E_SLIDE = _reg(Clause("API650.E.7.6", "API 650", "13th ed. (2020)", "E.7.6",
+                            "Sliding resistance"))
+IS456_LOADS = _reg(Clause("IS456.T18", "IS 456", "2000", "Table 18",
+                          "Partial safety factors for loads (1.5 DL+LL, 1.2 DL+LL+EL)"))
 IS6403_BC = _reg(Clause("IS6403.5.1", "IS 6403", "1981 (reaff.)", "5.1",
                         "Ultimate net bearing capacity, general and local shear"))
 IS6403_FACTORS = _reg(Clause("IS6403.T1", "IS 6403", "1981 (reaff.)", "Table 1",
@@ -83,12 +87,26 @@ PROJECT_SPEC = _reg(Clause("PROJECT.SPEC", "Project specification", "tender", "T
                            "Project-specific acceptance limits"))
 
 
+def is_verified(c: Clause) -> bool:
+    """Verification state from the live registry (so marking a clause verified takes effect everywhere)."""
+    reg = _REGISTRY.get(c.key)
+    return (reg or c).verified
+
+
+_ORIGINAL: dict[str, Clause] = {}
+
+
+def reset_verification() -> None:
+    """Restore the as-shipped verification state (used by tests)."""
+    _REGISTRY.update(_ORIGINAL)
+
+
 def get(key: str) -> Clause:
     return _REGISTRY[key]
 
 
 def all_clauses() -> list[Clause]:
-    return list(_REGISTRY.values())
+    return [ _REGISTRY[k] for k in _REGISTRY ]
 
 
 def mark_verified(key: str, verified_by: str) -> Clause:
@@ -100,3 +118,6 @@ def mark_verified(key: str, verified_by: str) -> Clause:
     c = replace(_REGISTRY[key], verified=True, verified_by=verified_by)
     _REGISTRY[key] = c
     return c
+
+
+_ORIGINAL.update(_REGISTRY)
