@@ -33,9 +33,12 @@ GROUPS = [
     ("product", "Product and operating data"),
     ("vendor", "Vendor loads (from MDS / GA)"),
     ("seismic", "Seismic parameters (API 650 Annex E)"),
+    ("wind", "Wind (IS 875 Part 3) - used when the vendor wind moment/shear is not given"),
     ("geotech", "Geotechnical data"),
     ("foundation", "Foundation geometry and materials"),
+    ("ringwall", "Ringwall reinforcement"),
     ("anchors", "Anchor bolts"),
+    ("quantities", "Quantity take-off"),
     ("criteria", "Acceptance criteria and load factors"),
 ]
 
@@ -72,6 +75,16 @@ FIELDS: list[FieldDef] = [
     F("Ac", "seismic", "Convective acceleration coefficient Ac", "-", kind="nonneg"),
     F("Av", "seismic", "Vertical acceleration coefficient Av", "-", kind="nonneg"),
     F("Ci", "seismic", "Coefficient Ci (API Fig. E-1)", "-"),
+    # wind
+    F("Vb", "wind", "Basic wind speed Vb", "m/s"),
+    F("k1", "wind", "Risk coefficient k1", "-"),
+    F("k2", "wind", "Terrain and height factor k2 (at tank top)", "-", help="IS 875-3 Table 2 for the terrain category"),
+    F("k3", "wind", "Topography factor k3", "-"),
+    F("k4", "wind", "Importance factor for cyclonic region k4", "-"),
+    F("Kd", "wind", "Wind directionality factor Kd", "-"),
+    F("Ka", "wind", "Area averaging factor Ka", "-"),
+    F("Kc", "wind", "Combination factor Kc", "-"),
+    F("Cf", "wind", "Force coefficient Cf (circular shell)", "-"),
     # geotech
     F("sbc_net", "geotech", "Net allowable SBC (design)", "kPa"),
     F("gamma_soil", "geotech", "Soil unit weight", "kN/m3"),
@@ -85,7 +98,7 @@ FIELDS: list[FieldDef] = [
     F("gwt_depth", "geotech", "Design groundwater depth below FGL", "m", kind="nonneg"),
     F("pad_Df", "geotech", "Tank pad founding depth below FGL", "m", kind="nonneg"),
     # foundation
-    F("wall_t", "foundation", "Ringwall thickness", "m"),
+    F("wall_t", "foundation", "Ringwall thickness", "m", design_variable=True, bounds=(0.3, 1.5), step=0.05),
     F("wall_h", "foundation", "Ringwall height above footing", "m"),
     F("footing_b", "foundation", "Footing width", "m", design_variable=True, bounds=(0.6, 8.0), step=0.05),
     F("footing_D", "foundation", "Footing thickness", "m", design_variable=True, bounds=(0.3, 2.0), step=0.05),
@@ -99,11 +112,26 @@ FIELDS: list[FieldDef] = [
     F("bar_dia", "foundation", "Footing bottom bar diameter", "mm", design_variable=True),
     F("spacing", "foundation", "Footing bottom bar spacing", "mm", design_variable=True),
     F("mu", "foundation", "Base friction coefficient", "-"),
+    # ringwall reinforcement
+    F("K_lateral", "ringwall", "Lateral pressure coefficient on ringwall (K0 or Ka)", "-"),
+    F("sigma_ct_allow", "ringwall", "Permissible direct tension in concrete (IS 3370)", "MPa"),
+    F("hoop_bar_dia", "ringwall", "Hoop bar diameter", "mm", design_variable=True),
+    F("hoop_bar_count", "ringwall", "Number of hoop bars (total, both faces)", "-", kind="int",
+      design_variable=True, bounds=(4, 400), step=2),
+    F("vert_bar_dia", "ringwall", "Vertical bar diameter (each face)", "mm", design_variable=True),
+    F("vert_spacing", "ringwall", "Vertical bar spacing (each face)", "mm", design_variable=True),
     # anchors
     F("n_anchors", "anchors", "Number of anchor bolts (0 = unanchored)", "-", kind="int",
       design_variable=True, bounds=(0, 160), step=4),
     F("bolt_circle", "anchors", "Anchor bolt circle diameter", "m"),
     F("anchor_allow", "anchors", "Allowable tension per anchor (steel, from bolt spec)", "kN"),
+    # quantities
+    F("pcc_t", "quantities", "PCC thickness", "m"),
+    F("pcc_offset", "quantities", "PCC projection beyond footing (each side)", "m", kind="nonneg"),
+    F("work_space", "quantities", "Excavation working space (each side)", "m", kind="nonneg"),
+    F("dist_bar_dia", "quantities", "Footing distribution bar diameter", "mm"),
+    F("dist_spacing", "quantities", "Footing distribution bar spacing", "mm"),
+    F("lap_percent", "quantities", "Lap allowance on circumferential bars", "%", kind="nonneg"),
     # criteria
     F("lf_static", "criteria", "Load factor DL+LL (IS 456)", "-"),
     F("lf_seismic", "criteria", "Load factor DL+LL+EL (IS 456)", "-"),
@@ -111,6 +139,7 @@ FIELDS: list[FieldDef] = [
     F("hydro_bearing_increase", "criteria", "Bearing capacity increase, hydrotest", "-", needs_source_if_not=1.0),
     F("fs_overturning", "criteria", "Required overturning ratio (E.6.2.3)", "-"),
     F("fs_uplift", "criteria", "Required factor against uplift", "-"),
+    F("fs_wind_sliding", "criteria", "Required factor against wind sliding (tank empty)", "-"),
     F("limit_centre", "criteria", "Settlement limit, centre", "mm"),
     F("limit_edge", "criteria", "Settlement limit, edge", "mm"),
     F("limit_diff", "criteria", "Centre-to-edge differential settlement limit", "mm"),
@@ -164,6 +193,11 @@ SEARCH_LIMITS = [
     ("spacing", "min", 75.0),
     ("bar_dia", "max", 32.0),
     ("n_anchors", "max", 160.0),
+    ("wall_t", "max", 1.2),
+    ("hoop_bar_count", "max", 400.0),
+    ("hoop_bar_dia", "max", 32.0),
+    ("vert_spacing", "min", 100.0),
+    ("vert_bar_dia", "max", 25.0),
 ]
 
 

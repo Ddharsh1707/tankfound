@@ -55,8 +55,38 @@ def test_nothing_passes_while_inputs_unverified():
 def test_missing_input_gives_not_checked_naming_it():
     inp = preset()
     inp.values["wind_moment"] = FieldValue(value=None)
+    inp.values["Vb"] = FieldValue(value=None)
     c = by_id(run_design(inp))["ANCH-WIND"]
-    assert c["status"] == "NOT_CHECKED" and any("wind_moment" in m for m in c["missing_inputs"])
+    assert c["status"] == "NOT_CHECKED"
+    assert any("wind_moment" in m for m in c["missing_inputs"]) and any("Vb" in m for m in c["missing_inputs"])
+
+
+def test_wind_uses_vendor_moment_when_given_else_is875():
+    inp = preset()
+    c = by_id(run_design(inp))["ANCH-WIND"]
+    assert "IS 875" in c["steps"][0]["note"]
+    inp.values["wind_moment"] = FieldValue(value=12345)
+    c = by_id(run_design(inp))["ANCH-WIND"]
+    assert c["steps"][0]["value"] == 12345 and "vendor" in c["steps"][0]["note"]
+
+
+def test_ringwall_checks_and_suggestions():
+    ids = by_id(run_design(preset()))
+    assert ids["RW-HOOP"]["status"] == "FAIL" and ids["RW-TENSION"]["status"] == "FAIL"
+    items = {i["check_id"]: i for i in suggest(preset())}
+    hoop = {o["variable"]: o for o in items["RW-HOOP"]["options"]}
+    assert hoop["hoop_bar_count"]["to"] > 20 and hoop["hoop_bar_dia"]["to"] > 16
+    wall = items["RW-TENSION"]["options"][0]
+    assert wall["variable"] == "wall_t" and wall["to"] > 0.6
+    # wall stays centred: inner projection reduced by half the thickening
+    assert wall["changes"]["inner_proj"] == pytest.approx(0.825 - (wall["to"] - 0.6) / 2)
+
+
+def test_quantities_reported():
+    q = run_design(preset())["quantities"]
+    items = {l["item"]: l["quantity"] for l in q["lines"]}
+    assert items["RCC total"] == pytest.approx(items["RCC footing"] + items["RCC ringwall"])
+    assert items["Reinforcement total"] > 0 and not q["missing"]
 
 
 def test_negative_dimension_rejected_and_not_used():

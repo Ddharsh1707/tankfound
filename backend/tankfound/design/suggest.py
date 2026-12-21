@@ -28,6 +28,9 @@ VARIABLES_FOR = [
     ("ANCH-SEISMIC", ["n_anchors"]),
     ("ANCH-WIND", ["n_anchors"]),
     ("ANCH-J", ["n_anchors"]),
+    ("RW-HOOP", ["hoop_bar_count", "hoop_bar_dia"]),
+    ("RW-TENSION", ["wall_t", "hoop_bar_count"]),
+    ("RW-VERT", ["vert_spacing", "vert_bar_dia"]),
 ]
 
 SUGGESTED_SOURCE = "Suggested by design engine; engineer to approve"
@@ -90,15 +93,32 @@ def _candidates(inp: DesignInput, var: str) -> Iterator[dict[str, float]]:
             # founding level and top of concrete stay fixed: wall and soil cover shorten
             yield {"footing_D": cur + d, "wall_h": wall_h - d, "soil_over_footing": max(soil - d, 0.0)}
             n += 1
-    elif var == "spacing":
-        lo = _limit(inp, var, "min", 75.0)
+    elif var in ("spacing", "vert_spacing"):
+        lo = _limit(inp, var, "min", 75.0 if var == "spacing" else 100.0)
         for s in SPACINGS:
             if lo - 1e-9 <= s < cur - 1e-9:
-                yield {"spacing": s}
-    elif var == "bar_dia":
+                yield {var: s}
+    elif var in ("bar_dia", "hoop_bar_dia", "vert_bar_dia"):
         for dia in BAR_DIAS:
             if cur + 1e-9 < dia <= _limit(inp, var, "max", 32.0) + 1e-9:
-                yield {"bar_dia": dia}
+                yield {var: dia}
+    elif var == "hoop_bar_count":
+        n = int(cur) + 2
+        while n <= hi + 1e-9:
+            yield {"hoop_bar_count": float(n)}
+            n += 2
+    elif var == "wall_t":
+        inner, b = _val(inp, "inner_proj"), _val(inp, "footing_b")
+        if inner is None or b is None:
+            return
+        n = 1
+        while cur + n * fd.step <= hi + 1e-9:
+            d = n * fd.step
+            # wall stays centred under the shell: half the increase comes off each projection
+            if inner - d / 2 < 0 or b - (cur + d) - (inner - d / 2) < 0:
+                return
+            yield {"wall_t": cur + d, "inner_proj": inner - d / 2}
+            n += 1
     elif var == "n_anchors":
         start = int(cur) + 4 if cur > 0 else 8
         for n in range(start - start % 4, int(hi) + 1, 4):
@@ -192,6 +212,10 @@ def _targets(inp: DesignInput, c: CheckResult) -> list[str]:
                            f"to support {target:.0f} kPa (stated phi = {a.v('phi')} deg). Confirm the governing "
                            f"parameters or the improved-ground SBC with the geotechnical engineer.")
             out.append(f"With the stated soil parameters the supported net SBC is {c.capacity:.0f} kPa.")
+        elif c.check_id == "WIND-SLIDE":
+            out.append(f"With the tank empty, friction gives a factor of {c.demand:.2f} against {c.capacity:.2f} "
+                       f"required. Resist wind shear with anchors designed for shear or with shear keys; "
+                       f"do not raise mu without test data.")
         elif c.check_id == "SEIS-SLIDE":
             mu_need = a.v("mu") * c.demand / c.capacity
             out.append(f"Friction alone would need mu >= {mu_need:.2f} (stated {a.v('mu')}). Do not raise mu "

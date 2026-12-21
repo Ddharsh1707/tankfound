@@ -35,6 +35,15 @@ CAUSES = {
                  "required ratio times the slab moment Ms."),
     "UPL-GLOBAL": ("The weight of the ringwall, footing and soil over it (buoyant below the water table) does not "
                    "give the required factor against the design uplift."),
+    "RW-HOOP": ("The fill inside the ring, loaded by the liquid head above it, pushes outward on the ringwall. "
+                "The ring resists this in hoop tension T = F D / 2. The hoop bars must carry the factored "
+                "tension at 0.87 fy, and the bars provided are not enough."),
+    "RW-TENSION": ("Under service hoop tension the concrete itself is in direct tension. IS 3370 limits this stress "
+                   "so the ring does not crack. Steel barely helps (it adds (m-1) As to the area); the effective "
+                   "fix is a thicker wall."),
+    "RW-VERT": "The vertical bars on the two faces are below the minimum wall reinforcement of 0.12%.",
+    "WIND-SLIDE": ("With the tank empty, the friction under the bottom (mu x shell, roof and bottom weight, less "
+                   "internal pressure uplift) does not give the required factor against the wind shear."),
     "SET": ("Settlement is driven by the tank load over the whole tank area, so changing the ringwall footing "
             "has almost no effect. The soil profile under the pad has to change (improvement, preloading) or "
             "the load has to go down to a stiffer stratum (piles)."),
@@ -43,7 +52,8 @@ CAUSES = {
 
 def _cause(c: CheckResult) -> str:
     for prefix in ("BRG-SBC-SUPPORT", "BRG-RW", "BRG-PAD", "FTG-FLEX", "FTG-SHEAR", "ANCH-SEISMIC", "ANCH-WIND",
-                   "ANCH-J", "SEIS-SLIDE", "OVT-ANCH", "UPL-GLOBAL", "SET"):
+                   "ANCH-J", "SEIS-SLIDE", "WIND-SLIDE", "RW-HOOP", "RW-TENSION", "RW-VERT", "OVT-ANCH",
+                   "UPL-GLOBAL", "SET"):
         if c.check_id.startswith(prefix):
             t = CAUSES[prefix]
             if prefix == "BRG-RW":

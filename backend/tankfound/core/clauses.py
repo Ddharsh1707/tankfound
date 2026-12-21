@@ -61,6 +61,15 @@ API650_E_SLIDE = _reg(Clause("API650.E.7.6", "API 650", "13th ed. (2020)", "E.7.
                             "Sliding resistance"))
 IS456_LOADS = _reg(Clause("IS456.T18", "IS 456", "2000", "Table 18",
                           "Partial safety factors for loads (1.5 DL+LL, 1.2 DL+LL+EL)"))
+IS875_VZ = _reg(Clause("IS875-3.6.3", "IS 875 Part 3", "2015", "6.3", "Design wind speed Vz"))
+IS875_PZ = _reg(Clause("IS875-3.7.2", "IS 875 Part 3", "2015", "7.2", "Design wind pressure pz, pd"))
+IS875_F = _reg(Clause("IS875-3.7.4", "IS 875 Part 3", "2015", "7.4 / Table 25",
+                      "Force coefficient method for circular sections"))
+IS456_TENSION = _reg(Clause("IS456.38.1", "IS 456", "2000", "38.1 (0.87 fy)", "Design strength of steel in tension"))
+IS456_EC = _reg(Clause("IS456.6.2.3.1", "IS 456", "2000", "6.2.3.1", "Short-term modulus Ec = 5000 sqrt(fck)"))
+IS456_WALL_MIN = _reg(Clause("IS456.32.5", "IS 456", "2000", "32.5", "Minimum reinforcement in walls"))
+IS3370_TENSION = _reg(Clause("IS3370-2.T1", "IS 3370 Part 2", "2009", "Table 1",
+                             "Permissible direct tensile stress in concrete"))
 IS6403_BC = _reg(Clause("IS6403.5.1", "IS 6403", "1981 (reaff.)", "5.1",
                         "Ultimate net bearing capacity, general and local shear"))
 IS6403_FACTORS = _reg(Clause("IS6403.T1", "IS 6403", "1981 (reaff.)", "Table 1",

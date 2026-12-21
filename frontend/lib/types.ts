@@ -74,6 +74,7 @@ export interface RunResult {
   derived: (Omit<Step, "clause"> & { clause: Step["clause"] })[];
   warnings: string[];
   method_supported: boolean;
+  quantities?: { lines: { item: string; quantity: number; unit: string; basis: string }[]; missing: string[]; unverified_inputs?: string[] };
   summary: {
     counts: Record<Status, number>;
     engineering_feasible: boolean;

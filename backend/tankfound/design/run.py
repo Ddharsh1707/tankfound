@@ -22,7 +22,10 @@ from ..modules import footing as ftg
 from ..modules import seismic as sei
 from ..modules import settlement as st
 from ..modules import stability as stab
+from ..modules import quantities as qty
+from ..modules import ringwall as rwm
 from ..modules import weights as wts
+from ..modules import wind as wnd
 from .schema import FIELD_BY_KEY, METHODS
 
 GW = 9.81  # kN/m3, water
@@ -200,6 +203,39 @@ def J(a: Acc) -> an.JResult:
     wint = a.v("design_pressure") * D / 4.0 * 1000.0
     r = an.anchorage_ratio(Mrw(a).value, D, wt, Av, wa.value, wint)
     return an.JResult(r.J, r.wa_N_m, r.classification, [wa] + r.steps)
+
+
+def wind_calc(a: Acc) -> list[CalcStep]:
+    vz = wnd.design_wind_speed(a.v("Vb"), a.v("k1"), a.v("k2"), a.v("k3"), a.v("k4"))
+    pz, pd = wnd.design_pressure(vz.value, a.v("Kd"), a.v("Ka"), a.v("Kc"))
+    F, M = wnd.tank_wind_load(pd.value, a.v("Cf"), a.v("D"), a.v("H_shell"))
+    return [vz, pz, pd, F, M]
+
+
+def wind_action(a: Acc, which: str) -> CalcStep:
+    """Vendor value if given, otherwise IS 875-3. which = 'moment' | 'shear'."""
+    vend_key = "wind_moment" if which == "moment" else "wind_shear"
+    v = a.opt(vend_key)
+    if v is not None:
+        return CalcStep("Wind " + which + " (vendor)", "Mw" if which == "moment" else "Fw", "vendor data",
+                        f"{vend_key} = {v}", v, "kNm" if which == "moment" else "kN", C.STATICS,
+                        note="vendor value used")
+    try:
+        steps = wind_calc(a)
+    except Missing as m:
+        raise Missing([vend_key] + m.keys) from None
+    s = steps[4] if which == "moment" else steps[3]
+    return dataclasses.replace(s, note="computed to IS 875-3 (no vendor value)")
+
+
+def hoop(a: Acc) -> dict:
+    """Governing (operating vs hydrotest) service hoop tension and its steps."""
+    D, h, K, gs = a.v("D"), a.v("wall_h"), a.v("K_lateral"), a.v("gamma_soil")
+    op = rwm.hoop_tension(K, gammaL(a) * a.v("HL"), gs, h, D)
+    hy = rwm.hoop_tension(K, GW * a.v("HL_hydro"), gs, h, D)
+    gov, case = (op, "Operating") if op[1].value >= hy[1].value else (hy, "Hydrotest")
+    As = rwm.bars_area(a.v("hoop_bar_count"), a.v("hoop_bar_dia"))
+    return {"steps": gov, "T": gov[1].value, "case": case, "As": As}
 
 
 # ------------------------------------------------------------------ ringwall geometry
@@ -434,14 +470,72 @@ def c_anchor(case: str) -> Callable[[Acc], CheckResult]:
         if case == "seismic":
             M, W = Mrw(a).value, shell_roof_kN(a) * (1.0 - 0.4 * a.v("Av"))
         else:
-            M, W = a.v("wind_moment"), shell_roof_kN(a)
+            mw = wind_action(a, "moment")
+            M, W = mw.value, shell_roof_kN(a)
         Upress = a.v("design_pressure") * math.pi * D ** 2 / 4.0
         step = an.max_anchor_tension(M, n, a.v("bolt_circle"), W - Upress)
+        pre = [mw] if case == "wind" else []
         return _chk(f"ANCH-{case.upper()}", f"Peak anchor tension, {case}{' (tank empty)' if case == 'wind' else ''}",
-                    step.value, a.v("anchor_allow"), "<=", "kN", C.STATICS, case.capitalize(), [step],
+                    step.value, a.v("anchor_allow"), "<=", "kN", C.STATICS, case.capitalize(), pre + [step],
                     ["Increase number of anchors", "Increase bolt diameter / grade",
                      "Increase bolt circle"] if step.value > a.v("anchor_allow") else [])
     return fn
+
+
+def c_wind_slide(a: Acc) -> CheckResult:
+    V = wind_action(a, "shear")
+    N = shell_roof_kN(a) + Wf(a) - a.v("design_pressure") * math.pi * a.v("D") ** 2 / 4.0
+    r = stab.sliding(V.value, max(N, 0.0), a.v("mu"), a.v("fs_wind_sliding"), "Wind (tank empty)")
+    r.check_id, r.name = "WIND-SLIDE", "Wind sliding, tank empty"
+    r.steps = [V, CalcStep("Normal force, empty tank", "N", "Ws + Wr + Wf - p pi D^2/4", "", N, "kN", C.STATICS)] + r.steps
+    if r.numeric_pass is False:
+        r.corrective_actions = ["Anchor bolts designed for shear", "Shear keys / tank-to-ringwall restraint"]
+    return r
+
+
+def c_hoop(a: Acc) -> CheckResult:
+    h = hoop(a)
+    Tu = a.v("lf_static") * h["T"]
+    req = rwm.hoop_steel_required(Tu, a.v("fy"))
+    steps = h["steps"] + [CalcStep("Factored hoop tension", "Tu", "lf T", f"{a.v('lf_static')} x {h['T']:.0f}",
+                                   Tu, "kN", C.IS456_LOADS), req, h["As"]]
+    return _chk("RW-HOOP", "Ringwall hoop steel", req.value, h["As"].value, "<=", "mm2", C.IS456_TENSION, h["case"],
+                steps, ["Increase number of hoop bars", "Increase hoop bar diameter"]
+                if req.value > h["As"].value else [])
+
+
+def c_tension(a: Acc) -> CheckResult:
+    h = hoop(a)
+    st_ = rwm.direct_tension_stress(h["T"], a.v("wall_t"), a.v("wall_h"), h["As"].value, a.v("fck"))
+    return _chk("RW-TENSION", "Ringwall concrete direct tension (uncracked)", st_[1].value, a.v("sigma_ct_allow"),
+                "<=", "MPa", C.IS3370_TENSION, h["case"], h["steps"] + [h["As"]] + st_,
+                ["Increase ringwall thickness", "Add hoop steel (small effect)"]
+                if st_[1].value > a.v("sigma_ct_allow") else [])
+
+
+def c_vert(a: Acc) -> CheckResult:
+    prov, mn = rwm.vertical_steel(a.v("vert_bar_dia"), a.v("vert_spacing"), a.v("wall_t"))
+    return _chk("RW-VERT", "Ringwall minimum vertical steel", mn.value, prov.value, "<=", "mm2/m", C.IS456_WALL_MIN,
+                "Detailing", [prov, mn], ["Reduce vertical bar spacing", "Increase vertical bar diameter"]
+                if mn.value > prov.value else [])
+
+
+def quantities(inp: DesignInput, errors: dict) -> dict:
+    a = Acc(inp, errors)
+    try:
+        rw = ringwall(a)
+        ftg_bar = (a.v("bar_dia"), a.v("spacing"))
+        dist = (a.v("dist_bar_dia"), a.v("dist_spacing"))
+        hoopb = (a.v("hoop_bar_dia"), a.v("hoop_bar_count"))
+        vert = (a.v("vert_bar_dia"), a.v("vert_spacing"))
+        q = qty.take_off(a.v("D"), rw["b"], rw["Dft"], rw["t"], a.v("wall_h"), rw["inner"], rw["Df"], rw["hs"],
+                         a.v("pcc_t"), a.v("pcc_offset"), a.v("work_space"), a.v("cover"), ftg_bar, dist, hoopb,
+                         vert, a.v("lap_percent"))
+    except Missing as m:
+        return {"lines": [], "missing": m.keys}
+    except (ValueError, ArithmeticError, TypeError, KeyError) as e:
+        return {"lines": [], "missing": [f"error: {e}"]}
+    return {"lines": q.lines, "missing": [], "unverified_inputs": a.unverified}
 
 
 def c_overturning(a: Acc) -> CheckResult:
@@ -490,11 +584,8 @@ def c_settle(which: str) -> Callable[[Acc], CheckResult]:
 
 
 NOT_IMPLEMENTED = [
-    ("RW-HOOP", "Ringwall hoop tension and steel (IS 3370 direct tension)", "Phase 6"),
-    ("RW-VERT", "Ringwall vertical steel and wall flexure", "Phase 6"),
-    ("ANCH-CONC", "Anchor concrete breakout / pull-out / embedment", "Phase 6"),
-    ("WIND-IS875", "Wind pressure from basic wind speed (IS 875-3)", "Phase 5 (vendor wind moment used meanwhile)"),
-    ("QTY", "Quantities (concrete, steel, excavation)", "Phase 6"),
+    ("ANCH-CONC", "Anchor concrete breakout / pull-out / embedment",
+     "needs the anchor design standard to be chosen: ACI 318 Ch. 17, EN 1992-4 or project spec"),
 ]
 
 
@@ -516,6 +607,10 @@ def check_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckRe
         ("FTG-FLEX", "Footing bottom steel", c_footing("flex")),
         ("FTG-SHEAR", "Footing one-way shear", c_footing("shear")),
         ("SEIS-SLIDE", "Seismic sliding", c_slide),
+        ("WIND-SLIDE", "Wind sliding, tank empty", c_wind_slide),
+        ("RW-HOOP", "Ringwall hoop steel", c_hoop),
+        ("RW-TENSION", "Ringwall concrete direct tension", c_tension),
+        ("RW-VERT", "Ringwall minimum vertical steel", c_vert),
         ("OVT-ANCH", "Overturning stability (E.6.2.3)", c_overturning),
         ("UPL-GLOBAL", "Global uplift", c_uplift),
         ("SET-CENTRE", "Total settlement, centre", c_settle("centre")),
@@ -557,6 +652,9 @@ def derived_values(inp: DesignInput, errors: dict) -> list[dict]:
         ("Tc", lambda a: sei.convective_period(a.v("D"), a.v("HL"))),
         ("Mrw", Mrw), ("Ms", Ms), ("V", base_shear),
         ("J", lambda a: J(a).steps),
+        ("wind", wind_calc),
+        ("hoop", lambda a: rwm.hoop_tension(a.v("K_lateral"), gammaL(a) * a.v("HL"), a.v("gamma_soil"),
+                                            a.v("wall_h"), a.v("D"))),
     ]
     out = []
     for key, fn in items:
@@ -600,6 +698,14 @@ def warnings_for(inp: DesignInput, errors: dict) -> list[str]:
     except (Missing, ValueError, ArithmeticError):
         pass
     try:
+        mv = a.v("wind_moment")
+        mc = wind_calc(a)[4].value
+        if mv > 0 and abs(mc - mv) / mv > 0.10:
+            w.append(f"Vendor wind moment {mv:.0f} kNm vs IS 875-3 estimate {mc:.0f} kNm (ratio {mc / mv:.2f}). "
+                     "The vendor value is used; confirm the basis.")
+    except (Missing, ValueError, ArithmeticError):
+        pass
+    try:
         qmax, qmin, _, _ = strip_pressure(a, "seismic")
         if qmin == 0:
             w.append("Seismic case: footing in partial contact (e > b/6).")
@@ -625,6 +731,7 @@ def run_design(inp: DesignInput, explain: bool = True) -> dict:
     result["checks_obj"] = checks
     result["checks"] = [c.to_dict() for c in checks]
     result["derived"] = derived_values(inp, errors)
+    result["quantities"] = quantities(inp, errors)
     result["warnings"] = warnings_for(inp, errors)
     result["summary"] = _summary(checks[:len(checks) - len(NOT_IMPLEMENTED)])
     result["summary"]["not_implemented"] = len(NOT_IMPLEMENTED)

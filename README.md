@@ -19,7 +19,7 @@ settlement), it states the target the ground must reach instead.
 # 1. calculation engine (Python 3.11+)
 cd backend
 pip install -e ".[dev]"
-pytest -q                                  # 85 passed, 1 skipped
+pytest -q                                  # 100 passed, 1 skipped
 uvicorn tankfound.api.main:app --port 8000
 
 # 2. web app (Node 22), in a second terminal
@@ -54,11 +54,18 @@ Applied suggestions are marked unverified with the source "Suggested by design e
 
 SBC vs IS 6403 shear capacity · ringwall footing bearing (operating, hydrotest, seismic, with eccentricity) ·
 tank pad bearing (operating, hydrotest) · footing flexure and one-way shear (governing of static/seismic) ·
-peak anchor tension (seismic, wind empty) or anchorage ratio J if unanchored · seismic sliding ·
-overturning (E.6.2.3) · global uplift with buoyancy · settlement centre, edge, differential.
+peak anchor tension (seismic; wind with tank empty) or anchorage ratio J if unanchored · seismic sliding ·
+wind sliding (tank empty) · ringwall hoop steel · ringwall concrete direct tension (IS 3370) · ringwall minimum
+vertical steel · overturning (E.6.2.3) · global uplift with buoyancy · settlement centre, edge, differential.
 
-Not built yet (listed as *Not checked*): ringwall hoop/vertical steel, anchor concrete breakout, IS 875 wind
-from basic wind speed, quantities.
+Wind moment and shear: the vendor values are used when given; otherwise they are computed to IS 875-3 from
+Vb, k1–k4, Kd, Ka, Kc and Cf (entered from the code tables by the engineer). A warning appears if the two
+differ by more than 10%.
+
+Quantities: RCC (footing, ringwall), PCC, excavation, backfill, and reinforcement by bar diameter.
+
+Not built yet (listed as *Not checked*): anchor concrete breakout / pull-out. It needs the anchor design
+standard to be chosen (ACI 318 Ch. 17, EN 1992-4 or a project specification).
 
 ## Layout
 

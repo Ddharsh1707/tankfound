@@ -44,7 +44,7 @@ export function ResultsStep({ result, suggestions, auto, busy, onApply, onAuto, 
       {(c.FAIL ?? 0) > 0 && (
         <Card title="Find a passing design" right={<Button onClick={onAuto} disabled={busy}>{busy ? "Working…" : "Run design search"}</Button>}>
           <p className="text-sm text-steel">
-            Changes only the approved design variables (footing width, footing thickness, bar size and spacing, number of anchors),
+            Changes only the approved design variables (footing width and thickness, ringwall thickness, bar sizes and spacing, hoop bars, number of anchors),
             reruns every check after each change, and stops when nothing more can be fixed. Soil data, vendor loads and limits are never changed.
           </p>
           {auto && <AutoPanel auto={auto} onApply={onApplyAuto} labelOf={labelOf} />}
@@ -57,6 +57,30 @@ export function ResultsStep({ result, suggestions, auto, busy, onApply, onAuto, 
           {checks.map((ch) => <CheckRow key={ch.check_id} check={ch} suggestion={suggestions[ch.check_id]} onApply={onApply} labelOf={labelOf} />)}
         </div>
       </Card>
+
+      {result.quantities && (
+        <Card title="Quantities (ringwall with strip footing)">
+          {result.quantities.lines.length > 0 ? (
+            <table className="w-full max-w-3xl text-sm">
+              <thead className="text-left text-[11px] uppercase tracking-wider text-nc"><tr>
+                <th className="pb-2 pr-3 font-medium">Item</th><th className="pb-2 pr-3 text-right font-medium">Quantity</th>
+                <th className="pb-2 font-medium">Basis</th></tr></thead>
+              <tbody>
+                {result.quantities.lines.map((l) => (
+                  <tr key={l.item} className={`border-t border-line ${l.item.endsWith("total") ? "font-semibold" : ""}`}>
+                    <td className="py-1.5 pr-3">{l.item}</td>
+                    <td className="num py-1.5 pr-3 text-right whitespace-nowrap">{l.quantity.toFixed(l.unit === "t" ? 2 : 1)} {l.unit}</td>
+                    <td className="num py-1.5 text-xs text-steel">{l.basis}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="text-sm text-steel"><b className="text-ink">Not calculated. Needed: </b>{result.quantities.missing.map(labelOf).join("; ")}</p>
+          )}
+          <p className="mt-2 text-xs text-nc">Ring volumes use each component&apos;s own centroid diameter. Steel at 7850 kg/m³; lap allowance on circumferential bars only.</p>
+        </Card>
+      )}
 
       {result.derived.length > 0 && (
         <Card title="Calculated tank quantities">

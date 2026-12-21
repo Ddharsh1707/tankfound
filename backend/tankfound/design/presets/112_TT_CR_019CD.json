@@ -317,6 +317,116 @@
    "value": 27,
    "verified": false,
    "source": "Tender D/1000"
+  },
+  "Vb": {
+   "value": 44,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value (IS 875-3 Annex A for site)"
+  },
+  "k1": {
+   "value": 1.0,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "k2": {
+   "value": 1.05,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value (Table 2, category and 20 m)"
+  },
+  "k3": {
+   "value": 1.0,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "k4": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Review open question: k4 = 1.0 for Dahej?"
+  },
+  "Kd": {
+   "value": 0.9,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "Ka": {
+   "value": 1.0,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "Kc": {
+   "value": 0.9,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "Cf": {
+   "value": 0.7,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "K_lateral": {
+   "value": 0.5,
+   "verified": false,
+   "source": "Workbook ko (review p6)"
+  },
+  "sigma_ct_allow": {
+   "value": 1.3,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value (IS 3370-2 Table 1 for M25; confirm)"
+  },
+  "hoop_bar_dia": {
+   "value": 16,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "hoop_bar_count": {
+   "value": 20,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "vert_bar_dia": {
+   "value": 12,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "vert_spacing": {
+   "value": 200,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "pcc_t": {
+   "value": 0.1,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "pcc_offset": {
+   "value": 0.1,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "work_space": {
+   "value": 0.6,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "dist_bar_dia": {
+   "value": 10,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "dist_spacing": {
+   "value": 200,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "lap_percent": {
+   "value": 5,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "fs_wind_sliding": {
+   "value": 1.5,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
   }
  },
  "shell_courses": {
