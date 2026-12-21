@@ -1,0 +1,14 @@
+[project]
+name = "tankfound"
+version = "0.1.0"
+description = "Deterministic engineering engine for above-ground storage tank foundations"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26", "scipy>=1.11", "pydantic>=2.5", "fastapi>=0.110"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["golden: regression against the reference review"]

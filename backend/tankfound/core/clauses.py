@@ -1,0 +1,102 @@
+"""Registry of code clauses the engine relies on.
+
+``verified`` stays False until an engineer has checked the formula and clause
+number against the licensed edition adopted for the project. Any check that
+leans on an unverified clause can only reach REVIEW, never PASS.
+
+Clause numbers here are the ones cited in the design review of
+MISPL-9003-C215-112-STR-CAL-003, which itself states they were quoted from
+memory. They are placeholders for verification, not authority.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+
+@dataclass(frozen=True)
+class Clause:
+    key: str
+    standard: str
+    edition: str
+    reference: str
+    title: str
+    verified: bool = False
+    verified_by: str = ""
+
+    def to_dict(self) -> dict:
+        return {
+            "key": self.key, "standard": self.standard, "edition": self.edition,
+            "reference": self.reference, "title": self.title,
+            "verified": self.verified, "verified_by": self.verified_by,
+        }
+
+
+_REGISTRY: dict[str, Clause] = {}
+
+
+def _reg(c: Clause) -> Clause:
+    _REGISTRY[c.key] = c
+    return c
+
+
+API650_E_MASS = _reg(Clause("API650.E.6.1.1", "API 650", "13th ed. (2020)", "E.6.1.1",
+                            "Effective impulsive and convective weights"))
+API650_E_HEIGHT = _reg(Clause("API650.E.6.1.2.1", "API 650", "13th ed. (2020)", "E.6.1.2.1",
+                              "Centre of action for ringwall overturning moment"))
+API650_E_TI = _reg(Clause("API650.E.4.5.1", "API 650", "13th ed. (2020)", "E.4.5.1",
+                          "Impulsive natural period"))
+API650_E_TC = _reg(Clause("API650.E.4.5.2", "API 650", "13th ed. (2020)", "E.4.5.2",
+                          "Convective (sloshing) period"))
+API650_E_MRW = _reg(Clause("API650.E.6.1.5", "API 650", "13th ed. (2020)", "E.6.1.5",
+                           "Ringwall overturning moment Mrw"))
+API650_E_V = _reg(Clause("API650.E.6.1", "API 650", "13th ed. (2020)", "E.6.1",
+                         "Design base shear (SRSS of impulsive and convective)"))
+API650_E_J = _reg(Clause("API650.E.6.2.1.1.1", "API 650", "13th ed. (2020)", "E.6.2.1.1.1",
+                         "Anchorage ratio J"))
+API650_E_WA = _reg(Clause("API650.E.6.2.1.1", "API 650", "13th ed. (2020)", "E.6.2.1.1",
+                          "Resisting force of annulus wa"))
+API650_E_OVT = _reg(Clause("API650.E.6.2.3", "API 650", "13th ed. (2020)", "E.6.2.3",
+                           "Foundation overturning stability (anchored tank)"))
+IS6403_BC = _reg(Clause("IS6403.5.1", "IS 6403", "1981 (reaff.)", "5.1",
+                        "Ultimate net bearing capacity, general and local shear"))
+IS6403_FACTORS = _reg(Clause("IS6403.T1", "IS 6403", "1981 (reaff.)", "Table 1",
+                             "Bearing capacity factors Nc, Nq, Ngamma"))
+IS8009_IMM = _reg(Clause("IS8009-1.IMM", "IS 8009 Part 1", "1976 (reaff.)", "Immediate settlement",
+                         "Elastic settlement of flexible loaded area"))
+IS8009_CONS = _reg(Clause("IS8009-1.CONS", "IS 8009 Part 1", "1976 (reaff.)", "Consolidation settlement",
+                          "Primary consolidation, normally consolidated clay"))
+BOUSSINESQ = _reg(Clause("THEORY.BOUSSINESQ", "Elastic theory", "n/a", "Boussinesq (1885)",
+                         "Vertical stress under uniformly loaded circular area",
+                         verified=True, verified_by="closed-form theory, validated in tests"))
+IS456_FLEX = _reg(Clause("IS456.G-1.1", "IS 456", "2000", "Annex G-1.1(b)",
+                         "Tension steel for singly reinforced rectangular section"))
+IS456_MINST = _reg(Clause("IS456.26.5.2.1", "IS 456", "2000", "26.5.2.1",
+                          "Minimum reinforcement in slabs, 0.12% for HYSD bars"))
+IS456_SHEAR = _reg(Clause("IS456.40.2", "IS 456", "2000", "40.2 / Table 19",
+                          "Design shear strength of concrete tau_c"))
+IS456_SHEAR_SECTION = _reg(Clause("IS456.34.2.4.1", "IS 456", "2000", "34.2.4.1(a)",
+                                  "One-way shear critical section at d from face (footings)"))
+STATICS = _reg(Clause("THEORY.STATICS", "Statics", "n/a", "Equilibrium",
+                      "Geometry, weights, P/A +/- M/Z", verified=True,
+                      verified_by="first principles"))
+PROJECT_SPEC = _reg(Clause("PROJECT.SPEC", "Project specification", "tender", "Tender limits",
+                           "Project-specific acceptance limits"))
+
+
+def get(key: str) -> Clause:
+    return _REGISTRY[key]
+
+
+def all_clauses() -> list[Clause]:
+    return list(_REGISTRY.values())
+
+
+def mark_verified(key: str, verified_by: str) -> Clause:
+    """Return a verified copy of a clause; registry entry is replaced.
+
+    Meant to be called from project configuration once an engineer has checked
+    the clause against the licensed edition.
+    """
+    c = replace(_REGISTRY[key], verified=True, verified_by=verified_by)
+    _REGISTRY[key] = c
+    return c

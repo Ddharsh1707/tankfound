@@ -1,0 +1,198 @@
+{
+  "_meta": {
+    "tank_id": "112-TT-CR-019C&D",
+    "workbook": "MISPL-9003-C215-112-STR-CAL-003 Rev 00",
+    "review": "Review of acetic acid tank foundation calcs (27 m x 20 m), Haran, 18 Dec 2026",
+    "note": "Values typed 'verified' are numerical regression targets. 'estimate' values are order-of-magnitude bands only. 'pending' values need inputs that exist only in the original workbook and are skipped until it is supplied."
+  },
+  "inputs": {
+    "D_m": 27.0,
+    "H_shell_m": 20.0,
+    "HL_m": 18.0,
+    "rho_kg_m3": 1020,
+    "empty_t": 262,
+    "operating_t": 11974,
+    "hydrotest_t": 11713,
+    "ringwall_t_m": 0.6,
+    "ringwall_depth_m": 2.2,
+    "footing_b_m": 2.25,
+    "footing_D_m": 0.5,
+    "sbc_net_kPa": 150,
+    "phi_deg": 30,
+    "mu": 0.4,
+    "anchors": "32 x M48",
+    "bottom_plate_dia_m": 27.04,
+    "bottom_plate_t_mm": 6,
+    "steel_gamma_kN_m3": 80,
+    "bottom_course_t_mm": 20,
+    "E_MPa": 200000,
+    "Df_m": 1.0,
+    "gamma_soil_kN_m3": 18,
+    "Cc": 0.11,
+    "e0": 0.679,
+    "clay_H_m": 3.5,
+    "Es_kPa": 20000,
+    "limits": {
+      "centre_mm": 150,
+      "edge_mm": 40
+    }
+  },
+  "targets": {
+    "bottom_plate_kN": {
+      "value": 276,
+      "tol": 1.0,
+      "type": "verified",
+      "page": 7
+    },
+    "Xc_m": {
+      "value": 11.82,
+      "tol": 0.01,
+      "type": "verified",
+      "page": 7
+    },
+    "Ti_s": {
+      "value": 0.2,
+      "tol": 0.005,
+      "type": "verified",
+      "page": 7,
+      "assumes": "Ci = 6.0 from API Fig. E-1 (engineer to confirm)"
+    },
+    "gamma_L_kN_m3": {
+      "value": 10.0,
+      "tol": 0.01,
+      "type": "verified",
+      "page": 5
+    },
+    "Mrw_line_load_kN_m": {
+      "value": 221,
+      "tol": 0.5,
+      "type": "verified",
+      "page": 7,
+      "assumes": "Mrw = 126,756 kNm (review recheck)"
+    },
+    "seismic_pressure_kPa": {
+      "value": 168,
+      "tol": 0.5,
+      "type": "verified",
+      "page": 7,
+      "assumes": "DL+LL line load 157 kN/m back-calculated from review; confirm from workbook"
+    },
+    "seismic_allow_kPa": {
+      "value": 195,
+      "tol": 0.01,
+      "type": "verified",
+      "page": 7
+    },
+    "footing_M_kNm_m": {
+      "value": 45.7,
+      "tol": 0.05,
+      "type": "verified",
+      "page": 3
+    },
+    "footing_Mu_kNm_m": {
+      "value": 68.5,
+      "tol": 0.05,
+      "type": "verified",
+      "page": 7
+    },
+    "footing_Ast_need_mm2": {
+      "value": 600,
+      "tol": 0.5,
+      "type": "verified",
+      "page": 7
+    },
+    "T12_150_mm2": {
+      "value": 754,
+      "tol": 0.5,
+      "type": "verified",
+      "page": 3
+    },
+    "footing_tau_v_MPa": {
+      "value": 0.2,
+      "tol": 0.01,
+      "type": "verified",
+      "page": 7,
+      "assumes": "cover 75 mm, T12 (not stated in review; confirm)"
+    },
+    "footing_tau_c_MPa": {
+      "value": 0.29,
+      "tol": 0.03,
+      "type": "verified",
+      "page": 8
+    },
+    "gross_allow_kPa": {
+      "value": 168,
+      "tol": 0.01,
+      "type": "verified",
+      "page": 2
+    },
+    "pad_pressure_op_kPa": {
+      "value": 206,
+      "tol": 1.5,
+      "type": "verified",
+      "page": 2
+    },
+    "delta_sigma_3p5m_kPa": {
+      "value": 200,
+      "tol": 5.0,
+      "type": "verified",
+      "page": 3
+    },
+    "consolidation_centre_mm": {
+      "min": 130,
+      "max": 180,
+      "type": "estimate",
+      "page": 8
+    },
+    "consolidation_edge_mm": {
+      "value": 80,
+      "min": 40,
+      "max": 130,
+      "type": "estimate",
+      "page": 8,
+      "note": "Engine gives ~110 mm (Boussinesq edge stress ~94 kPa, sigma0 ~50 kPa). Review's ~80 mm is a rough estimate; band is order-of-magnitude only. Both far exceed the 40 mm limit."
+    },
+    "immediate_centre_mm": {
+      "max": 260,
+      "min": 200,
+      "type": "estimate",
+      "page": 8
+    },
+    "overturning_ratio_wb": {
+      "value": 0.75,
+      "required": 2.0,
+      "type": "verified",
+      "page": 4
+    },
+    "Xs_m": {
+      "value": 7.39,
+      "type": "pending",
+      "needs": "shell course table"
+    },
+    "Ac": {
+      "value": 0.066,
+      "type": "pending",
+      "needs": "seismic basis inputs"
+    },
+    "Mrw_kNm": {
+      "value": 126756,
+      "type": "pending",
+      "needs": "Ws, Wr, Xr, Ai, Ac"
+    },
+    "V_kN": {
+      "value": 18292,
+      "type": "pending",
+      "needs": "Ws, Wr, Ai, Ac"
+    },
+    "J": {
+      "value": 2.7,
+      "type": "pending",
+      "needs": "ta, Fy, Ge, wt, Av"
+    },
+    "uplift_ratio": {
+      "value": 1.24,
+      "type": "pending",
+      "needs": "ringwall levels to reproduce 8,340 kN"
+    }
+  }
+}

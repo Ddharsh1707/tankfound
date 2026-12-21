@@ -1,0 +1,22 @@
+name: engineering-tests
+# Critical engineering regression tests must pass before any deployment job.
+on:
+  push:
+  pull_request:
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: Golden review findings C1-C9
+        run: pytest -q tests/test_golden_review_findings.py
+      - name: Full suite
+        run: pytest -q
