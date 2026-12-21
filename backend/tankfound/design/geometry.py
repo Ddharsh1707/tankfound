@@ -1,0 +1,167 @@
+"""Parametric geometry of the tank and its foundation, for the 3D model.
+
+Every coordinate comes from the same inputs (and the same ringwall layout
+function) the checks use, so the drawn model cannot drift from the
+calculation. The web viewer only renders this JSON.
+
+Frame: metres, origin at the tank centre at finished ground level (FGL), y up.
+Ring solids are given as (r_in, r_out, y0, y1) and are drawn as lathe solids.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Callable
+
+from .run import Acc, DesignInput, Missing, ringwall, validate_inputs
+
+
+def geometry(inp: DesignInput) -> dict[str, Any]:
+    errors = validate_inputs(inp)
+    out: dict[str, Any] = {"units": "m", "frame": "origin at tank centre on FGL, y up", "missing": [],
+                           "rings": [], "dims": []}
+
+    def part(name: str, fn: Callable[[Acc], Any]) -> Any:
+        a = Acc(inp, errors)
+        try:
+            return fn(a)
+        except Missing as m:
+            out["missing"].append({"part": name, "inputs": m.keys})
+        except (ValueError, ArithmeticError, TypeError, KeyError) as e:
+            out["missing"].append({"part": name, "inputs": [f"error: {e}"]})
+        return None
+
+    # ---------------------------------------------------------- foundation
+    def foundation(a: Acc) -> dict:
+        D = a.v("D")
+        rw = ringwall(a)
+        R = D / 2.0
+        xw, b, t, Dft, Df = rw["xw"], rw["b"], rw["t"], rw["Dft"], rw["Df"]
+        hw, hs = a.v("wall_h"), rw["hs"]
+        r_ftg_in = R - xw
+        r_ftg_out = r_ftg_in + b
+        y_fb, y_ft = -Df, -Df + Dft
+        y_wt = y_ft + hw
+        rings = [
+            {"name": "footing", "kind": "concrete", "r_in": r_ftg_in, "r_out": r_ftg_out, "y0": y_fb, "y1": y_ft},
+            {"name": "ringwall", "kind": "concrete", "r_in": R - t / 2, "r_out": R + t / 2, "y0": y_ft, "y1": y_wt},
+        ]
+        if rw["outer"] > 0 and hs > 0:
+            rings.append({"name": "soil over outer projection", "kind": "fill",
+                          "r_in": R + t / 2, "r_out": r_ftg_out, "y0": y_ft, "y1": y_ft + hs})
+        pcc_t, off = a.opt("pcc_t"), a.opt("pcc_offset")
+        if pcc_t and off is not None:
+            rings.append({"name": "PCC", "kind": "pcc", "r_in": r_ftg_in - off, "r_out": r_ftg_out + off,
+                          "y0": y_fb - pcc_t, "y1": y_fb})
+        pad = {"name": "tank pad fill", "kind": "fill", "r_in": 0.0, "r_out": R - t / 2, "y0": y_ft, "y1": y_wt}
+        levels = {"FGL": 0.0, "underside of footing": y_fb, "top of footing": y_ft, "top of ringwall": y_wt}
+        dims = [
+            {"label": f"Footing {b:.2f} m", "a": [r_ftg_in, y_fb - 0.15, 0], "b": [r_ftg_out, y_fb - 0.15, 0]},
+            {"label": f"Wall {t:.2f} m", "a": [R - t / 2, y_wt + 0.15, 0], "b": [R + t / 2, y_wt + 0.15, 0]},
+            {"label": f"Footing {Dft:.2f} m", "a": [r_ftg_out + 0.2, y_fb, 0], "b": [r_ftg_out + 0.2, y_ft, 0]},
+            {"label": f"Wall {hw:.2f} m", "a": [R + t / 2 + 0.2, y_ft, 0], "b": [R + t / 2 + 0.2, y_wt, 0]},
+            {"label": f"Df {Df:.2f} m", "a": [r_ftg_out + 0.8, 0, 0], "b": [r_ftg_out + 0.8, y_fb, 0]},
+        ]
+        return {"rings": rings, "pad": pad, "levels": levels, "dims": dims, "R": R, "y_wall_top": y_wt,
+                "y_footing_top": y_ft, "r_wall": (R - t / 2, R + t / 2), "footing": (r_ftg_in, r_ftg_out),
+                "wall_h": hw, "t": t}
+
+    f = part("foundation", foundation)
+    if f:
+        out["rings"] += f["rings"]
+        out["pad"] = f["pad"]
+        out["levels"] = f["levels"]
+        out["dims"] += f["dims"]
+    y0 = f["y_wall_top"] if f else 0.0
+
+    # ---------------------------------------------------------- tank
+    def tank(a: Acc) -> dict:
+        D, H = a.v("D"), a.v("H_shell")
+        rows = a.table("shell_courses")
+        courses, y = [], y0
+        for i, r in enumerate(rows):
+            h, th = float(r["height_m"]), float(r["thickness_mm"])
+            if h <= 0 or th <= 0:
+                raise ValueError(f"course {i + 1}: height and thickness must be > 0")
+            courses.append({"n": i + 1, "y0": y, "y1": y + h, "t_mm": th})
+            y += h
+        if not math.isclose(y - y0, H, abs_tol=0.01):
+            raise ValueError(f"shell courses sum to {y - y0:.3f} m, shell height is {H} m")
+        return {"r": D / 2.0, "courses": courses, "y_top": y,
+                "dims": [{"label": f"D {D:.2f} m", "a": [-D / 2, y + 0.6, 0], "b": [D / 2, y + 0.6, 0]},
+                         {"label": f"H {H:.2f} m", "a": [-D / 2 - 1.0, y0, 0], "b": [-D / 2 - 1.0, y, 0]}]}
+
+    tk = part("shell", tank)
+    if tk:
+        out["shell"] = {"r": tk["r"], "courses": tk["courses"]}
+        out["dims"] += tk["dims"]
+
+    def liquid(a: Acc) -> dict:
+        return {"r": a.v("D") / 2.0, "y0": y0, "y1": y0 + a.v("HL")}
+
+    out["liquid"] = part("liquid", liquid)
+
+    def bottom(a: Acc) -> dict:
+        return {"r": a.v("bottom_plate_dia") / 2.0, "t": a.v("bottom_plate_t") / 1000.0, "y": y0}
+
+    out["bottom_plate"] = part("bottom plate", bottom)
+
+    def roof(a: Acc) -> dict:
+        typ = a.v("roof_type")
+        R = a.v("D") / 2.0
+        y = y0 + a.v("H_shell")
+        if typ in ("flat", "floating"):
+            return {"type": typ, "y_base": y, "rise": 0.0, "r": R}
+        # cone: rise = slope x R; dome drawn as a spherical cap with the same rise (display)
+        return {"type": typ, "y_base": y, "rise": a.v("roof_slope") * R, "r": R}
+
+    out["roof"] = part("roof", roof)
+
+    # ---------------------------------------------------------- anchors
+    def anchors(a: Acc) -> dict | None:
+        n = int(a.v("n_anchors"))
+        if n == 0:
+            return {"n": 0, "positions": []}
+        rb = a.v("bolt_circle") / 2.0
+        emb = a.v("anchor_embedment")
+        d = a.v("anchor_dia") / 1000.0
+        pos = [[rb * math.cos(2 * math.pi * i / n), rb * math.sin(2 * math.pi * i / n)] for i in range(n)]
+        return {"n": n, "radius": rb, "dia": d, "positions": pos, "y_bottom": y0 - emb,
+                "y_top": y0 + 0.3, "note": "projection above concrete drawn at 0.3 m (display only)"}
+
+    out["anchors"] = part("anchors", anchors)
+
+    # ---------------------------------------------------------- reinforcement
+    def rebar(a: Acc) -> dict:
+        if not f:
+            raise Missing(["foundation geometry"])
+        c = a.v("cover") / 1000.0
+        ri, ro = f["r_wall"]
+        yb, yt = f["y_footing_top"], f["y_wall_top"]
+        n = int(a.v("hoop_bar_count"))
+        per_face = max(1, n // 2)
+        hd = a.v("hoop_bar_dia") / 1000.0
+        ys = [yb + c] if per_face == 1 else [yb + c + i * (yt - yb - 2 * c) / (per_face - 1) for i in range(per_face)]
+        hoops = [{"r": r, "y": y, "dia": hd} for r in (ri + c, ro - c) for y in ys]
+        vs = a.v("vert_spacing") / 1000.0
+        vd = a.v("vert_bar_dia") / 1000.0
+        verts = []
+        for r in (ri + c + hd, ro - c - hd):
+            m = max(1, math.floor(2 * math.pi * r / vs))
+            verts.append({"r": r, "count": m})
+        return {"hoops": hoops, "vertical": {"faces": verts, "dia": vd, "y0": f["rings"][0]["y0"] + c, "y1": yt - c}}
+
+    out["rebar"] = part("reinforcement", rebar)
+
+    # ---------------------------------------------------------- ground
+    def ground(a: Acc) -> dict:
+        y = -a.v("pad_Df")
+        layers = []
+        for i, r in enumerate(a.table("soil_layers")):
+            th = float(r["thickness_m"])
+            comp = str(r.get("compressible", "0")).strip().lower() in ("1", "true", "yes", "y")
+            layers.append({"name": str(r.get("name") or f"L{i + 1}"), "y0": y - th, "y1": y, "compressible": comp})
+            y -= th
+        return {"layers": layers, "gwt_y": -a.v("gwt_depth"), "extent_r": a.v("D") * 0.8}
+
+    out["ground"] = part("ground", ground)
+    return out

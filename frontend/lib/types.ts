@@ -103,3 +103,22 @@ export interface AutoResult {
   recommendations: string[];
   remaining_failures: { check_id: string; name: string }[];
 }
+
+export interface Ring { name: string; kind: string; r_in: number; r_out: number; y0: number; y1: number }
+
+export interface Geometry {
+  units: string;
+  frame: string;
+  missing: { part: string; inputs: string[] }[];
+  rings: Ring[];
+  dims: { label: string; a: number[]; b: number[] }[];
+  pad?: Ring;
+  levels?: Record<string, number>;
+  shell?: { r: number; courses: { n: number; y0: number; y1: number; t_mm: number }[] };
+  liquid?: { r: number; y0: number; y1: number } | null;
+  bottom_plate?: { r: number; t: number; y: number } | null;
+  roof?: { type: string; y_base: number; rise: number; r: number } | null;
+  anchors?: { n: number; radius?: number; dia?: number; positions: number[][]; y_bottom?: number; y_top?: number; note?: string } | null;
+  rebar?: { hoops: { r: number; y: number; dia: number }[]; vertical: { faces: { r: number; count: number }[]; dia: number; y0: number; y1: number } } | null;
+  ground?: { layers: { name: string; y0: number; y1: number; compressible: boolean }[]; gwt_y: number; extent_r: number } | null;
+}

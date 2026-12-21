@@ -269,7 +269,8 @@ def ringwall(a: Acc) -> dict:
     comps = [
         Comp("ringwall", t * hw, xw, top_ftg - hw, top_ftg, gc),
         Comp("footing", b * Dft, b / 2.0, top_ftg, Df, gc),
-        Comp("soil (inner)", inner * hs, inner / 2.0, top_ftg - hs, top_ftg, gs),
+        # pad fill inside the ring rises to the top of the ringwall (tank bottom level)
+        Comp("soil (inner)", inner * hw, inner / 2.0, top_ftg - hw, top_ftg, gs),
         Comp("soil (outer)", outer * hs, inner + t + outer / 2.0, top_ftg - hs, top_ftg, gs),
     ]
     comps = [c for c in comps if c.area > 0]

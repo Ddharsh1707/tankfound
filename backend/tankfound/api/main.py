@@ -39,6 +39,12 @@ def design_run_ep(inp: design_run.DesignInput) -> dict:
     return design_run.run_design(inp)
 
 
+@app.post("/design/geometry")
+def design_geometry_ep(inp: design_run.DesignInput) -> dict:
+    from ..design.geometry import geometry
+    return geometry(inp)
+
+
 @app.post("/design/suggest")
 def design_suggest_ep(inp: design_run.DesignInput) -> list[dict]:
     return design_suggest.suggest(inp)

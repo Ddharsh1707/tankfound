@@ -19,7 +19,7 @@ settlement), it states the target the ground must reach instead.
 # 1. calculation engine (Python 3.11+)
 cd backend
 pip install -e ".[dev]"
-pytest -q                                  # 100 passed, 1 skipped
+pytest -q                                  # 111 passed, 1 skipped
 uvicorn tankfound.api.main:app --port 8000
 
 # 2. web app (Node 22), in a second terminal
@@ -42,6 +42,12 @@ Set `NEXT_PUBLIC_API_URL` if the engine is not on `http://127.0.0.1:8000`.
    your limits and reports what still fails and why.
 
 Applied suggestions are marked unverified with the source "Suggested by design engine; engineer to approve".
+
+4. **3D model**: the tank and foundation drawn from the engine's own geometry (`/design/geometry`), so the
+   model uses exactly the dimensions the checks use. Orbit, zoom and pan; 3D, front, top and ringwall-detail
+   views; section through the centre with solid cut faces and hoop bars; dimension labels; levels table;
+   show/hide shell, roof, liquid, foundation, reinforcement, anchors, soil layers and water table. The model
+   updates as inputs are typed, and parts whose checks fail turn red after a run.
 
 ## Methods
 

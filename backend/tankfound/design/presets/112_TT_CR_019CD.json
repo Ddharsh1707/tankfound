@@ -427,6 +427,26 @@
    "value": 1.5,
    "verified": false,
    "source": "ASSUMED for example - replace with project value"
+  },
+  "roof_type": {
+   "value": "cone",
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
+  },
+  "roof_slope": {
+   "value": 0.0625,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value (1:16)"
+  },
+  "anchor_dia": {
+   "value": 48,
+   "verified": false,
+   "source": "Review p1 (M48)"
+  },
+  "anchor_embedment": {
+   "value": 1.5,
+   "verified": false,
+   "source": "ASSUMED for example - replace with project value"
   }
  },
  "shell_courses": {

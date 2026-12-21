@@ -1,13 +1,19 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { api, SUGGESTED_SOURCE } from "@/lib/api";
-import type { AutoResult, DesignInput, RunResult, Schema, Suggestion, SuggestionOption } from "@/lib/types";
+import type { AutoResult, DesignInput, Geometry, RunResult, Schema, Suggestion, SuggestionOption } from "@/lib/types";
+import type { PartStatus } from "@/components/TankModel";
+
+const TankModel = dynamic(() => import("@/components/TankModel"), {
+  ssr: false, loading: () => <p className="text-sm text-steel">Loading 3D viewer…</p>,
+});
 import { MethodStep } from "@/components/MethodStep";
 import { InputsStep } from "@/components/InputsStep";
 import { ResultsStep } from "@/components/ResultsStep";
 import { Button } from "@/components/ui";
 
-type Tab = "method" | "inputs" | "results";
+type Tab = "method" | "inputs" | "results" | "model";
 
 function blank(schema: Schema): DesignInput {
   return {
@@ -29,6 +35,25 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [geom, setGeom] = useState<Geometry | null>(null);
+
+  // the 3D model follows the inputs live (debounced), independent of running the checks
+  useEffect(() => {
+    if (!input || tab !== "model") return;
+    const h = setTimeout(() => { api.geometry(input).then(setGeom).catch((e) => setError((e as Error).message)); }, 350);
+    return () => clearTimeout(h);
+  }, [input, tab]);
+
+  const partStatus: PartStatus = useMemo(() => {
+    if (!result || stale) return {};
+    const failed = (p: string[]) => result.checks.some((c) => c.status === "FAIL" && p.some((x) => c.check_id.startsWith(x)));
+    return {
+      ringwall: failed(["RW-"]) ? "FAIL" : "OK",
+      footing: failed(["FTG-", "BRG-RW", "BRG-SBC", "UPL-"]) ? "FAIL" : "OK",
+      anchors: failed(["ANCH-"]) ? "FAIL" : "OK",
+      ground: failed(["BRG-PAD", "SET-"]) ? "FAIL" : "OK",
+    };
+  }, [result, stale]);
 
   useEffect(() => {
     Promise.all([api.schema(), api.presets()])
@@ -71,7 +96,7 @@ export default function Home() {
     try { setAuto(await api.auto(input)); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
-  const tabs: [Tab, string][] = [["method", "1 · Project & method"], ["inputs", "2 · Design inputs"], ["results", "3 · Checks & suggestions"]];
+  const tabs: [Tab, string][] = [["method", "1 · Project & method"], ["inputs", "2 · Design inputs"], ["results", "3 · Checks & suggestions"], ["model", "4 · 3D model"]];
   const missingCount = input && schema ? schema.fields.filter((f) => { const v = input.values[f.key]?.value; return v === null || v === undefined || v === ""; }).length : 0;
 
   return (
@@ -121,10 +146,19 @@ export default function Home() {
           <div className="mt-5 flex justify-end"><Button onClick={() => setTab("inputs")}>Next: design inputs →</Button></div></> :
         tab === "inputs" ? <><InputsStep schema={schema} input={input} setInput={setInput} serverErrors={result?.input_errors ?? {}} />
           <div className="mt-5 flex justify-end"><Button onClick={() => run(input)} disabled={busy}>Run all checks →</Button></div></> :
+        tab === "model" ? (geom ? null : <p className="text-sm text-steel">Building model…</p>) :
         result ? <ResultsStep result={result} suggestions={suggestions} auto={auto} busy={busy} labelOf={labelOf}
           onApply={(o: SuggestionOption) => apply(o.changes)} onAuto={runAuto}
           onApplyAuto={() => { if (auto) { setInputState(auto.input); run(auto.input); } }} /> :
         <p className="text-sm text-steel">No results yet. Fill in the inputs and press <b>Run all checks</b>.</p>}
+      {/* kept mounted once built (hidden on other tabs) so the camera state survives tab switches */}
+      {geom && (
+        <div className={tab === "model" ? "" : "hidden"}>
+          <TankModel g={geom} status={partStatus}
+            statusNote={!result ? "Run the checks to colour failing parts." : stale ? "Inputs changed since the last run: colours are off until you rerun." :
+              "Red: ringwall (hoop / tension / vertical steel), footing (bearing, flexure, shear, uplift), anchors, or tank pad and soil (pad bearing, settlement)."} />
+        </div>
+      )}
     </div>
   );
 }
