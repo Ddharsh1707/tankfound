@@ -198,3 +198,24 @@ def test_api_run_suggest_auto():
     assert r["meta"]["method_notes"].startswith("Prefer")
     assert client.post("/design/suggest", json=body).status_code == 200
     assert "remaining_failures" in client.post("/design/auto", json=body).json()
+
+
+# ------------------------------------------------------------------ engineer's search limits
+def test_search_respects_engineer_max():
+    inp = preset()
+    inp.meta.limits = {"footing_b": {"allowed": True, "max": 3.5}}
+    for item in suggest(inp):
+        for o in item["options"]:
+            if o["variable"] == "footing_b":
+                assert o["to"] <= 3.5 + 1e-9
+    out = auto_design(inp)
+    assert (out["input"]["values"]["footing_b"]["value"] or 0) <= 3.5 + 1e-9
+
+
+def test_locked_variable_never_changed():
+    inp = preset()
+    inp.meta.limits = {"n_anchors": {"allowed": False}}
+    items = {i["check_id"]: i for i in suggest(inp)}
+    assert not items["ANCH-SEISMIC"]["options"]
+    assert "Locked by you" in items["ANCH-SEISMIC"]["message"]
+    assert "n_anchors" not in auto_design(inp)["changes"]

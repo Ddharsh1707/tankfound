@@ -157,8 +157,20 @@ METHODS = [
 ]
 
 
+SEARCH_LIMITS = [
+    # variable, which limit the engineer sets, default
+    ("footing_b", "max", 8.0),
+    ("footing_D", "max", 2.0),
+    ("spacing", "min", 75.0),
+    ("bar_dia", "max", 32.0),
+    ("n_anchors", "max", 160.0),
+]
+
+
 def schema_dict() -> dict:
     return {
+        "search_limits": [{"key": k, "label": FIELD_BY_KEY[k].label, "unit": FIELD_BY_KEY[k].unit,
+                           "which": w, "default": d} for k, w, d in SEARCH_LIMITS],
         "groups": [{"key": k, "label": l} for k, l in GROUPS],
         "fields": [{k: v for k, v in asdict(f).items()} for f in FIELDS],
         "tables": {k: {"label": t["label"], "columns": [{"key": c[0], "label": c[1], "unit": c[2]}

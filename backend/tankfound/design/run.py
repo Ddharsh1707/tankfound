@@ -48,6 +48,8 @@ class Meta(BaseModel):
     revision: str = ""
     method: str = "ringwall_strip"
     method_notes: str = ""
+    # Engineer's limits for the design search: {variable: {"allowed": bool, "min": x, "max": x}}
+    limits: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 class DesignInput(BaseModel):

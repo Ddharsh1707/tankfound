@@ -50,16 +50,30 @@ def _set(inp: DesignInput, changes: dict[str, float]) -> DesignInput:
     return new
 
 
+def _limit(inp: DesignInput, var: str, which: str, default: Optional[float]) -> Optional[float]:
+    x = inp.meta.limits.get(var, {}).get(which)
+    try:
+        return default if x in (None, "") else float(x)
+    except (TypeError, ValueError):
+        return default
+
+
+def allowed(inp: DesignInput, var: str) -> bool:
+    return bool(inp.meta.limits.get(var, {}).get("allowed", True))
+
+
 def _candidates(inp: DesignInput, var: str) -> Iterator[dict[str, float]]:
-    """Yield change-sets for a design variable, smallest change first."""
+    """Yield change-sets for a design variable, smallest change first, inside
+    the engineer's limits (meta.limits) and the schema bounds."""
     cur = _val(inp, var)
-    if cur is None:
+    if cur is None or not allowed(inp, var):
         return
     fd = FIELD_BY_KEY[var]
+    hi_schema = fd.bounds[1] if fd.bounds else math.inf
+    hi = min(hi_schema, _limit(inp, var, "max", hi_schema))
     if var == "footing_b":
         # Widen OUTWARD only: the inner projection carries the liquid head through the pad fill,
         # so widening inward adds load about as fast as it adds area.
-        lo, hi = fd.bounds or (cur, cur)
         n = 1
         while cur + n * fd.step <= hi + 1e-9:
             yield {"footing_b": cur + n * fd.step}
@@ -69,7 +83,7 @@ def _candidates(inp: DesignInput, var: str) -> Iterator[dict[str, float]]:
         if wall_h is None or soil is None:
             return
         n = 1
-        while cur + n * fd.step <= fd.bounds[1] + 1e-9:
+        while cur + n * fd.step <= hi + 1e-9:
             d = n * fd.step
             if wall_h - d <= 0.1:
                 return
@@ -77,16 +91,17 @@ def _candidates(inp: DesignInput, var: str) -> Iterator[dict[str, float]]:
             yield {"footing_D": cur + d, "wall_h": wall_h - d, "soil_over_footing": max(soil - d, 0.0)}
             n += 1
     elif var == "spacing":
+        lo = _limit(inp, var, "min", 75.0)
         for s in SPACINGS:
-            if s < cur - 1e-9:
+            if lo - 1e-9 <= s < cur - 1e-9:
                 yield {"spacing": s}
     elif var == "bar_dia":
         for dia in BAR_DIAS:
-            if dia > cur + 1e-9:
+            if cur + 1e-9 < dia <= _limit(inp, var, "max", 32.0) + 1e-9:
                 yield {"bar_dia": dia}
     elif var == "n_anchors":
         start = int(cur) + 4 if cur > 0 else 8
-        for n in range(start - start % 4, int(fd.bounds[1]) + 1, 4):
+        for n in range(start - start % 4, int(hi) + 1, 4):
             if n > cur:
                 yield {"n_anchors": float(n)}
 
@@ -195,8 +210,11 @@ def suggest(inp: DesignInput) -> list[dict]:
         options = [o for o in (_search(inp, c.check_id, v) for v in variables) if o]
         out.append({"check_id": c.check_id, "name": c.name, "options": options, "targets": _targets(inp, c),
                     "no_design_variable": not variables,
+                    "blocked": [v for v in variables if not allowed(inp, v)],
                     "message": "" if options or not variables else
-                    "No value within the approved range of the design variables makes this check pass."})
+                    "No value within your design-search limits makes this check pass."
+                    + (" Locked by you: " + ", ".join(FIELD_BY_KEY[v].label for v in variables if not allowed(inp, v)) + "."
+                       if any(not allowed(inp, v) for v in variables) else "")})
     return out
 
 
@@ -227,6 +245,11 @@ def auto_design(inp: DesignInput, max_rounds: int = 12) -> dict:
         rec.append("The remaining failures are governed by the ground, not by the ringwall dimensions. A ringwall on "
                    "the existing ground is not feasible. Options: improve the ground to the targets shown for each "
                    "check and rerun with the improved-ground parameters, or select a piled ringwall / piled raft.")
+    capped = [FIELD_BY_KEY[k].label for k, lim in inp.meta.limits.items()
+              if k in FIELD_BY_KEY and lim.get("max") not in (None, "") and _val(cur, k) is not None
+              and abs(_val(cur, k) - float(lim["max"])) < 1e-6]
+    if capped:
+        rec.append("Reached your limit for: " + ", ".join(capped) + ". Relax the limit or change the method.")
     wide = diff.get("footing_b")
     if wide and wide["to"] and wide["to"] > 4.0:
         rec.append(f"The footing width reached {wide['to']:.2f} m. Check constructability; a raft or ground "

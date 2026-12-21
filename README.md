@@ -1,26 +1,71 @@
 # tankfound
 
-Deterministic engineering engine for above-ground welded steel storage tank foundations
+Design and checking of foundations for above-ground welded steel storage tanks
 (API 650 Annex B/E, IS 456, IS 6403, IS 8009, IS 875-3, IS 1893, IS 3370).
 
-> Software test PASS ≠ engineering design PASS. Every code clause in this engine is marked
-> unverified until checked against the licensed edition. Output requires review and approval by
-> qualified structural and geotechnical engineers.
+The engineer enters every design value with its source, chooses the foundation method, sets what the
+design search may change, and runs all checks. Every failed check is explained from its numbers, and
+the software suggests values that pass. It finds each suggestion by rerunning the real checks, and only
+changes approved design variables. Where no footing dimension can fix a failure (tank pad bearing,
+settlement), it states the target the ground must reach instead.
 
-## Run
+> Software test PASS ≠ engineering design PASS. Every code clause is marked unverified until an engineer
+> checks it against the licensed edition, so checks reach REVIEW, never PASS, until then. Final design needs
+> review and approval by qualified structural and geotechnical engineers.
+
+## Run locally
 
 ```bash
+# 1. calculation engine (Python 3.11+)
 cd backend
 pip install -e ".[dev]"
-pytest -q                       # 62 passed, 1 skipped
-uvicorn tankfound.api.main:app  # http://127.0.0.1:8000/docs
+pytest -q                                  # 85 passed, 1 skipped
+uvicorn tankfound.api.main:app --port 8000
+
+# 2. web app (Node 22), in a second terminal
+cd frontend
+npm ci
+npm run dev                                # http://localhost:3000
 ```
+
+Set `NEXT_PUBLIC_API_URL` if the engine is not on `http://127.0.0.1:8000`.
+
+## How to use it
+
+1. **Project & method**: project details, foundation method, which design variables the search may change
+   and their limits, and free-text instructions (saved with every run).
+2. **Design inputs**: every value with unit, source and a *Verified* tick. Empty fields are never filled in;
+   checks that need them show as *Not checked*. Shell courses and soil layers are editable tables.
+3. **Checks & suggestions**: FAIL / REVIEW / NOT CHECKED / PASS counts, data-consistency warnings, and every
+   check with demand vs limit, utilisation, the reason, calculation steps and code clause. Failed checks show
+   suggested values with *Apply and recheck*. *Run design search* applies the smallest passing changes within
+   your limits and reports what still fails and why.
+
+Applied suggestions are marked unverified with the source "Suggested by design engine; engineer to approve".
+
+## Methods
+
+| Method | Status |
+|---|---|
+| RCC ringwall with strip footing | Full check set |
+| Ringwall only, raft, piled ringwall, piled raft, other | Planned; selectable, no automatic checks yet |
+
+## Checks (ringwall with strip footing)
+
+SBC vs IS 6403 shear capacity · ringwall footing bearing (operating, hydrotest, seismic, with eccentricity) ·
+tank pad bearing (operating, hydrotest) · footing flexure and one-way shear (governing of static/seismic) ·
+peak anchor tension (seismic, wind empty) or anchorage ratio J if unanchored · seismic sliding ·
+overturning (E.6.2.3) · global uplift with buoyancy · settlement centre, edge, differential.
+
+Not built yet (listed as *Not checked*): ringwall hoop/vertical steel, anchor concrete breakout, IS 875 wind
+from basic wind speed, quantities.
 
 ## Layout
 
 - `backend/tankfound/core`: check results, clause registry, traceable inputs
-- `backend/tankfound/modules`: calculation modules (weights, seismic, anchorage, bearing,
-  settlement, footing, ringwall loads, stability)
-- `backend/tests/golden`: reference case 112-TT-CR-019C&D
+- `backend/tankfound/modules`: calculation modules
+- `backend/tankfound/design`: input schema, design runner, explanations, suggestions, example preset
+- `backend/tests`: unit, golden (review C1–C9), design and API tests
+- `frontend`: Next.js web app
 - `supabase/migrations`: database schema
 - `docs/IMPLEMENTATION_PLAN.md`: architecture, status and remaining phases

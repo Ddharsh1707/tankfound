@@ -1,0 +1,104 @@
+export type Status = "PASS" | "FAIL" | "REVIEW" | "NOT_CHECKED";
+
+export interface FieldDef {
+  key: string;
+  group: string;
+  label: string;
+  unit: string;
+  kind: "positive" | "nonneg" | "any" | "fraction" | "int" | "choice";
+  help: string;
+  choices: string[];
+  design_variable: boolean;
+  needs_source_if_not: number | null;
+}
+
+export interface TableCol { key: string; label: string; unit: string }
+
+export interface Schema {
+  search_limits: { key: string; label: string; unit: string; which: "min" | "max"; default: number }[];
+  groups: { key: string; label: string }[];
+  fields: FieldDef[];
+  tables: Record<string, { label: string; columns: TableCol[] }>;
+  methods: { key: string; label: string; supported: boolean; note: string }[];
+}
+
+export interface FieldValue { value: number | string | null; verified: boolean; source: string }
+export interface TableValue { rows: Record<string, string | number | null>[]; verified: boolean; source: string }
+
+export interface Meta {
+  project_name: string;
+  project_number: string;
+  tank_id: string;
+  revision: string;
+  method: string;
+  method_notes: string;
+  limits: Record<string, { allowed?: boolean; min?: number | string | null; max?: number | string | null }>;
+}
+
+export interface DesignInput {
+  meta: Meta;
+  values: Record<string, FieldValue>;
+  shell_courses: TableValue;
+  soil_layers: TableValue;
+}
+
+export interface Step {
+  name: string; symbol: string; formula: string; substitution: string;
+  value: number; unit: string; note: string;
+  clause: { standard: string; reference: string; edition: string; verified: boolean } | null;
+}
+
+export interface Check {
+  check_id: string;
+  name: string;
+  status: Status;
+  demand: number | null;
+  capacity: number | null;
+  comparator: string;
+  difference: number | null;
+  utilisation: number | null;
+  unit: string;
+  load_case: string;
+  clause: Step["clause"];
+  unverified_inputs: string[];
+  missing_inputs: string[];
+  corrective_actions: string[];
+  steps: Step[];
+  explanation: { headline: string; why: string; actions?: string[]; inputs?: string[] };
+}
+
+export interface RunResult {
+  meta: Meta;
+  input_errors: Record<string, string>;
+  checks: Check[];
+  derived: (Omit<Step, "clause"> & { clause: Step["clause"] })[];
+  warnings: string[];
+  method_supported: boolean;
+  summary: {
+    counts: Record<Status, number>;
+    engineering_feasible: boolean;
+    numerically_passing: boolean;
+    not_implemented?: number;
+    note: string;
+  };
+}
+
+export interface SuggestionOption {
+  variable: string; label: string; unit: string; from: number; to: number;
+  changes: Record<string, number>;
+  check_after: { demand: number; capacity: number; utilisation: number };
+  still_failing: string[];
+}
+
+export interface Suggestion {
+  check_id: string; name: string; options: SuggestionOption[]; targets: string[];
+  no_design_variable: boolean; message: string; blocked?: string[];
+}
+
+export interface AutoResult {
+  changes: Record<string, { from: number | null; to: number | null }>;
+  history: { check_id: string; variable: string; from: number; to: number }[];
+  input: DesignInput;
+  recommendations: string[];
+  remaining_failures: { check_id: string; name: string }[];
+}

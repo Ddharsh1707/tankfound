@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --color-ink: #14181f;
+  --color-steel: #3b4656;
+  --color-line: #d9dee5;
+  --color-paper: #f4f5f2;
+  --color-pass: #1f7a4d;
+  --color-pass-bg: #e3f3ea;
+  --color-fail: #b42318;
+  --color-fail-bg: #fdecea;
+  --color-review: #a15c07;
+  --color-review-bg: #fdf3dd;
+  --color-nc: #667085;
+  --color-nc-bg: #eef0f3;
+  --color-accent: #1d4e89;
+}
+
+html, body { background: var(--color-paper); color: var(--color-ink); }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+input, select, textarea { outline: none; }
+input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 2px #1d4e8955; }
