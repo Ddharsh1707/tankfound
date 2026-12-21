@@ -26,6 +26,7 @@
     "@types/react-dom": "^19",
     "@types/three": "^0.187.0",
     "esbuild": "^0.28.2",
+    "pyodide": "^314.0.8",
     "tailwindcss": "4.3.5",
     "typescript": "^5"
   }

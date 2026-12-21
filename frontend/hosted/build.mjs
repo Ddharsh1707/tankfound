@@ -7,6 +7,22 @@ import path from "node:path";
 const here = path.dirname(new URL(import.meta.url).pathname);
 const root = path.resolve(here, "..");
 const out = path.join(here, "dist");
+
+// 1. Inputs, fetched fresh so the build is reproducible from the repository alone.
+//    Pyodide core: npm package (pinned in package.json). Python: the engine wheel + pinned pure-Python wheels.
+const PY_WHEELS = ["reportlab==5.0.1", "openpyxl==3.1.5", "et-xmlfile==2.0.0", "charset-normalizer==3.5.3"];
+const pyDir = path.join(here, "py");
+rmSync(pyDir, { recursive: true, force: true });
+mkdirSync(pyDir, { recursive: true });
+execSync(`python3 -m pip wheel --no-deps -q -w ${pyDir} ${path.join(root, "..", "backend")}`, { stdio: "inherit" });
+execSync(`python3 -m pip download --no-deps -q --only-binary=:all: --platform any --implementation py ` +
+  `--python-version 3.14 -d ${pyDir} ${PY_WHEELS.join(" ")}`, { stdio: "inherit" });
+const pyodideSrc = path.join(root, "node_modules", "pyodide");
+const pyodideDir = path.join(here, "pyodide");
+rmSync(pyodideDir, { recursive: true, force: true });
+mkdirSync(pyodideDir, { recursive: true });
+for (const f of ["pyodide.js", "pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "pyodide-lock.json", "python_stdlib.zip"])
+  copyFileSync(path.join(pyodideSrc, f), path.join(pyodideDir, f));
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 await build({
@@ -18,6 +34,7 @@ await build({
 });
 execSync(`npx @tailwindcss/cli -i app/globals.css -o ${path.join(out, "app.css")}`, { cwd: root, stdio: "inherit" });
 copyFileSync(path.join(here, "index.html"), path.join(out, "index.html"));
+copyFileSync(path.join(here, "favicon.svg"), path.join(out, "favicon.svg"));
 copyFileSync(path.join(here, "engine-worker.js"), path.join(out, "engine-worker.js"));
 copyFileSync(path.join(here, "engine-bridge.py"), path.join(out, "engine-bridge.py"));
 cpSync(path.join(here, "pyodide"), path.join(out, "pyodide"), { recursive: true,

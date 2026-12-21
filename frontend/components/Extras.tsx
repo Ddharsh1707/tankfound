@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, revisionsWhere } from "@/lib/api";
 import type { DesignInput, ExtractResult, OptimiseResult, RunListItem } from "@/lib/types";
 import { Button, Card, fmt } from "./ui";
 
@@ -122,10 +122,14 @@ export function DocImport({ input, onAccept }: {
 export function Revisions({ onLoad, refreshKey }: { onLoad: (inp: DesignInput) => void; refreshKey: number }) {
   const [runs, setRuns] = useState<RunListItem[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [where, setWhere] = useState<string>("");
   useEffect(() => { api.listRuns().then(setRuns).catch((e) => setErr((e as Error).message)); }, [refreshKey]);
+  useEffect(() => { revisionsWhere().then(setWhere); }, []);
   return (
     <Card title="Saved revisions">
-      <p className="mb-3 text-sm text-steel">Every saved run keeps its exact inputs (with a SHA-256 fingerprint) and its results, so it can be reopened and reproduced.</p>
+      <p className="mb-3 text-sm text-steel">Every saved run keeps its exact inputs (with a SHA-256 fingerprint) and its results, so it can be reopened and reproduced.
+        {where === "browser" && <> Revisions are kept <b>in this browser only</b>; to pass a design to a colleague, use <b>Save file</b> and send the .json.</>}
+        {where === "shared" && <> Revisions are shared with everyone who can open this page.</>}</p>
       {err && <p className="text-sm text-fail">{err}</p>}
       {runs && runs.length === 0 && <p className="text-sm text-steel">Nothing saved yet. Use <b>Save revision</b> at the top.</p>}
       {runs && runs.length > 0 && (

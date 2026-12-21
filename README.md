@@ -69,6 +69,12 @@ alternative, saves the preset `112_TT_CR_019CD_completed.json` and writes the PD
 
 ## Deploy
 
+**Recommended: static site on AWS (engine runs in the browser).** See `deploy/aws/DEPLOY_AWS.md`:
+Amplify drag-and-drop zip, one-command S3 + CloudFront (`deploy/aws/deploy.sh`), or automatic deploys
+from GitHub with an OIDC role. Build the site with `cd frontend && npm run build:hosted`.
+
+Server stack (needed only for AI document import and server-side revisions):
+
 - Engine: `backend/Dockerfile` (FastAPI/uvicorn; AWS App Runner or ECS Fargate, logs to CloudWatch).
   Environment: see `backend/.env.example`.
 - Web: `amplify.yml` (AWS Amplify Hosting, app root `frontend`); set `NEXT_PUBLIC_API_URL`.

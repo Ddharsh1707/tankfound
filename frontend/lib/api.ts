@@ -25,7 +25,7 @@ async function blob(path: string, body: unknown): Promise<Blob> {
 export async function download(b: Blob, name: string): Promise<void> {
   if (HOSTED) {
     const dl = await capability("downloads");
-    if (!dl) throw new Error("Downloads are not available in this view. Open the page on claude.ai while signed in.");
+    if (!dl) { anchorDownload(b, name); return; }   // own website (e.g. AWS): a normal browser download
     try { await dl.save({ filename: name, data: b }); }
     catch (e) {
       const code = (e as { code?: string }).code;
@@ -34,6 +34,10 @@ export async function download(b: Blob, name: string): Promise<void> {
     }
     return;
   }
+  anchorDownload(b, name);
+}
+
+function anchorDownload(b: Blob, name: string) {
   const url = URL.createObjectURL(b);
   const a = document.createElement("a");
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -41,10 +45,43 @@ export async function download(b: Blob, name: string): Promise<void> {
 }
 
 type DB = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+/** Revision store: the page's shared database on claude.ai; on its own website, this browser's storage. */
 async function db(): Promise<DB> {
   const d = await capability("db");
-  if (!d) throw new Error("Saved revisions need you to be signed in to claude.ai on this page.");
-  return d;
+  return d ?? localDb;
+}
+
+const LS_KEY = "tankfound.runs.v1";
+type Row = Record<string, unknown> & { created_at: string };
+function readLocal(): Record<string, Row> {
+  try { return JSON.parse(localStorage.getItem(LS_KEY) ?? "{}"); } catch { return {}; }
+}
+function writeLocal(all: Record<string, Row>) {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(all)); }
+  catch { throw new Error("This browser would not store the revision (storage full or disabled). Use Save file instead."); }
+}
+const snap = (r?: Row) => ({ exists: !!r, data: () => r });
+/* Minimal stand-in for the db calls used below: doc(path).set/get, collection(name).orderBy().limit().get() */
+const localDb = {
+  local: true,
+  doc: (path: string) => {
+    const id = path.split("/")[1];
+    return {
+      set: async (row: Row) => { const all = readLocal(); all[id] = row; writeLocal(all); },
+      get: async () => snap(readLocal()[id]),
+    };
+  },
+  collection: () => {
+    const q = {
+      orderBy: () => q, limit: () => q,
+      get: async () => ({ docs: Object.values(readLocal()).sort((a, b) => b.created_at.localeCompare(a.created_at)).map((r) => snap(r)) }),
+    };
+    return q;
+  },
+};
+export async function revisionsWhere(): Promise<"shared" | "browser" | "server"> {
+  if (!HOSTED) return "server";
+  return (await capability("db")) ? "shared" : "browser";
 }
 
 const hosted = {
