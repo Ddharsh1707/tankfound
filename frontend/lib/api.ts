@@ -1,6 +1,10 @@
 import type { AutoResult, DesignInput, ExtractResult, Geometry, OptimiseResult, RunListItem, RunResult, Schema, Suggestion } from "./types";
 
+import { capability, engineCall } from "./engine-browser";
+
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+/** true in the hosted build: the Python engine runs in the browser (Pyodide), no server needed */
+export const HOSTED = process.env.NEXT_PUBLIC_ENGINE === "browser";
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
@@ -18,14 +22,66 @@ async function blob(path: string, body: unknown): Promise<Blob> {
   return res.blob();
 }
 
-export function download(b: Blob, name: string) {
+export async function download(b: Blob, name: string): Promise<void> {
+  if (HOSTED) {
+    const dl = await capability("downloads");
+    if (!dl) throw new Error("Downloads are not available in this view. Open the page on claude.ai while signed in.");
+    try { await dl.save({ filename: name, data: b }); }
+    catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === "declined") return;
+      throw new Error(code === "rate_limited" ? "A download is already waiting for your confirmation." : `Download failed (${code ?? e}).`);
+    }
+    return;
+  }
   const url = URL.createObjectURL(b);
   const a = document.createElement("a");
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-export const api = {
+type DB = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+async function db(): Promise<DB> {
+  const d = await capability("db");
+  if (!d) throw new Error("Saved revisions need you to be signed in to claude.ai on this page.");
+  return d;
+}
+
+const hosted = {
+  schema: () => engineCall<Schema>("schema"),
+  presets: () => engineCall<(DesignInput & { key: string })[]>("presets"),
+  run: (inp: DesignInput) => engineCall<RunResult>("run", inp),
+  suggest: (inp: DesignInput) => engineCall<Suggestion[]>("suggest", inp),
+  auto: (inp: DesignInput) => engineCall<AutoResult>("auto", inp),
+  geometry: (inp: DesignInput) => engineCall<Geometry>("geometry", inp),
+  optimise: (inp: DesignInput, objective: string) => engineCall<OptimiseResult>("optimise", inp, { objective }),
+  reportPdf: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("pdf", inp)], { type: "application/pdf" }),
+  reportXlsx: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("xlsx", inp)]),
+  saveRun: async (inp: DesignInput, note: string) => {
+    const [hash, res, d] = await Promise.all([engineCall<string>("hash", inp), engineCall<RunResult>("run", inp), db()]);
+    const id = (crypto.randomUUID?.() ?? String(Date.now())).replace(/-/g, "");
+    await d.doc(`runs/${id}`).set({
+      id, created_at: new Date().toISOString(), engine_version: "0.4.0 (browser)", note,
+      tank_id: inp.meta.tank_id, revision: inp.meta.revision, input_snapshot_sha256: hash,
+      summary: res.summary, input_snapshot: JSON.stringify(inp),
+    });
+    return { id, input_snapshot_sha256: hash };
+  },
+  listRuns: async () => {
+    const snap = await (await db()).collection("runs").orderBy("created_at", "desc").limit(100).get();
+    return snap.docs.map((x: { data: () => RunListItem }) => { const r = { ...x.data() } as RunListItem & { input_snapshot?: string }; delete r.input_snapshot; return r; });
+  },
+  getRun: async (id: string) => {
+    const snap = await (await db()).doc(`runs/${id}`).get();
+    if (!snap.exists) throw new Error("Revision not found");
+    return { input_snapshot: JSON.parse(snap.data().input_snapshot) as DesignInput };
+  },
+  extract: async (): Promise<ExtractResult> => {
+    throw new Error("Document import needs the server version of the engine (with ANTHROPIC_API_KEY).");
+  },
+};
+
+const server = {
   schema: () => call<Schema>("/design/schema"),
   presets: () => call<(DesignInput & { key: string })[]>("/design/presets"),
   run: (inp: DesignInput) => call<RunResult>("/design/run", inp),
@@ -46,5 +102,7 @@ export const api = {
     return res.json() as Promise<ExtractResult>;
   },
 };
+
+export const api = HOSTED ? hosted : server;
 
 export const SUGGESTED_SOURCE = "Suggested by design engine; engineer to approve";

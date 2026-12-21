@@ -4,11 +4,15 @@ import math
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from tankfound.api.main import app
 from tankfound.design.geometry import geometry
 from tankfound.design.run import Acc, DesignInput, FieldValue, ringwall, validate_inputs
+
+def _client():
+    from fastapi.testclient import TestClient
+    from tankfound.api.main import app
+    return TestClient(app)
+
 
 PRESET = json.loads((Path(__file__).parents[1] / "tankfound/design/presets/112_TT_CR_019CD.json").read_text())
 
@@ -93,5 +97,5 @@ def test_missing_input_reported_not_invented():
 
 
 def test_geometry_endpoint():
-    r = TestClient(app).post("/design/geometry", json=PRESET)
+    r = _client().post("/design/geometry", json=PRESET)
     assert r.status_code == 200 and r.json()["anchors"]["n"] == 32

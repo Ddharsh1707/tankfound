@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Optional
 
-from scipy import integrate
+from ..core.quad import dblquad
 
 from ..core import clauses as C
 from ..core.result import CalcStep, CheckResult
@@ -38,7 +38,7 @@ def stress_at(q: float, R: float, r: float, z: float) -> float:
         d2 = s * s + r * r - 2.0 * s * r * math.cos(theta)
         return 3.0 * z ** 3 * s / (2.0 * math.pi * (d2 + z * z) ** 2.5)
 
-    val, _ = integrate.dblquad(f, 0.0, R, 0.0, 2.0 * math.pi, epsabs=1e-9, epsrel=1e-7)
+    val = dblquad(f, 0.0, R, 0.0, 2.0 * math.pi, epsabs=1e-9, epsrel=1e-7)
     return q * val
 
 
@@ -202,7 +202,7 @@ def disp_at(q: float, a: float, r: float, z: float, E: float, nu: float) -> floa
         R = math.sqrt(s * s + r * r - 2.0 * s * r * math.cos(theta) + zz * zz)
         return s * (1.0 + nu) / (2.0 * math.pi * E * R) * (2.0 * (1.0 - nu) + zz * zz / (R * R))
 
-    val, _ = integrate.dblquad(f, 0.0, a, 0.0, 2.0 * math.pi, epsabs=1e-12, epsrel=1e-6)
+    val = dblquad(f, 0.0, a, 0.0, 2.0 * math.pi, epsabs=1e-12, epsrel=1e-6)
     return q * val
 
 

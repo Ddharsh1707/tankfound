@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { api, download, SUGGESTED_SOURCE } from "@/lib/api";
+import { api, download, HOSTED, SUGGESTED_SOURCE } from "@/lib/api";
+import { onEngineProgress } from "@/lib/engine-browser";
 import { DocImport, OptimisePanel, Revisions } from "@/components/Extras";
 import type { AutoResult, DesignInput, Geometry, RunResult, Schema, Suggestion, SuggestionOption } from "@/lib/types";
 import type { PartStatus } from "@/components/TankModel";
@@ -25,14 +26,20 @@ function blank(schema: Schema): DesignInput {
   };
 }
 
-export default function Home() {
+type Snapshot = { input?: DesignInput; tab?: Tab };
+
+export default function Home({ initial }: { initial?: Snapshot } = {}) {
   const [schema, setSchema] = useState<Schema | null>(null);
   const [presets, setPresets] = useState<(DesignInput & { key: string })[]>([]);
   const [input, setInputState] = useState<DesignInput | null>(null);
   const [result, setResult] = useState<RunResult | null>(null);
   const [suggestions, setSuggestions] = useState<Record<string, Suggestion>>({});
   const [auto, setAuto] = useState<AutoResult | null>(null);
-  const [tab, setTab] = useState<Tab>("method");
+  const [tab, setTab] = useState<Tab>(initial?.tab ?? "method");
+  const [engineMsg, setEngineMsg] = useState<string>("");
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => (HOSTED ? onEngineProgress(setEngineMsg) : undefined), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
@@ -58,9 +65,15 @@ export default function Home() {
 
   useEffect(() => {
     Promise.all([api.schema(), api.presets()])
-      .then(([s, p]) => { setSchema(s); setPresets(p); setInputState(blank(s)); })
-      .catch((e) => setError(`Cannot reach the calculation engine. Start it with "uvicorn tankfound.api.main:app" (${e.message})`));
+      .then(([s, p]) => { setSchema(s); setPresets(p); setInputState(initial?.input ?? blank(s)); })
+      .catch((e) => setError(HOSTED ? `The calculation engine could not start in this browser: ${e.message}. Reload the page to retry.`
+        : `Cannot reach the calculation engine. Start it with "uvicorn tankfound.api.main:app" (${e.message})`));
   }, []);
+
+  useEffect(() => {
+    const hot = (window as unknown as { claude?: { hot?: { snapshot?: (f: () => Snapshot) => void } } }).claude?.hot;
+    hot?.snapshot?.(() => ({ input: input ?? undefined, tab }));
+  }, [input, tab]);
 
   const setInput = useCallback((f: (d: DesignInput) => DesignInput) => {
     setInputState((d) => (d ? f(d) : d)); setStale(true);
@@ -103,12 +116,18 @@ export default function Home() {
     <div className="flex flex-wrap items-center gap-1.5">
       <Button kind="secondary" disabled={busy} onClick={() => act(async () => download(await api.reportPdf(input), fileName("pdf")))}>PDF report</Button>
       <Button kind="secondary" disabled={busy} onClick={() => act(async () => download(await api.reportXlsx(input), fileName("xlsx")))}>Excel</Button>
-      <Button kind="secondary" disabled={busy} onClick={() => act(async () => {
-        const note = window.prompt("Note for this revision", "") ?? "";
-        const r = await api.saveRun(input, note); setRunsKey((k) => k + 1);
-        setNotice(`Revision saved (fingerprint ${r.input_snapshot_sha256.slice(0, 12)}…)`);
-      })}>Save revision</Button>
-      <Button kind="ghost" onClick={() => download(new Blob([JSON.stringify(input, null, 1)], { type: "application/json" }), fileName("json"))}>Save file</Button>
+      {noteOpen ? (
+        <span className="flex items-center gap-1.5">
+          <input autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note for this revision"
+            className="w-56 rounded border border-line px-2 py-1.5 text-sm" />
+          <Button disabled={busy} onClick={() => act(async () => {
+            const r = await api.saveRun(input, note); setRunsKey((k) => k + 1); setNoteOpen(false); setNote("");
+            setNotice(`Revision saved (fingerprint ${r.input_snapshot_sha256.slice(0, 12)}…)`);
+          })}>Save</Button>
+          <Button kind="ghost" onClick={() => setNoteOpen(false)}>Cancel</Button>
+        </span>
+      ) : <Button kind="secondary" disabled={busy} onClick={() => setNoteOpen(true)}>Save revision</Button>}
+      <Button kind="ghost" onClick={() => act(() => download(new Blob([JSON.stringify(input, null, 1)], { type: "application/json" }), fileName("json")))}>Save file</Button>
       <label className="cursor-pointer px-2 text-sm font-medium text-accent hover:underline">Open file
         <input type="file" accept="application/json" className="hidden" onChange={async (e) => {
           const f = e.target.files?.[0]; if (!f) return;
@@ -172,14 +191,19 @@ export default function Home() {
         </div>
       )}
 
-      {!schema || !input ? <p className="text-sm text-steel">{error ? "" : "Loading…"}</p> :
+      {!schema || !input ? (error ? null : (
+        <div className="rounded-md border border-line bg-white p-6">
+          <p className="font-semibold">Starting the calculation engine</p>
+          <p className="mt-1 text-sm text-steel">{HOSTED ? "The Python engine runs inside your browser. The first visit loads about 25 MB (cached afterwards); this takes 10–40 seconds." : "Connecting…"}</p>
+          {HOSTED && <pre className="num mt-3 whitespace-pre-wrap text-xs text-accent">{engineMsg}</pre>}
+        </div>)) :
         tab === "method" ? <><MethodStep schema={schema} input={input} setInput={setInput} />
           <div className="mt-5 flex justify-end"><Button onClick={() => setTab("inputs")}>Next: design inputs →</Button></div></> :
-        tab === "inputs" ? <><div className="mb-5"><DocImport input={input} onAccept={(items) => setInput((d) => {
+        tab === "inputs" ? <>{!HOSTED && <div className="mb-5"><DocImport input={input} onAccept={(items) => setInput((d) => {
             const values = { ...d.values };
             items.forEach((i) => { values[i.key] = { value: i.value, verified: false, source: i.source }; });
             return { ...d, values };
-          })} /></div><InputsStep schema={schema} input={input} setInput={setInput} serverErrors={result?.input_errors ?? {}} />
+          })} /></div>}<InputsStep schema={schema} input={input} setInput={setInput} serverErrors={result?.input_errors ?? {}} />
           <div className="mt-5 flex justify-end"><Button onClick={() => run(input)} disabled={busy}>Run all checks →</Button></div></> :
         tab === "revisions" ? <Revisions refreshKey={runsKey} onLoad={load} /> :
         tab === "model" ? (geom ? null : <p className="text-sm text-steel">Building model…</p>) :

@@ -1,0 +1,49 @@
+import json, math, importlib.resources
+from tankfound.design.run import DesignInput, run_design
+from tankfound.design import schema as _schema
+from tankfound.design.suggest import suggest, auto_design
+from tankfound.design.optimise import optimise
+from tankfound.design.geometry import geometry
+
+def _clean(o):
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: _clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_clean(v) for v in o]
+    return o
+
+def presets():
+    out = []
+    root = importlib.resources.files("tankfound.design") / "presets"
+    for p in sorted(root.iterdir(), key=lambda x: x.name):
+        if p.name.endswith(".json"):
+            d = json.loads(p.read_text())
+            d["key"] = p.name[:-5]
+            out.append(d)
+    return out
+
+def call(op, payload, extra):
+    inp = DesignInput(**json.loads(payload)) if payload else None
+    ex = json.loads(extra) if extra else {}
+    if op == "schema": r = _schema.schema_dict()
+    elif op == "presets": r = presets()
+    elif op == "run": r = run_design(inp)
+    elif op == "suggest": r = suggest(inp)
+    elif op == "auto": r = auto_design(inp)
+    elif op == "geometry": r = geometry(inp)
+    elif op == "optimise": r = optimise(inp, ex.get("objective", "cost"))
+    elif op == "hash":
+        from tankfound.report.pdf import input_hash
+        r = input_hash(inp)
+    else: raise ValueError("unknown op " + op)
+    return json.dumps(_clean(r))
+
+def report(kind, payload):
+    inp = DesignInput(**json.loads(payload))
+    if kind == "pdf":
+        from tankfound.report.pdf import build_report
+        return build_report(inp)
+    from tankfound.report.excel import build_workbook
+    return build_workbook(inp)

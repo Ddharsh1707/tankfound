@@ -3,13 +3,17 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from tankfound.api.main import app
 from tankfound.core import clauses as C
 from tankfound.design.run import DesignInput, FieldValue, run_checks, run_design
 from tankfound.design.schema import FIELD_BY_KEY, FIELDS
 from tankfound.design.suggest import auto_design, suggest
+
+def _client():
+    from fastapi.testclient import TestClient
+    from tankfound.api.main import app
+    return TestClient(app)
+
 
 PRESET = json.loads((Path(__file__).parents[1] / "tankfound/design/presets/112_TT_CR_019CD.json").read_text())
 
@@ -212,22 +216,21 @@ def test_pass_reachable_only_when_inputs_and_clauses_verified():
 
 
 # ------------------------------------------------------------------ API
-client = TestClient(app)
 
 
 def test_api_schema_and_presets():
-    s = client.get("/design/schema").json()
+    s = _client().get("/design/schema").json()
     assert {g["key"] for g in s["groups"]} >= {"tank", "geotech", "foundation"}
     assert any(m["key"] == "ringwall_strip" and m["supported"] for m in s["methods"])
-    assert client.get("/design/presets").json()[0]["meta"]["tank_id"] == "112-TT-CR-019C&D"
+    assert _client().get("/design/presets").json()[0]["meta"]["tank_id"] == "112-TT-CR-019C&D"
 
 
 def test_api_run_suggest_auto():
     body = PRESET | {"meta": PRESET["meta"] | {"method_notes": "Prefer ringwall; ground improvement acceptable"}}
-    r = client.post("/design/run", json=body).json()
+    r = _client().post("/design/run", json=body).json()
     assert r["meta"]["method_notes"].startswith("Prefer")
-    assert client.post("/design/suggest", json=body).status_code == 200
-    assert "remaining_failures" in client.post("/design/auto", json=body).json()
+    assert _client().post("/design/suggest", json=body).status_code == 200
+    assert "remaining_failures" in _client().post("/design/auto", json=body).json()
 
 
 # ------------------------------------------------------------------ engineer's search limits

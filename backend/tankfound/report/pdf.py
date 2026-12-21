@@ -62,8 +62,20 @@ def fmt(x: Optional[float], unit: str = "") -> str:
     return f"{s} {unit}".strip() if unit and unit != "-" else s
 
 
+def _canonical(o: Any) -> Any:
+    """Whole-number floats become ints, so 4.0 and 4 (as JavaScript sends it) fingerprint the same."""
+    if isinstance(o, float) and math.isfinite(o) and o.is_integer():
+        return int(o)
+    if isinstance(o, dict):
+        return {k: _canonical(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_canonical(v) for v in o]
+    return o
+
+
 def input_hash(inp: DesignInput) -> str:
-    return hashlib.sha256(json.dumps(inp.model_dump(), sort_keys=True).encode()).hexdigest()
+    """SHA-256 of the canonical JSON of every input (sorted keys, whole-number floats as ints)."""
+    return hashlib.sha256(json.dumps(_canonical(inp.model_dump()), sort_keys=True).encode()).hexdigest()
 
 
 def tbl(rows: list[list], widths: list[float], header: bool = True, zebra: bool = True,

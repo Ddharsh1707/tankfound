@@ -159,3 +159,9 @@ def test_same_input_same_hash_and_results(completed):
     a, b = run_design(completed), run_design(again)
     assert [(c["check_id"], c["demand"], c["status"]) for c in a["checks"]] == \
            [(c["check_id"], c["demand"], c["status"]) for c in b["checks"]]
+
+
+def test_hash_ignores_json_number_formatting(completed):
+    """A design sent through JavaScript (4.0 -> 4) keeps its fingerprint."""
+    js = json.loads(json.dumps(completed.model_dump()).replace(".0,", ",").replace(".0}", "}"))
+    assert input_hash(DesignInput(**js)) == input_hash(completed)
