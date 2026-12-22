@@ -49,7 +49,7 @@ export function InputsStep({ schema, input, setInput, serverErrors }: {
                     const fv = input.values[f.key] ?? { value: null, verified: false, source: "" };
                     const err = fieldError(f, fv.value, fv.source) ?? serverErrors[f.key] ?? null;
                     const missing = fv.value === null || fv.value === "";
-                    const suggested = fv.source === SUGGESTED_SOURCE;
+                    const suggested = fv.source.startsWith(SUGGESTED_SOURCE);
                     return (
                       <tr key={f.key} className="border-t border-line align-top">
                         <td className="py-1.5 pr-3">
@@ -70,7 +70,7 @@ export function InputsStep({ schema, input, setInput, serverErrors }: {
                               className={`num w-36 rounded border px-2 py-1 text-right text-sm ${err ? "border-fail bg-fail-bg" : missing ? "border-dashed border-nc bg-nc-bg" : suggested ? "border-accent bg-[#eaf1f9]" : "border-line"}`} />
                           )}
                           {err && <div className="mt-0.5 text-xs text-fail">{err}</div>}
-                          {suggested && <div className="mt-0.5 text-xs text-accent">suggested, needs approval</div>}
+                          {suggested && <div className="mt-0.5 text-xs text-accent">suggested by the engine</div>}
                         </td>
                         <td className="py-1.5 pr-3 text-xs text-steel">{f.unit}</td>
                         <td className="py-1.5 pr-3">

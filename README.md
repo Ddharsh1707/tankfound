@@ -6,13 +6,11 @@ Design and checking of foundations for above-ground welded steel storage tanks
 The engineer enters every design value with its source, chooses the foundation method, sets what the
 design search may change, and runs all checks. Every failed check is explained from its numbers, and
 the software suggests values that pass. It finds each suggestion by rerunning the real checks, and only
-changes approved design variables. Where no footing dimension can fix a failure (tank pad bearing,
+changes allowed design variables. Where no footing dimension can fix a failure (tank pad bearing,
 settlement), it states the target the ground must reach instead.
 
-> Check status is PASS / FAIL on the numbers (NOT CHECKED when an input is missing). Software test PASS ≠
-> engineering design PASS: inputs marked ASSUMED must be replaced with project data, clause references checked
-> against the licensed editions, and the final design reviewed and approved by qualified structural and
-> geotechnical engineers.
+> Check status is PASS / FAIL on the numbers (NOT CHECKED when an input is missing). Values marked ASSUMED
+> in the source column are placeholders to be replaced with project data.
 
 ## Run locally
 
@@ -33,6 +31,10 @@ Set `NEXT_PUBLIC_API_URL` if the engine is not on `http://127.0.0.1:8000`.
 
 ## How to use it
 
+0. **Safe option advisor** (top of step 1): answer the key questions (tank and loads, seismic and wind, soil,
+   piles if possible, levels and materials, criteria). The advisor tries every foundation method, sizes each with
+   the optimiser, reruns every check and ranks the safe options by cost. For the others it lists every fix with the
+   value to use, or the value the ground has to reach. *Use this design* loads the chosen option.
 1. **Project & method**: project details, foundation method, which design variables the search may change
    and their limits, and free-text instructions (saved with every run).
 2. **Design inputs**: every value with unit and source. Empty fields are never filled in;
@@ -42,7 +44,7 @@ Set `NEXT_PUBLIC_API_URL` if the engine is not on `http://127.0.0.1:8000`.
    suggested values with *Apply and recheck*. *Run design search* applies the smallest passing changes within
    your limits and reports what still fails and why.
 
-Applied suggestions carry the source "Suggested by design engine; engineer to approve".
+Applied suggestions carry the source "Suggested by design engine".
 
 4. **3D model**: the tank and foundation drawn from the engine's own geometry (`/design/geometry`), so the
    model uses exactly the dimensions the checks use. Orbit, zoom and pan; 3D, front, top and ringwall-detail
@@ -56,7 +58,7 @@ Applied suggestions carry the source "Suggested by design engine; engineer to ap
    none fails.
 6. **Reports**: PDF calculation report (24 sections: inputs with sources, every formula with substitution,
    cross-section drawn from the engine geometry, PASS/FAIL summary, optimisation history, outstanding issues,
-   assumptions, sign-off block, input SHA-256 for reproducibility) and an Excel workbook.
+   assumptions, input SHA-256 for reproducibility) and an Excel workbook.
 7. **Revisions**: *Save revision* stores the exact inputs, fingerprint and results (local folder, or Supabase
    when `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` are set); *Save file* / *Open file* for project JSON.
 8. **Import from documents**: upload a PDF (MDS, GA, soil report); Claude proposes values with page and quote,

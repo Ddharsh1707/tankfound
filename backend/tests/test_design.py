@@ -171,7 +171,7 @@ def test_suggested_values_marked_unverified_for_engineer_approval():
     out = auto_design(preset())
     for k in out["changes"]:
         assert out["input"]["values"][k]["verified"] is False
-        assert "engineer to approve" in out["input"]["values"][k]["source"]
+        assert "Suggested by design engine" in out["input"]["values"][k]["source"]
 
 
 def test_auto_design_never_changes_protected_inputs():

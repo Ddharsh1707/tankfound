@@ -24,6 +24,23 @@ export interface Schema {
   fields: FieldDef[];
   tables: Record<string, { label: string; columns: TableCol[] }>;
   methods: { key: string; label: string; supported: boolean; note: string }[];
+  advisor: AdvisorGroup[];
+}
+
+export interface AdvisorItem { key: string; question: string; needed_for: string | string[]; unit: string; kind: string; choices: string[] }
+export interface AdvisorGroup { key: string; title: string; intro: string; items: AdvisorItem[] }
+export interface AdvisorOption {
+  method: string; label: string; status: "safe" | "ground" | "inputs" | "no"; headline: string; reasons: string[];
+  missing?: string[]; cost?: number | null; objective?: string; dims?: Record<string, number>;
+  counts?: Record<string, number>; conditions?: string[]; input?: DesignInput; fixes?: AdvisorFix[];
+}
+export interface AdvisorFix {
+  check_id: string; name: string; targets: string[];
+  values: { variable: string; label: string; unit: string; from: number | null; to: number | null; utilisation_after: number | null }[];
+}
+export interface AdvisorResult {
+  ready: boolean; missing?: string[]; message?: string; options: AdvisorOption[]; recommendation: string | null;
+  top_above_fgl?: number | null; objective?: string; seconds?: number; note?: string;
 }
 
 export interface FieldValue { value: number | string | null; verified: boolean; source: string }

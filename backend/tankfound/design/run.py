@@ -913,5 +913,4 @@ def _summary(checks: list[CheckResult]) -> dict:
             "numerically_passing": bool(checks) and all(c.numeric_pass is True for c in checks
                                                         if c.status is not Status.NOT_CHECKED)
             and counts["NOT_CHECKED"] == 0,
-            "note": "PASS / FAIL follow the numbers. Software checks are not engineering approval; "
-                    "final design needs sign-off by qualified engineers."}
+            "note": "PASS / FAIL follow the numbers with the values entered."}

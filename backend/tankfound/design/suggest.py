@@ -74,7 +74,7 @@ def variables_for(method: str, check_id: str) -> list[str]:
     return next((v for p, v in VARIABLES_FOR if check_id.startswith(p)), [])
 
 
-SUGGESTED_SOURCE = "Suggested by design engine; engineer to approve"
+SUGGESTED_SOURCE = "Suggested by design engine"
 
 
 def _val(inp: DesignInput, k: str) -> Optional[float]:

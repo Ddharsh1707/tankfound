@@ -1,6 +1,7 @@
 """FastAPI surface (Phase 2-3 scope): health, clause registry, footing and
 bearing endpoints. Each response returns full CheckResult records."""
 from __future__ import annotations
+from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -54,6 +55,12 @@ def design_optimise_ep(inp: design_run.DesignInput, objective: str = "cost") -> 
         raise HTTPException(422, "objective must be cost, concrete, steel or excavation")
     r = optimise(inp, objective)
     return r
+
+
+@app.post("/design/advise")
+def design_advise_ep(inp: design_run.DesignInput, top_above_fgl: Optional[float] = None, objective: str = "cost") -> dict:
+    from ..design.advisor import advise
+    return advise(inp, top_above_fgl, objective)
 
 
 @app.post("/design/report.pdf")

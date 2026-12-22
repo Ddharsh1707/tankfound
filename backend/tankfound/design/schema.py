@@ -296,8 +296,14 @@ def schema_dict() -> dict:
                           for k, w, d in SEARCH_LIMITS],
         "groups": [{"key": k, "label": l} for k, l in GROUPS],
         "fields": [{**asdict(f), "methods": list(f.methods)} for f in FIELDS],
+        "advisor": _advisor_questions(),
         "tables": {k: {"label": t["label"], "columns": [{"key": c[0], "label": c[1], "unit": c[2]}
                                                           for c in t["columns"]]}
                    for k, t in TABLES.items()},
         "methods": [asdict(m) for m in METHODS],
     }
+
+
+def _advisor_questions() -> list[dict]:
+    from .advisor import questions
+    return questions()

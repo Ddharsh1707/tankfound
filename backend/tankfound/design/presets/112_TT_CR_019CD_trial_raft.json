@@ -205,27 +205,27 @@
   "wall_t": {
    "value": 1.0,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "wall_h": {
    "value": 1.4,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "footing_b": {
    "value": 2.55,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "footing_D": {
    "value": 0.8,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "inner_proj": {
    "value": 0.625,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "Df": {
    "value": 1.0,
@@ -235,7 +235,7 @@
   "soil_over_footing": {
    "value": 0.2,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "gamma_c": {
    "value": 25.0,
@@ -260,12 +260,12 @@
   "bar_dia": {
    "value": 16.0,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "spacing": {
    "value": 200.0,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "mu": {
    "value": 0.4,
@@ -275,7 +275,7 @@
   "n_anchors": {
    "value": 80.0,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "bolt_circle": {
    "value": 27.3,
@@ -390,22 +390,22 @@
   "hoop_bar_dia": {
    "value": 20.0,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "hoop_bar_count": {
    "value": 20.0,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "vert_bar_dia": {
    "value": 10.0,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "vert_spacing": {
    "value": 125.0,
    "verified": false,
-   "source": "Suggested by design engine; engineer to approve"
+   "source": "Suggested by design engine"
   },
   "pcc_t": {
    "value": 0.1,

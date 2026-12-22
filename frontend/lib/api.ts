@@ -1,4 +1,4 @@
-import type { AutoResult, DesignInput, ExtractResult, Geometry, OptimiseResult, RunListItem, RunResult, Schema, Suggestion } from "./types";
+import type { AdvisorResult, AutoResult, DesignInput, ExtractResult, Geometry, OptimiseResult, RunListItem, RunResult, Schema, Suggestion } from "./types";
 
 import { capability, engineCall } from "./engine-browser";
 
@@ -92,6 +92,7 @@ const hosted = {
   auto: (inp: DesignInput) => engineCall<AutoResult>("auto", inp),
   geometry: (inp: DesignInput) => engineCall<Geometry>("geometry", inp),
   optimise: (inp: DesignInput, objective: string) => engineCall<OptimiseResult>("optimise", inp, { objective }),
+  advise: (inp: DesignInput, top: number | null) => engineCall<AdvisorResult>("advise", inp, { top_above_fgl: top }),
   reportPdf: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("pdf", inp)], { type: "application/pdf" }),
   reportXlsx: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("xlsx", inp)]),
   saveRun: async (inp: DesignInput, note: string) => {
@@ -126,6 +127,8 @@ const server = {
   auto: (inp: DesignInput) => call<AutoResult>("/design/auto", inp),
   geometry: (inp: DesignInput) => call<Geometry>("/design/geometry", inp),
   optimise: (inp: DesignInput, objective: string) => call<OptimiseResult>(`/design/optimise?objective=${objective}`, inp),
+  advise: (inp: DesignInput, top: number | null) =>
+    call<AdvisorResult>(`/design/advise${top === null ? "" : `?top_above_fgl=${top}`}`, inp),
   reportPdf: (inp: DesignInput) => blob("/design/report.pdf", inp),
   reportXlsx: (inp: DesignInput) => blob("/design/report.xlsx", inp),
   saveRun: (inp: DesignInput, note: string) => call<{ id: string; input_snapshot_sha256: string }>(`/runs?note=${encodeURIComponent(note)}`, inp),
@@ -142,4 +145,4 @@ const server = {
 
 export const api = HOSTED ? hosted : server;
 
-export const SUGGESTED_SOURCE = "Suggested by design engine; engineer to approve";
+export const SUGGESTED_SOURCE = "Suggested by design engine";

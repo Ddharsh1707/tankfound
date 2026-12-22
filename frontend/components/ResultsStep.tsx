@@ -44,7 +44,7 @@ export function ResultsStep({ result, suggestions, auto, busy, onApply, onAuto, 
       {(c.FAIL ?? 0) > 0 && (
         <Card title="Find a passing design" right={<Button onClick={onAuto} disabled={busy}>{busy ? "Working…" : "Run design search"}</Button>}>
           <p className="text-sm text-steel">
-            Changes only the approved design variables of the selected method (footing, ringwall or raft dimensions, number or spacing of piles, bar sizes and spacing, hoop bars, stirrups, number of anchors),
+            Changes only the allowed design variables of the selected method (footing, ringwall or raft dimensions, number or spacing of piles, bar sizes and spacing, hoop bars, stirrups, number of anchors),
             reruns every check after each change, and stops when nothing more can be fixed. Soil data, vendor loads and limits are never changed.
           </p>
           {auto && <AutoPanel auto={auto} onApply={onApplyAuto} labelOf={labelOf} />}
@@ -221,7 +221,7 @@ function AutoPanel({ auto, onApply, labelOf }: { auto: AutoResult; onApply: () =
       ) : <p>No design variable change helps.</p>}
       {auto.remaining_failures.length > 0 ? (
         <p className="text-fail"><b>Still failing after the search:</b> {auto.remaining_failures.map((f) => f.name).join("; ")}</p>
-      ) : <p className="text-pass"><b>Every check passes</b> (engineer approval still needed).</p>}
+      ) : <p className="text-pass"><b>Every check passes.</b></p>}
       {auto.recommendations.map((r) => <p key={r} className="rounded border border-review/40 bg-review-bg px-3 py-2 text-review">{r}</p>)}
       {changes.length > 0 && <Button onClick={onApply}>Apply these changes and recheck</Button>}
     </div>

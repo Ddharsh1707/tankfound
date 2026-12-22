@@ -34,6 +34,9 @@ def call(op, payload, extra):
     elif op == "auto": r = auto_design(inp)
     elif op == "geometry": r = geometry(inp)
     elif op == "optimise": r = optimise(inp, ex.get("objective", "cost"))
+    elif op == "advise":
+        from tankfound.design.advisor import advise
+        r = advise(inp, ex.get("top_above_fgl"), ex.get("objective", "cost"))
     elif op == "hash":
         from tankfound.report.pdf import input_hash
         r = input_hash(inp)

@@ -287,8 +287,13 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
         canvas.saveState()
         canvas.setFont("Helvetica", 7)
         canvas.setFillColor(STEEL)
-        canvas.drawString(18 * mm, 287 * mm, f"{doc_no} · Rev {meta.get('revision', '')}")
-        canvas.drawRightString(192 * mm, 287 * mm, f"{meta.get('project_name', '')} · Tank {meta.get('tank_id', '')}")
+        left = f"{doc_no} · Rev {meta.get('revision', '')}"
+        right = f"{meta.get('project_name', '')} · Tank {meta.get('tank_id', '')}"
+        room = 174 * mm - canvas.stringWidth(left, "Helvetica", 7) - 6 * mm
+        if canvas.stringWidth(right, "Helvetica", 7) > room:       # keep the header on one line without overlap
+            right = f"Tank {meta.get('tank_id', '')}"
+        canvas.drawString(18 * mm, 287 * mm, left)
+        canvas.drawRightString(192 * mm, 287 * mm, right)
         canvas.setStrokeColor(LINE)
         canvas.line(18 * mm, 285.5 * mm, 192 * mm, 285.5 * mm)
         canvas.drawString(18 * mm, 10 * mm, f"tankfound {__version__} · input SHA-256 {h[:16]}… · generated {now}")
@@ -312,10 +317,8 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
                   ["Result", P(f"PASS {counts['PASS']} · FAIL {counts['FAIL']} · NOT CHECKED {counts['NOT_CHECKED']}")]],
                  [45 * mm, 130 * mm], header=False, zebra=False))
     s += [Spacer(1, 10), P("<b>Status of this document.</b> This calculation is produced by a deterministic engine from the "
-                           "inputs listed in sections 4–7. It is <b>not</b> an approved design. PASS and FAIL follow the numbers; "
-                           "values marked ASSUMED in the source column are placeholders that must be replaced with project data. Software tests passing is not an engineering "
-                           "design pass. Final design requires review and approval by qualified structural and geotechnical "
-                           "engineers (section 24).", NOTE), PageBreak()]
+                           "inputs listed in sections 4–7. PASS and FAIL follow the numbers; values marked ASSUMED in the "
+                           "source column are placeholders to be replaced with project data.", NOTE), PageBreak()]
 
     # ---------------- 1 project
     s.append(Paragraph("1. Project information", H1))
@@ -488,16 +491,26 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
     s.append(Paragraph("Method limitations", H2))
     for l_ in lims:
         s.append(P("• " + esc(l_), SMALL))
-    # ---------------- 24 approval
-    s.append(Paragraph("24. Engineer review and approval", H1))
-    s.append(tbl([["Role", "Name", "Signature", "Date", "Decision / comments"],
-                  ["Design engineer", "", "", "", ""], ["Checker / reviewer", "", "", "", ""],
-                  ["Geotechnical engineer", "", "", "", ""], ["Approver", "", "", "", ""]],
-                 [35 * mm, 35 * mm, 30 * mm, 20 * mm, 55 * mm], zebra=False,
-                 extra=[("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white]), ("TOPPADDING", (0, 1), (-1, -1), 9),
-                        ("BOTTOMPADDING", (0, 1), (-1, -1), 9), ("GRID", (0, 0), (-1, -1), 0.3, LINE)]))
-    s.append(Spacer(1, 6))
-    s.append(P("Approval confirms that the inputs have been checked against their sources, the code clauses against the "
-               "licensed editions, and that the outstanding issues in section 22 are closed.", NOTE))
+    # ---------------- 24 fixes
+    s.append(Paragraph("24. Fixes and suggested values", H1))
+    fails = [c for c in checks if c["status"] == "FAIL"]
+    if not fails:
+        s.append(P("No check fails: no fix is needed.", NOTE))
+    else:
+        from ..design.suggest import suggest
+        rows = [["Failing check", "Fix"]]
+        for sg in suggest(inp):
+            lines = [f"Change <b>{esc(o.get('label', o['variable']))}</b> from {fmt(o.get('from'))} to "
+                     f"<b>{fmt(o.get('to'))}</b> {esc(o.get('unit', ''))}"
+                     + (f" (check then at {o['check_after']['utilisation']:.0%})"
+                        if (o.get("check_after") or {}).get("utilisation") is not None else "")
+                     for o in sg.get("options") or []]
+            lines += [esc(t) for t in sg.get("targets") or []]
+            if not lines and sg.get("message"):
+                lines.append(esc(sg["message"]))
+            rows.append([P(esc(sg["name"]), SMALL), P("<br/>".join(lines) or "-", SMALL)])
+        s.append(tbl(rows, [60 * mm, 115 * mm]))
+        s.append(P("Each design-variable value was found by rerunning the check with that value; where no design "
+                   "variable can fix a check, the value the ground or the input has to reach is given instead.", SMALL))
     doc.build(s, onFirstPage=on_page, onLaterPages=on_page)
     return buf.getvalue()

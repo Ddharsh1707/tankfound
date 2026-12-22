@@ -1,6 +1,6 @@
 """Phase 8 - constrained optimisation of the ringwall design.
 
-Only approved design variables change, inside the engineer's limits
+Only allowed design variables change, inside the engineer's limits
 (meta.limits) and schema bounds. Soil data, vendor loads, materials and
 acceptance criteria are frozen.
 
@@ -63,6 +63,12 @@ def _fails(checks: list[CheckResult], prefixes: tuple[str, ...]) -> list[CheckRe
 def cost(inp: DesignInput, objective: str) -> tuple[Optional[float], dict]:
     q = quantities(inp, validate_inputs(inp))
     items = {l["item"]: l["quantity"] for l in q["lines"]}
+    zeroed: dict[str, float] = {}
+    while not items and objective == "concrete" and q["missing"] and set(q["missing"]) <= {"work_space", "lap_percent"}:
+        # concrete volume does not depend on working space or laps: measure it with them at zero
+        zeroed.update({k: 0.0 for k in q["missing"]})
+        q = quantities(_set(inp, zeroed), validate_inputs(inp))
+        items = {l["item"]: l["quantity"] for l in q["lines"] if l["item"].startswith(("RCC", "Piles"))}
     if not items:
         return None, {"missing": q["missing"]}
     n = _val(inp, "n_anchors") or 0
@@ -384,7 +390,7 @@ def optimise_method(inp: DesignInput, objective: str) -> dict:
             worse_in_a_row = worse_in_a_row + 1 if found_here > best_before else 0
     if not candidates:
         return {"feasible": False, "objective": objective, "explored": explored,
-                "message": "No combination of the approved design variables within your limits passes every "
+                "message": "No combination of the allowed design variables within your limits passes every "
                            "check that the foundation controls.",
                 "ground_failures": ground_fails or []}
     candidates.sort(key=lambda c: c["objective_value"])
@@ -459,7 +465,7 @@ def optimise(inp: DesignInput, objective: str = "cost", t_step: float = 0.1, d_s
                 break                        # narrowest passing b for this (t, D) found (or rebar can't fix it)
     if not candidates:
         return {"feasible": False, "objective": objective, "explored": explored,
-                "message": "No combination of the approved design variables within your limits passes every "
+                "message": "No combination of the allowed design variables within your limits passes every "
                            "check that the foundation dimensions control.",
                 "ground_failures": ground_fails or []}
     candidates.sort(key=lambda c: c["objective_value"])
