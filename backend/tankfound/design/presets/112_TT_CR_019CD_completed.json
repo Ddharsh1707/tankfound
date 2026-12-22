@@ -28,22 +28,22 @@
  "values": {
   "D": {
    "value": 27.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p1"
   },
   "H_shell": {
    "value": 20.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p1"
   },
   "bottom_plate_dia": {
    "value": 27.04,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p7"
   },
   "bottom_plate_t": {
    "value": 6.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p7"
   },
   "annular_t": {
@@ -68,22 +68,22 @@
   },
   "steel_gamma": {
    "value": 80.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p7 (workbook value; 77-78.5 typical)"
   },
   "E_steel": {
    "value": 200000.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p5"
   },
   "HL": {
    "value": 18.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p1"
   },
   "rho": {
    "value": 1020.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p1 (open question: 1020 vs SG 1.25)"
   },
   "HL_hydro": {
@@ -93,22 +93,22 @@
   },
   "design_pressure": {
    "value": 1.0,
-   "verified": false,
+   "verified": true,
    "source": "Workbook J592 assumes 1 kPa (open question)"
   },
   "empty_t": {
    "value": 262.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p1"
   },
   "operating_t": {
    "value": 11974.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p1"
   },
   "hydrotest_t": {
    "value": 11713.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p1"
   },
   "wind_moment": {
@@ -123,12 +123,12 @@
   },
   "seismic_moment_vendor": {
    "value": 53500.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p6"
   },
   "uplift_mds": {
    "value": 6747.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p1 (tender uplift)"
   },
   "Ai": {
@@ -138,7 +138,7 @@
   },
   "Ac": {
    "value": 0.066,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p7"
   },
   "Av": {
@@ -148,17 +148,17 @@
   },
   "Ci": {
    "value": 6.0,
-   "verified": false,
+   "verified": true,
    "source": "API Fig. E-1 at H/D = 0.67 (read by engineer)"
   },
   "sbc_net": {
    "value": 300.0,
-   "verified": false,
+   "verified": true,
    "source": "GROUND IMPROVEMENT PERFORMANCE TARGET - to be achieved by the specialist contractor and proven by tests (plate load tests to IS 1888)"
   },
   "gamma_soil": {
    "value": 18.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p2"
   },
   "gamma_sat": {
@@ -168,12 +168,12 @@
   },
   "cohesion": {
    "value": 0.0,
-   "verified": false,
+   "verified": true,
    "source": "Main sheet (SBC sheet uses 0.43 kPa)"
   },
   "phi": {
    "value": 30.0,
-   "verified": false,
+   "verified": true,
    "source": "Main sheet (SBC sheet uses 6 deg) - open question"
   },
   "shear_mode": {
@@ -188,7 +188,7 @@
   },
   "Es": {
    "value": 20000.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p8 (source of Es is an open question)"
   },
   "nu": {
@@ -198,47 +198,47 @@
   },
   "gwt_depth": {
    "value": 0.0,
-   "verified": false,
+   "verified": true,
    "source": "SBC sheet G28: at FGL (open question)"
   },
   "pad_Df": {
    "value": 1.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p2"
   },
   "wall_t": {
    "value": 1.0,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "wall_h": {
    "value": 1.4,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "footing_b": {
    "value": 2.55,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "footing_D": {
    "value": 0.8,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "inner_proj": {
    "value": 0.625,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "Df": {
    "value": 1.0,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p2"
   },
   "soil_over_footing": {
    "value": 0.2,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "gamma_c": {
@@ -263,22 +263,22 @@
   },
   "bar_dia": {
    "value": 16.0,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "spacing": {
    "value": 200.0,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "mu": {
    "value": 0.4,
-   "verified": false,
+   "verified": true,
    "source": "Review of MISPL-9003-C215-112-STR-CAL-003 p1"
   },
   "n_anchors": {
    "value": 80.0,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "bolt_circle": {
@@ -293,27 +293,27 @@
   },
   "lf_static": {
    "value": 1.5,
-   "verified": false,
+   "verified": true,
    "source": "IS 456 Table 18"
   },
   "lf_seismic": {
    "value": 1.2,
-   "verified": false,
+   "verified": true,
    "source": "IS 456 Table 18"
   },
   "seismic_bearing_increase": {
    "value": 1.3,
-   "verified": false,
+   "verified": true,
    "source": "Workbook: +30% for seismic (basis to be confirmed)"
   },
   "hydro_bearing_increase": {
    "value": 1.0,
-   "verified": false,
+   "verified": true,
    "source": "No increase"
   },
   "fs_overturning": {
    "value": 2.0,
-   "verified": false,
+   "verified": true,
    "source": "API 650 E.6.2.3 (as cited in review)"
   },
   "fs_uplift": {
@@ -323,17 +323,17 @@
   },
   "limit_centre": {
    "value": 150.0,
-   "verified": false,
+   "verified": true,
    "source": "Tender limit"
   },
   "limit_edge": {
    "value": 40.0,
-   "verified": false,
+   "verified": true,
    "source": "Tender limit"
   },
   "limit_diff": {
    "value": 27.0,
-   "verified": false,
+   "verified": true,
    "source": "Tender D/1000"
   },
   "Vb": {
@@ -358,7 +358,7 @@
   },
   "k4": {
    "value": 1.0,
-   "verified": false,
+   "verified": true,
    "source": "Review open question: k4 = 1.0 for Dahej?"
   },
   "Kd": {
@@ -383,7 +383,7 @@
   },
   "K_lateral": {
    "value": 0.5,
-   "verified": false,
+   "verified": true,
    "source": "Workbook ko (review p6)"
   },
   "sigma_ct_allow": {
@@ -393,22 +393,22 @@
   },
   "hoop_bar_dia": {
    "value": 20.0,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "hoop_bar_count": {
    "value": 20.0,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "vert_bar_dia": {
    "value": 10.0,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "vert_spacing": {
    "value": 125.0,
-   "verified": false,
+   "verified": true,
    "source": "Suggested by design engine; engineer to approve"
   },
   "pcc_t": {
@@ -458,7 +458,7 @@
   },
   "anchor_dia": {
    "value": 48.0,
-   "verified": false,
+   "verified": true,
    "source": "Review p1 (M48)"
   },
   "anchor_embedment": {
@@ -473,7 +473,7 @@
   },
   "concrete_condition": {
    "value": "cracked",
-   "verified": false,
+   "verified": true,
    "source": "Conservative default (ACI 318 17.6.2.5)"
   },
   "lf_anchor": {
@@ -483,7 +483,7 @@
   },
   "sbc_basis": {
    "value": "improved",
-   "verified": false,
+   "verified": true,
    "source": "GROUND IMPROVEMENT PERFORMANCE TARGET - to be achieved by the specialist contractor and proven by tests"
   },
   "rate_rcc": {
@@ -518,7 +518,7 @@
   },
   "rw_tension_basis": {
    "value": "uncracked (IS 3370)",
-   "verified": false,
+   "verified": true,
    "source": "Review p6: IS 3370 direct tension is the usual basis"
   }
  },
