@@ -161,12 +161,15 @@ def anchor_tensile_area(d_mm: float) -> float:
     return math.pi / 4 * (d_mm - 0.9382 * pitch) ** 2
 
 
+# Answers read from workbook MISPL-9003-C215-112-STR-CAL-003 rev 00 (18-12-2026), tank 112-TT-CR-019C&D at Dahej.
+EXAMPLES = {"112-TT-CR-019C&D (workbook CAL-003 rev 00)": {"city": "", "zone": "III", "vb": "44", "coast": "No", "terrain": "Sea coast / flat open land (category 1)", "D": "27", "H": "20", "HL": "18", "product": "Other (enter density)", "rho": "1020", "roof": "cone", "pressure": "1.0", "uplift": "6747", "hazard": "Essential / toxic (SUG III)", "life": "100 years", "report": "Yes", "sbc": "150", "es": "20000", "site": "Stiff soil (N 15-50)", "gwt": "Shallow (at ground level)", "pad": "1.7", "Df": "1.0", "material": "IS 2062 E250", "empty_t": "262", "operating_t": "11974", "hydrotest_t": "11713.1", "piles": "No"}}
+
 # ------------------------------------------------------------------ questions
 def questions() -> dict:
     return {
         "cities": sorted(CITIES), "zones": list(ZONE_Z), "wind_speeds": WIND_SPEEDS,
         "products": list(PRODUCTS), "soils": list(SOILS), "site_classes": list(SITE_FOR_REPORT),
-        "materials": list(MATERIALS),
+        "materials": list(MATERIALS), "examples": EXAMPLES,
         "items": [
             {"key": "city", "q": "City / nearest town", "kind": "city"},
             {"key": "zone", "q": "Seismic zone (only if the city is not listed)", "kind": "choice", "choices": list(ZONE_Z)},
@@ -184,6 +187,8 @@ def questions() -> dict:
             {"key": "rho", "q": "Product density (only for 'Other')", "unit": "kg/m3", "kind": "number"},
             {"key": "roof", "q": "Roof", "kind": "choice", "choices": ["cone", "dome", "floating"], "default": "cone"},
             {"key": "pressure", "q": "Design internal pressure (empty = atmospheric)", "unit": "kPa", "kind": "number"},
+            {"key": "uplift", "q": "Design uplift from tender / vendor (empty = pressure x roof area)", "unit": "kN",
+             "kind": "number"},
             {"key": "hazard", "q": "Contents", "kind": "choice", "default": "Hazardous / large release (SUG II)",
              "choices": ["Ordinary (SUG I)", "Hazardous / large release (SUG II)", "Essential / toxic (SUG III)"]},
             {"key": "life", "q": "Design life", "kind": "choice", "choices": ["50 years", "100 years"],
@@ -271,8 +276,11 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
         "data-sheet value", T, "Product density", "kg/m3")
     put("HL_hydro", HL, "API 650 7.3.6: hydrotest to the design liquid level", T, "Hydrotest water height", "m")
     put("design_pressure", p, "your answer" if _num(a, "pressure") else "atmospheric tank", T, "Design internal pressure", "kPa")
-    put("uplift_mds", round(p * math.pi * D * D / 4, 1), "internal pressure x roof area (no tender uplift given)", T,
-        "Design uplift", "kN")
+    if _num(a, "uplift") is not None:
+        put("uplift_mds", _num(a, "uplift"), "tender / vendor (your answer)", T, "Design uplift", "kN")
+    else:
+        put("uplift_mds", round(p * math.pi * D * D / 4, 1), "internal pressure x roof area (no tender uplift given)", T,
+            "Design uplift", "kN")
     put("roof_type", roof, "your answer", T, "Roof type")
     put("steel_gamma", round(7850 * G_ACC / 1000, 2), "steel 7850 kg/m3", T, "Steel unit weight", "kN/m3")
     put("E_steel", 200000.0, "carbon steel", T, "Steel modulus", "MPa")

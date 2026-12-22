@@ -56,6 +56,14 @@ export function QuickStart({ schema, onUse, labelOf }: {
         (IS 1893 zone, IS 875 wind speed, API 650 Annex E, IS 1904 presumptive soil values) with the source written next to each value.
         Every method is then sized and checked, and the safe one is chosen. All values stay editable.
       </p>
+      {qs.examples && Object.keys(qs.examples).length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-steel">Fill the answers from a project:</span>
+          {Object.entries(qs.examples).map(([name, ex]) => (
+            <Button key={name} kind="secondary" onClick={() => { setRes(null); setA({ ...init, ...ex, city: ex.city ? ex.city : OTHER }); }}>{name}</Button>
+          ))}
+        </div>
+      )}
       <div className="grid gap-x-6 gap-y-2 md:grid-cols-2">
         {qs.items.filter((it) => visible(it, a)).map((it) => (
           <label key={it.key} className="flex items-center justify-between gap-3 border-t border-line pt-2 text-sm">

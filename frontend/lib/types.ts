@@ -29,7 +29,7 @@ export interface Schema {
 }
 
 export interface QuickStartItem { key: string; q: string; kind: string; unit?: string; choices?: string[]; default?: string | number }
-export interface QuickStartSchema { cities: string[]; zones: string[]; wind_speeds: number[]; items: QuickStartItem[] }
+export interface QuickStartSchema { cities: string[]; zones: string[]; wind_speeds: number[]; items: QuickStartItem[]; examples?: Record<string, Record<string, string>> }
 export interface QuickStartDefault { group: string; key: string; label: string; value: number | string; unit: string; basis: string }
 export interface QuickStartResult {
   ok: boolean; message?: string; input?: DesignInput; chosen_input?: DesignInput;
