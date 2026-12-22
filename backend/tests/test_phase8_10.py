@@ -53,7 +53,7 @@ def completed() -> DesignInput:
 def test_completed_design_has_no_fail_and_no_errors(completed):
     checks = run_checks(completed)
     assert not [c.check_id for c in checks if blocking(c)]
-    assert all(c.status.value in ("REVIEW", "NOT_CHECKED") for c in checks)   # nothing verified yet, so no PASS
+    assert all(c.status.value in ("PASS", "NOT_CHECKED") for c in checks)
 
 
 def test_completed_design_only_changed_design_variables_and_ground_targets(completed):

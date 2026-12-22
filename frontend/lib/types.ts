@@ -1,4 +1,4 @@
-export type Status = "PASS" | "FAIL" | "REVIEW" | "NOT_CHECKED";
+export type Status = "PASS" | "FAIL" | "NOT_CHECKED";
 
 export interface FieldDef {
   key: string;

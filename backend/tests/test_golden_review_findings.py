@@ -112,9 +112,9 @@ class TestC3Settlement:
         edge = next(c for c in checks if c.check_id == "SET-EDGE")
         assert edge.status is Status.FAIL
 
-    def test_settlement_never_reaches_plain_pass(self):
+    def test_settlement_status_follows_numbers(self):
         checks = st.settlement_checks(10, 5, 27, I["limits"], [])
-        assert all(c.status is Status.REVIEW for c in checks)
+        assert all(c.status is (Status.PASS if c.numeric_pass else Status.FAIL) for c in checks)
 
     def test_immediate_upper_bound_estimate(self):
         c, e = st.immediate_flexible_circle(188, I["D_m"], I["Es_kPa"], 0.3)

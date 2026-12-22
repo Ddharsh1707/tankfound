@@ -88,8 +88,8 @@ export function DocImport({ input, onAccept }: {
   return (
     <Card title="Import values from a document (vendor MDS, GA, soil report)">
       <p className="mb-2 text-sm text-steel">
-        Claude reads the PDF and proposes values with the page they came from. Nothing is used until you accept it, and accepted values stay
-        <b> unverified</b> until you tick Verified against the document. Values that differ from what is already entered are flagged as conflicts.
+        Claude reads the PDF and proposes values with the page they came from. Nothing is used until you accept it; check each
+        accepted value against the document. Values that differ from what is already entered are flagged as conflicts.
       </p>
       <input type="file" accept="application/pdf" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
         className="text-sm file:mr-3 file:rounded file:border file:border-line file:bg-white file:px-3 file:py-1.5 file:text-sm" />
@@ -143,7 +143,7 @@ export function Revisions({ onLoad, refreshKey }: { onLoad: (inp: DesignInput) =
               <td className="py-1.5 pr-2 text-xs">{new Date(r.created_at).toLocaleString()}</td>
               <td className="py-1.5 pr-2">{r.tank_id} · {r.revision}</td>
               <td className="py-1.5 pr-2 text-steel">{r.note}</td>
-              <td className="num py-1.5 pr-2 text-xs">FAIL {r.summary.counts.FAIL} · REVIEW {r.summary.counts.REVIEW} · PASS {r.summary.counts.PASS}</td>
+              <td className="num py-1.5 pr-2 text-xs">FAIL {r.summary.counts.FAIL} · PASS {r.summary.counts.PASS}</td>
               <td className="num py-1.5 pr-2 text-xs text-nc">{r.input_snapshot_sha256.slice(0, 12)}…</td>
               <td className="py-1.5"><Button kind="secondary" onClick={async () => onLoad((await api.getRun(r.id)).input_snapshot)}>Open</Button></td>
             </tr>))}

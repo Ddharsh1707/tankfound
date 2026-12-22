@@ -16,9 +16,8 @@ from .clauses import Clause, is_verified as clause_verified
 
 
 class Status(str, enum.Enum):
-    PASS = "PASS"              # numeric check passes AND all inputs/clauses verified
-    FAIL = "FAIL"              # numeric check fails (always reported, verified or not)
-    REVIEW = "REVIEW"          # numeric check passes but rests on unverified inputs/clauses
+    PASS = "PASS"              # numeric check passes
+    FAIL = "FAIL"              # numeric check fails
     NOT_CHECKED = "NOT_CHECKED"  # mandatory input missing
 
 
@@ -75,12 +74,8 @@ class CheckResult:
             self.status = Status.NOT_CHECKED
             return
         self.numeric_pass = bool(_COMPARATORS[self.comparator](self.demand, self.capacity))
-        if not self.numeric_pass:
-            self.status = Status.FAIL
-        elif self.unverified_inputs or (self.clause is not None and not clause_verified(self.clause)):
-            self.status = Status.REVIEW
-        else:
-            self.status = Status.PASS
+        # status follows the numbers only: PASS or FAIL (NOT_CHECKED when inputs are missing)
+        self.status = Status.PASS if self.numeric_pass else Status.FAIL
 
     @property
     def difference(self) -> Optional[float]:

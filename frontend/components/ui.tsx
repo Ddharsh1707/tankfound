@@ -3,7 +3,6 @@ import type { Status } from "@/lib/types";
 const STYLE: Record<Status, { bg: string; fg: string; label: string }> = {
   PASS: { bg: "bg-pass-bg", fg: "text-pass", label: "PASS" },
   FAIL: { bg: "bg-fail-bg", fg: "text-fail", label: "FAIL" },
-  REVIEW: { bg: "bg-review-bg", fg: "text-review", label: "REVIEW" },
   NOT_CHECKED: { bg: "bg-nc-bg", fg: "text-nc", label: "NOT CHECKED" },
 };
 
@@ -17,9 +16,8 @@ export function StatusChip({ status }: { status: Status }) {
 }
 
 export const STATUS_HELP: Record<Status, string> = {
-  PASS: "Passes, with every input and code clause verified",
+  PASS: "Passes on the numbers",
   FAIL: "Fails on the numbers",
-  REVIEW: "Passes on the numbers; engineer review needed (unverified input or clause)",
   NOT_CHECKED: "Input missing or module not built yet",
 };
 

@@ -131,11 +131,4 @@ def explain_check(c: CheckResult) -> dict:
         return {"headline": head, "why": _cause(c), "actions": c.corrective_actions,
                 "load_case": c.load_case}
     ustr = f" (utilisation {util:.0%})" if util is not None else ""
-    if c.status is Status.REVIEW:
-        reasons = [_label(k) for k in c.unverified_inputs]
-        if c.clause is not None and not c.clause.verified:
-            reasons.append(f"Code clause {c.clause.standard} {c.clause.reference} not yet verified")
-        return {"headline": f"Passes numerically{ustr}; engineer review needed. {comp}.",
-                "why": "PASS needs every input and code clause verified. Still unverified: " + "; ".join(reasons),
-                "inputs": reasons}
     return {"headline": f"PASS{ustr}. {comp}.", "why": ""}

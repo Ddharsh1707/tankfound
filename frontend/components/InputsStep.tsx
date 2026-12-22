@@ -25,20 +25,11 @@ export function InputsStep({ schema, input, setInput, serverErrors }: {
   const setField = (k: string, patch: Partial<DesignInput["values"][string]>) =>
     setInput((d) => ({ ...d, values: { ...d.values, [k]: { ...(d.values[k] ?? { value: null, verified: false, source: "" }), ...patch } } }));
 
-  const verifyGroup = (g: string, on: boolean) =>
-    setInput((d) => {
-      const values = { ...d.values };
-      schema.fields.filter((f) => f.group === g && forMethod(f.methods, d.meta.method)).forEach((f) => {
-        if (values[f.key]?.value !== null && values[f.key]?.value !== undefined && values[f.key]?.value !== "")
-          values[f.key] = { ...values[f.key], verified: on };
-      });
-      return { ...d, values };
-    });
 
   return (
     <div className="space-y-5">
       <p className="text-sm text-steel">
-        Enter every value with its source. Tick <b>Verified</b> only when the value is checked against the source document.
+        Enter every value with its source.
         Empty fields are never filled in by the software; the checks that need them show as <i>Not checked</i>.
         Only the fields the selected foundation method uses are shown.
       </p>
@@ -46,14 +37,12 @@ export function InputsStep({ schema, input, setInput, serverErrors }: {
         const fields = schema.fields.filter((f) => f.group === g.key && forMethod(f.methods, input.meta.method));
         if (fields.length === 0) return null;
         return (
-          <Card key={g.key} title={g.label} right={
-            <div className="flex gap-1"><Button kind="ghost" onClick={() => verifyGroup(g.key, true)}>Verify all filled</Button></div>}>
+          <Card key={g.key} title={g.label}>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="text-left text-[11px] uppercase tracking-wider text-nc">
                   <tr><th className="pb-2 pr-3 font-medium">Parameter</th><th className="pb-2 pr-3 font-medium">Value</th>
-                    <th className="pb-2 pr-3 font-medium">Unit</th><th className="pb-2 pr-3 font-medium">Source / document, page</th>
-                    <th className="pb-2 font-medium">Verified</th></tr>
+                    <th className="pb-2 pr-3 font-medium">Unit</th><th className="pb-2 pr-3 font-medium">Source / document, page</th></tr>
                 </thead>
                 <tbody>
                   {fields.map((f) => {
@@ -87,10 +76,6 @@ export function InputsStep({ schema, input, setInput, serverErrors }: {
                         <td className="py-1.5 pr-3">
                           <input value={fv.source} onChange={(e) => setField(f.key, { source: e.target.value })}
                             className="w-full min-w-[14rem] rounded border border-line px-2 py-1 text-xs" />
-                        </td>
-                        <td className="py-1.5 text-center">
-                          <input type="checkbox" checked={fv.verified} disabled={missing}
-                            onChange={(e) => setField(f.key, { verified: e.target.checked })} className="h-4 w-4 accent-[#1f7a4d]" />
                         </td>
                       </tr>
                     );
@@ -141,8 +126,6 @@ function TableEditor({ name, schema, value, onChange }: {
         </table>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={value.verified} className="h-4 w-4 accent-[#1f7a4d]"
-          onChange={(e) => onChange({ ...value, verified: e.target.checked })} />Table verified</label>
         <input value={value.source} onChange={(e) => onChange({ ...value, source: e.target.value })} placeholder="Source document, page"
           className="min-w-[20rem] flex-1 rounded border border-line px-2 py-1 text-xs" />
       </div>

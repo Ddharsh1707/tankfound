@@ -50,10 +50,14 @@ def test_every_fail_is_explained_with_numbers_and_cause():
         assert e["why"], c["check_id"]
 
 
-def test_nothing_passes_while_inputs_unverified():
+def test_status_follows_numbers_only():
     r = run_design(preset())
-    assert r["summary"]["counts"]["PASS"] == 0
-    assert r["summary"]["engineering_feasible"] is False
+    assert set(r["summary"]["counts"]) == {"PASS", "FAIL", "NOT_CHECKED"}
+    for c in r["checks"]:
+        if c["status"] != "NOT_CHECKED":
+            assert c["status"] == ("PASS" if c["demand"] is not None and c["utilisation"] is not None
+                                   and c["utilisation"] <= 1 + 1e-9 else c["status"])
+            assert c["status"] in ("PASS", "FAIL")
 
 
 def test_missing_input_gives_not_checked_naming_it():
@@ -199,20 +203,13 @@ def test_flexure_suggestion_reduces_spacing_first():
 
 
 # ------------------------------------------------------------------ verification gate
-def test_pass_reachable_only_when_inputs_and_clauses_verified():
+def test_verification_flags_do_not_change_status():
     inp = preset()
+    before = {c.check_id: c.status for c in run_checks(inp)}
     for fv in inp.values.values():
         fv.verified = True
-    inp.shell_courses.verified = inp.soil_layers.verified = True
-    slide = {c.check_id: c for c in run_checks(inp)}["SEIS-SLIDE"]
-    assert slide.status.value == "REVIEW"            # clause still unverified
-    try:
-        C.mark_verified("API650.E.7.6", "test")
-        C.mark_verified("API650.E.6.1", "test")
-        slide = {c.check_id: c for c in run_checks(inp)}["SEIS-SLIDE"]
-        assert slide.status.value == "PASS"
-    finally:
-        C.reset_verification()
+    after = {c.check_id: c.status for c in run_checks(inp)}
+    assert before == after
 
 
 # ------------------------------------------------------------------ API

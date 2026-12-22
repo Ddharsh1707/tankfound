@@ -105,9 +105,9 @@ def test_status_is_computed_not_settable():
         CheckResult("X", "x", 1, 2, "<=", "-", None, "c", status=Status.PASS)  # type: ignore[call-arg]
 
 
-def test_unverified_clause_caps_at_review():
-    r = CheckResult("X", "x", 1, 2, "<=", "-", C.IS456_FLEX, "c")
-    assert r.status is Status.REVIEW
+def test_status_is_pass_or_fail_on_numbers():
+    assert CheckResult("X", "x", 1, 2, "<=", "-", C.IS456_FLEX, "c").status is Status.PASS
+    assert CheckResult("X", "x", 3, 2, "<=", "-", C.IS456_FLEX, "c").status is Status.FAIL
 
 
 def test_verified_clause_and_inputs_give_pass():

@@ -12,11 +12,11 @@ export function ResultsStep({ result, suggestions, auto, busy, onApply, onAuto, 
   const [filter, setFilter] = useState<Filter>("ALL");
   const c = result.summary.counts;
   const checks = result.checks.filter((x) => filter === "ALL" || x.status === filter);
-  const order: Status[] = ["FAIL", "REVIEW", "NOT_CHECKED", "PASS"];
+  const order: Status[] = ["FAIL", "NOT_CHECKED", "PASS"];
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-3 gap-3">
         {order.map((s) => (
           <button key={s} type="button" onClick={() => setFilter(filter === s ? "ALL" : s)} title={STATUS_HELP[s]}
             className={`rounded-md border bg-white p-3 text-left transition ${filter === s ? "border-accent ring-1 ring-accent" : "border-line hover:border-steel"}`}>
@@ -28,9 +28,9 @@ export function ResultsStep({ result, suggestions, auto, busy, onApply, onAuto, 
       </div>
 
       <div className={`rounded-md border px-4 py-3 text-sm ${result.summary.engineering_feasible ? "border-pass bg-pass-bg" : (c.FAIL ?? 0) > 0 ? "border-fail bg-fail-bg" : "border-review bg-review-bg"}`}>
-        <b>{result.summary.engineering_feasible ? "All checks pass with verified inputs and clauses." :
+        <b>{result.summary.engineering_feasible ? "All checks pass." :
           (c.FAIL ?? 0) > 0 ? `Design not acceptable: ${c.FAIL} check${c.FAIL === 1 ? "" : "s"} fail.` :
-            "No numerical failures, but the design is not yet verified."}</b>{" "}
+            "No failures, but some checks could not run (missing inputs)."}</b>{" "}
         {result.summary.not_implemented ? `${result.summary.not_implemented} further checks are not built yet and are listed as not checked. ` : ""}
         <span className="text-steel">{result.summary.note}</span>
       </div>
@@ -110,8 +110,8 @@ export function ResultsStep({ result, suggestions, auto, busy, onApply, onAuto, 
 
 function ClauseTag({ c }: { c: NonNullable<Check["clause"]> }) {
   return (
-    <span className={`whitespace-nowrap rounded px-1.5 py-0.5 ${c.verified ? "bg-pass-bg text-pass" : "bg-review-bg text-review"}`}>
-      {c.standard} {c.reference}{c.verified ? "" : " · unverified"}
+    <span className="whitespace-nowrap rounded bg-nc-bg px-1.5 py-0.5 text-steel">
+      {c.standard} {c.reference}
     </span>
   );
 }
@@ -119,7 +119,7 @@ function ClauseTag({ c }: { c: NonNullable<Check["clause"]> }) {
 function UtilBar({ u, status }: { u: number | null; status: Status }) {
   if (u === null) return <div className="h-1.5 w-28 rounded bg-nc-bg" />;
   const w = Math.min(u, 1.5) / 1.5 * 100;
-  const col = status === "FAIL" ? "bg-fail" : status === "REVIEW" ? "bg-review" : "bg-pass";
+  const col = status === "FAIL" ? "bg-fail" : "bg-pass";
   return (
     <div className="relative h-1.5 w-28 rounded bg-nc-bg" title={`utilisation ${(u * 100).toFixed(0)}%`}>
       <div className={`h-1.5 rounded ${col}`} style={{ width: `${w}%` }} />
@@ -158,10 +158,6 @@ function CheckRow({ check, suggestion, onApply, labelOf }: {
           )}
           {check.status === "NOT_CHECKED" && check.missing_inputs.length > 0 && (
             <div className="text-sm text-steel"><b className="text-ink">Needed: </b>{check.missing_inputs.map(labelOf).join("; ")}</div>
-          )}
-          {check.unverified_inputs.length > 0 && (
-            <details className="text-xs text-steel"><summary className="cursor-pointer">Unverified inputs used ({check.unverified_inputs.length})</summary>
-              <p className="mt-1">{check.unverified_inputs.map(labelOf).join(" · ")}</p></details>
           )}
           {check.steps.length > 0 && (
             <details className="text-xs">
@@ -225,7 +221,7 @@ function AutoPanel({ auto, onApply, labelOf }: { auto: AutoResult; onApply: () =
       ) : <p>No design variable change helps.</p>}
       {auto.remaining_failures.length > 0 ? (
         <p className="text-fail"><b>Still failing after the search:</b> {auto.remaining_failures.map((f) => f.name).join("; ")}</p>
-      ) : <p className="text-pass"><b>Every check passes numerically</b> (still needs verification and engineer approval).</p>}
+      ) : <p className="text-pass"><b>Every check passes</b> (engineer approval still needed).</p>}
       {auto.recommendations.map((r) => <p key={r} className="rounded border border-review/40 bg-review-bg px-3 py-2 text-review">{r}</p>)}
       {changes.length > 0 && <Button onClick={onApply}>Apply these changes and recheck</Button>}
     </div>

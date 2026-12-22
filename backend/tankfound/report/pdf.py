@@ -33,9 +33,9 @@ STEEL = colors.HexColor("#3b4656")
 LINE = colors.HexColor("#c9d0d8")
 ACCENT = colors.HexColor("#1d4e89")
 STATUS_COL = {"PASS": colors.HexColor("#1f7a4d"), "FAIL": colors.HexColor("#b42318"),
-              "REVIEW": colors.HexColor("#a15c07"), "NOT_CHECKED": colors.HexColor("#667085")}
+              "NOT_CHECKED": colors.HexColor("#667085")}
 STATUS_BG = {"PASS": colors.HexColor("#e3f3ea"), "FAIL": colors.HexColor("#fdecea"),
-             "REVIEW": colors.HexColor("#fdf3dd"), "NOT_CHECKED": colors.HexColor("#eef0f3")}
+             "NOT_CHECKED": colors.HexColor("#eef0f3")}
 
 ss = getSampleStyleSheet()
 H1 = ParagraphStyle("H1", parent=ss["Heading1"], fontName="Helvetica-Bold", fontSize=13, textColor=INK,
@@ -211,14 +211,14 @@ def section_drawing(g: dict, width: float = 170 * mm, height: float = 115 * mm) 
 
 # ------------------------------------------------------------------ helpers
 def input_rows(inp: DesignInput, group: str) -> list[list]:
-    rows = [["Parameter", "Value", "Unit", "Source / reference", "Verified"]]
+    rows = [["Parameter", "Value", "Unit", "Source / reference"]]
     for f in FIELDS:
         if f.group != group or (f.methods and inp.meta.method not in f.methods):
             continue
         fv = inp.values.get(f.key)
         val = "– (not given)" if fv is None or fv.value in (None, "") else fv.value
         rows.append([P(esc(f.label)), P(esc(val if isinstance(val, str) else fmt(float(val)))), f.unit,
-                     P(esc(fv.source if fv else ""), SMALL), "yes" if fv and fv.verified else "no"])
+                     P(esc(fv.source if fv else ""), SMALL)])
     return rows
 
 
@@ -235,8 +235,7 @@ def check_block(c: dict) -> list:
     cl = c.get("clause")
     meta = f"Check {esc(c['check_id'])} · load case: {esc(c['load_case'])}"
     if cl:
-        meta += f" · {esc(cl['standard'])} {esc(cl['edition'])}, {esc(cl['reference'])}" + \
-                ("" if cl.get("verified") else " (clause not yet verified against licensed code)")
+        meta += f" · {esc(cl['standard'])} {esc(cl['edition'])}, {esc(cl['reference'])}"
     out.append(P(meta, SMALL))
     if c["steps"]:
         rows = [["Quantity", "Formula", "Substitution", "Result"]]
@@ -252,11 +251,6 @@ def check_block(c: dict) -> list:
     e = c.get("explanation") or {}
     if st == "FAIL" and e.get("why"):
         out.append(P(esc(e["why"]), NOTE))
-    if st == "REVIEW":
-        n_in = len(c["unverified_inputs"])
-        cl_txt = "" if not cl or cl.get("verified") else f" and code clause {esc(cl['standard'])} {esc(cl['reference'])}"
-        out.append(P(f"Passes on the numbers. Not yet PASS because {n_in} input{'s' if n_in != 1 else ''}{cl_txt} "
-                     f"{'are' if n_in != 1 or cl_txt else 'is'} unverified (listed in section 22).", NOTE))
     if st == "NOT_CHECKED":
         out.append(P("Not checked: " + esc("; ".join(c["missing_inputs"])), NOTE))
     if st == "FAIL" and c["corrective_actions"]:
@@ -315,12 +309,11 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
     s.append(tbl([["Document", doc_no], ["Revision", meta.get("revision", "")], ["Foundation method", next((m.label for m in METHODS if m.key == meta.get("method")), meta.get("method", ""))],
                   ["Generated", now], ["Engine", f"tankfound {__version__}{(' · git ' + git_sha[:8]) if git_sha else ''}"],
                   ["Input snapshot SHA-256", P(h, MONO)],
-                  ["Result", P(f"PASS {counts['PASS']} · REVIEW {counts['REVIEW']} · FAIL {counts['FAIL']} · NOT CHECKED {counts['NOT_CHECKED']}")]],
+                  ["Result", P(f"PASS {counts['PASS']} · FAIL {counts['FAIL']} · NOT CHECKED {counts['NOT_CHECKED']}")]],
                  [45 * mm, 130 * mm], header=False, zebra=False))
     s += [Spacer(1, 10), P("<b>Status of this document.</b> This calculation is produced by a deterministic engine from the "
-                           "inputs listed in sections 4–7. It is <b>not</b> an approved design. PASS requires every input and "
-                           "every code clause to be verified by an engineer; values marked ASSUMED in the source column are "
-                           "placeholders that must be replaced with project data. Software tests passing is not an engineering "
+                           "inputs listed in sections 4–7. It is <b>not</b> an approved design. PASS and FAIL follow the numbers; "
+                           "values marked ASSUMED in the source column are placeholders that must be replaced with project data. Software tests passing is not an engineering "
                            "design pass. Final design requires review and approval by qualified structural and geotechnical "
                            "engineers (section 24).", NOTE), PageBreak()]
 
@@ -332,8 +325,7 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
     # ---------------- 2 design basis
     s.append(Paragraph("2. Design basis", H1))
     basis = [f"Foundation method: <b>{esc(next((m.label for m in METHODS if m.key == meta.get('method')), meta.get('method')))}</b>.",
-             "Status legend: PASS = numbers pass and every input and clause is verified; REVIEW = numbers pass but rest on "
-             "unverified inputs or clauses; FAIL = numbers fail; NOT CHECKED = input missing or check not applicable.",
+             "Status legend: PASS = numbers pass; FAIL = numbers fail; NOT CHECKED = input missing or check not applicable.",
              "Statuses are computed from the numbers by the engine; no status is typed in."]
     if meta.get("method_notes"):
         basis.append(f"Engineer's instructions: <i>{esc(meta['method_notes'])}</i>")
@@ -341,12 +333,12 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
         s.append(P("• " + b_, BODY))
     # ---------------- 3 standards
     s.append(Paragraph("3. Applicable standards and clauses", H1))
-    rows = [["Standard", "Edition", "Clause", "Subject", "Verified"]]
+    rows = [["Standard", "Edition", "Clause", "Subject"]]
     for c in C.all_clauses():
-        rows.append([c.standard, c.edition, P(esc(c.reference)), P(esc(c.title)), "yes" if C.is_verified(c) else "no"])
-    s.append(tbl(rows, [30 * mm, 22 * mm, 30 * mm, 78 * mm, 15 * mm]))
+        rows.append([c.standard, c.edition, P(esc(c.reference)), P(esc(c.title))])
+    s.append(tbl(rows, [32 * mm, 24 * mm, 34 * mm, 85 * mm]))
     s.append(P("Formulas were implemented from the design review of MISPL-9003-C215-112-STR-CAL-003 and standard "
-               "references; each clause must be verified against the licensed edition before this calculation can reach PASS.", SMALL))
+               "references; clause references are to be checked against the licensed editions.", SMALL))
     s.append(PageBreak())
     # ---------------- 4-7 inputs
     for num, title, groups in ((4, "Tank input data", ("tank", "product")), (5, "Vendor input data", ("vendor",)),
@@ -358,21 +350,21 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
             if len(input_rows(inp, gk)) == 1:
                 continue                      # group not used by this foundation method
             s.append(Paragraph(dict(GROUPS)[gk], H2))
-            s.append(tbl(input_rows(inp, gk), [52 * mm, 24 * mm, 14 * mm, 72 * mm, 13 * mm]))
+            s.append(tbl(input_rows(inp, gk), [55 * mm, 26 * mm, 14 * mm, 80 * mm]))
         if num == 4 and inp.shell_courses.rows:
             s.append(Paragraph("Shell courses (course 1 = bottom)", H2))
             rows = [["Course", "Height (m)", "Thickness (mm)", "CA (mm)"]] + [
                 [str(i + 1), fmt(float(r["height_m"])), fmt(float(r["thickness_mm"])), fmt(float(r.get("ca_mm") or 0))]
                 for i, r in enumerate(inp.shell_courses.rows)]
             s.append(tbl(rows, [25 * mm, 30 * mm, 30 * mm, 30 * mm]))
-            s.append(P(f"Source: {esc(inp.shell_courses.source)} · verified: {'yes' if inp.shell_courses.verified else 'no'}", SMALL))
+            s.append(P(f"Source: {esc(inp.shell_courses.source)}", SMALL))
         if num == 6 and inp.soil_layers.rows:
             s.append(Paragraph(TABLES["soil_layers"]["label"], H2))
             cols = TABLES["soil_layers"]["columns"]
             rows = [[P(f"<b>{esc(c[1])}</b>", SMALL) for c in cols]] + [
                 [P(esc(r.get(c[0], "")), SMALL) for c in cols] for r in inp.soil_layers.rows]
             s.append(tbl(rows, [175 * mm / len(cols)] * len(cols)))
-            s.append(P(f"Source: {esc(inp.soil_layers.source)} · verified: {'yes' if inp.soil_layers.verified else 'no'}", SMALL))
+            s.append(P(f"Source: {esc(inp.soil_layers.source)}", SMALL))
         if num == 7:
             dr = section_drawing(g)
             if dr:
@@ -439,7 +431,7 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
         style_extra += [("TEXTCOLOR", (5, i), (5, i), STATUS_COL[c["status"]]), ("FONT", (5, i), (5, i), "Helvetica-Bold", 7.2),
                         ("BACKGROUND", (5, i), (5, i), STATUS_BG[c["status"]])]
     s.append(tbl(rows, [64 * mm, 25 * mm, 25 * mm, 25 * mm, 13 * mm, 23 * mm], extra=style_extra))
-    s.append(P(f"Totals: PASS {counts['PASS']}, REVIEW {counts['REVIEW']}, FAIL {counts['FAIL']}, NOT CHECKED "
+    s.append(P(f"Totals: PASS {counts['PASS']}, FAIL {counts['FAIL']}, NOT CHECKED "
                f"{counts['NOT_CHECKED']}. {esc(res['summary']['note'])}", NOTE))
     # ---------------- 21 optimisation
     s.append(Paragraph("21. Design optimisation history", H1))
@@ -468,13 +460,6 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
     issues = list(res["warnings"])
     issues += [f"{c['name']}: FAIL" for c in checks if c["status"] == "FAIL"]
     issues += [f"{c['name']}: {'; '.join(c['missing_inputs'])}" for c in checks if c["status"] == "NOT_CHECKED"]
-    unv = sorted({k for c in checks for k in c["unverified_inputs"]})
-    if unv:
-        issues.append(f"{len(unv)} inputs used by the checks are not yet verified: " + ", ".join(unv))
-    unclauses = sorted({c["clause"]["reference"] + " " + c["clause"]["standard"] for c in checks
-                        if c.get("clause") and not c["clause"].get("verified")})
-    if unclauses:
-        issues.append("Code clauses not yet verified against the licensed editions: " + "; ".join(unclauses))
     for i in issues or ["None."]:
         s.append(P("• " + esc(i), BODY))
     # ---------------- 23 assumptions
@@ -512,7 +497,7 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
                  extra=[("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white]), ("TOPPADDING", (0, 1), (-1, -1), 9),
                         ("BOTTOMPADDING", (0, 1), (-1, -1), 9), ("GRID", (0, 0), (-1, -1), 0.3, LINE)]))
     s.append(Spacer(1, 6))
-    s.append(P("Approval confirms that every input has been verified against its source, every code clause against the "
-               "licensed edition, and that the outstanding issues in section 22 are closed.", NOTE))
+    s.append(P("Approval confirms that the inputs have been checked against their sources, the code clauses against the "
+               "licensed editions, and that the outstanding issues in section 22 are closed.", NOTE))
     doc.build(s, onFirstPage=on_page, onLaterPages=on_page)
     return buf.getvalue()

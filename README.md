@@ -9,9 +9,10 @@ the software suggests values that pass. It finds each suggestion by rerunning th
 changes approved design variables. Where no footing dimension can fix a failure (tank pad bearing,
 settlement), it states the target the ground must reach instead.
 
-> Software test PASS ≠ engineering design PASS. Every code clause is marked unverified until an engineer
-> checks it against the licensed edition, so checks reach REVIEW, never PASS, until then. Final design needs
-> review and approval by qualified structural and geotechnical engineers.
+> Check status is PASS / FAIL on the numbers (NOT CHECKED when an input is missing). Software test PASS ≠
+> engineering design PASS: inputs marked ASSUMED must be replaced with project data, clause references checked
+> against the licensed editions, and the final design reviewed and approved by qualified structural and
+> geotechnical engineers.
 
 ## Run locally
 
@@ -34,14 +35,14 @@ Set `NEXT_PUBLIC_API_URL` if the engine is not on `http://127.0.0.1:8000`.
 
 1. **Project & method**: project details, foundation method, which design variables the search may change
    and their limits, and free-text instructions (saved with every run).
-2. **Design inputs**: every value with unit, source and a *Verified* tick. Empty fields are never filled in;
+2. **Design inputs**: every value with unit and source. Empty fields are never filled in;
    checks that need them show as *Not checked*. Shell courses and soil layers are editable tables.
-3. **Checks & suggestions**: FAIL / REVIEW / NOT CHECKED / PASS counts, data-consistency warnings, and every
+3. **Checks & suggestions**: FAIL / NOT CHECKED / PASS counts, data-consistency warnings, and every
    check with demand vs limit, utilisation, the reason, calculation steps and code clause. Failed checks show
    suggested values with *Apply and recheck*. *Run design search* applies the smallest passing changes within
    your limits and reports what still fails and why.
 
-Applied suggestions are marked unverified with the source "Suggested by design engine; engineer to approve".
+Applied suggestions carry the source "Suggested by design engine; engineer to approve".
 
 4. **3D model**: the tank and foundation drawn from the engine's own geometry (`/design/geometry`), so the
    model uses exactly the dimensions the checks use. Orbit, zoom and pan; 3D, front, top and ringwall-detail

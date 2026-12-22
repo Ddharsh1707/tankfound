@@ -10,7 +10,7 @@ from openpyxl.utils import get_column_letter
 from ..design.run import DesignInput, run_design
 from ..design.schema import FIELDS, GROUPS
 
-FILL = {"PASS": "E3F3EA", "FAIL": "FDECEA", "REVIEW": "FDF3DD", "NOT_CHECKED": "EEF0F3"}
+FILL = {"PASS": "E3F3EA", "FAIL": "FDECEA", "NOT_CHECKED": "EEF0F3"}
 
 
 def _sheet(wb, title, header, rows, widths):
@@ -34,11 +34,11 @@ def build_workbook(inp: DesignInput) -> bytes:
     wb = Workbook()
     wb.remove(wb.active)
     gl = dict(GROUPS)
-    _sheet(wb, "Inputs", ["Group", "Parameter", "Key", "Value", "Unit", "Source", "Verified"],
+    _sheet(wb, "Inputs", ["Group", "Parameter", "Key", "Value", "Unit", "Source"],
            [[gl[f.group], f.label, f.key, (inp.values[f.key].value if f.key in inp.values else None), f.unit,
-             (inp.values[f.key].source if f.key in inp.values else ""),
-             "yes" if f.key in inp.values and inp.values[f.key].verified else "no"] for f in FIELDS],
-           [26, 46, 20, 14, 10, 60, 9])
+             (inp.values[f.key].source if f.key in inp.values else "")] for f in FIELDS
+            if not f.methods or inp.meta.method in f.methods],
+           [26, 46, 20, 14, 10, 60])
     ws = _sheet(wb, "Checks", ["Check", "Name", "Load case", "Demand", "Limit", "Unit", "Utilisation", "Status",
                                "Clause", "Explanation"],
                 [[c["check_id"], c["name"], c["load_case"], c["demand"], c["capacity"], c["unit"], c["utilisation"],
