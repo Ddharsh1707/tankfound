@@ -131,7 +131,7 @@ def test_layered_stiff_layer_reduces_settlement():
 # ---------------------------------------------------------------- reports and reproducibility
 def test_pdf_has_all_sections_and_every_check(completed):
     text = pdf_text(build_report(completed))
-    for n in range(1, 25):
+    for n in range(1, 26):
         assert f"{n}. " in text
     for c in run_design(completed)["checks"]:
         assert c["name"][:30] in text

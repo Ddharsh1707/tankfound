@@ -505,6 +505,10 @@ def c_j(a: Acc) -> CheckResult:
 
 
 def c_slide(a: Acc) -> CheckResult:
+    return _sliding_with_anchors(a, _seis_friction(a), "seismic")
+
+
+def _seis_friction(a: Acc) -> CheckResult:
     s = shell(a)
     V = base_shear(a)
     Vs = sei.sliding_resistance(a.v("mu"), s.total_weight_kN, a.v("roof_weight"), Wf(a), Wp(a), a.v("Av"))
@@ -533,6 +537,10 @@ def c_anchor(case: str) -> Callable[[Acc], CheckResult]:
 
 
 def c_wind_slide(a: Acc) -> CheckResult:
+    return _sliding_with_anchors(a, _wind_friction(a), "wind")
+
+
+def _wind_friction(a: Acc) -> CheckResult:
     V = wind_action(a, "shear")
     N = shell_roof_kN(a) + Wf(a) - a.v("design_pressure") * math.pi * a.v("D") ** 2 / 4.0
     r = stab.sliding(V.value, max(N, 0.0), a.v("mu"), a.v("fs_wind_sliding"), "Wind (tank empty)")
@@ -540,6 +548,136 @@ def c_wind_slide(a: Acc) -> CheckResult:
     r.steps = [V, CalcStep("Normal force, empty tank", "N", "Ws + Wr + Wf - p pi D^2/4", "", N, "kN", C.STATICS)] + r.steps
     if r.numeric_pass is False:
         r.corrective_actions = ["Anchor bolts designed for shear", "Shear keys / tank-to-ringwall restraint"]
+    return r
+
+
+def _ase(da_mm: float) -> float:
+    """Tensile stress area of an ISO coarse-thread bolt (IS 4218 / ISO 898 pitch)."""
+    pitch = {12: 1.75, 16: 2.0, 20: 2.5, 24: 3.0, 30: 3.5, 36: 4.0, 42: 4.5, 48: 5.0, 56: 5.5, 64: 6.0}.get(int(round(da_mm)))
+    if pitch is None:
+        raise ValueError(f"Bolt diameter {da_mm} mm is not a standard metric size")
+    return math.pi / 4 * (da_mm - 0.9382 * pitch) ** 2
+
+
+def anchor_shear(a: Acc, case: str) -> tuple[float, "aci.AnchorShear", list[CalcStep]]:
+    """Factored shear on one anchor and its ACI 318 shear strengths. Half the anchors are taken as effective
+    (those on the side the load comes from), and friction is ignored once anchors are relied on."""
+    n = int(a.v("n_anchors"))
+    if n <= 0:
+        raise ValueError("No anchors")
+    da = a.v("anchor_dia")
+    Ase = _ase(da)
+    rb = a.v("bolt_circle") / 2.0
+    R = a.v("D") / 2.0
+    hef = a.v("anchor_embedment") * 1000
+    if method_of(a) in ("raft", "piled_raft"):
+        from .methods import raft
+        rf = raft(a)
+        ca1 = (rf["Dr"] / 2 - rb) * 1000
+        ha = rf["t"] * 1000
+    else:
+        t = a.v("wall_t")
+        ca1 = min(rb - (R - t / 2), (R + t / 2) - rb) * 1000
+        ha = (a.v("wall_h") + ringwall(a)["Dft"]) * 1000
+    s_mm = math.pi * a.v("bolt_circle") * 1000 / n
+    cracked = a.v("concrete_condition") == "cracked"
+    capT = aci.capacity(hef, ca1 if method_of(a) not in ("raft", "piled_raft") else 10 * hef, ca1, s_mm, a.v("fck"),
+                        a.v("anchor_abrg"), cracked, False, 0.0, a.v("fy"))
+    Ncb = capT.breakout / 0.70
+    cap = aci.shear_capacity(da, Ase, a.v("anchor_fy"), a.v("anchor_fu"), hef, ca1, s_mm, ha, a.v("fck"), cracked, Ncb)
+    if case == "wind":
+        V = wind_action(a, "shear")
+        lf, lf_note = (a.opt("lf_wind") or 1.5), "IS 456 Table 18: 1.5 on wind"
+    else:
+        V = base_shear(a)
+        lf, lf_note = a.v("lf_anchor"), "API 650 Annex E forces to strength level"
+    n_eff = n / 2.0
+    Vua = lf * V.value / n_eff
+    pre = [V, CalcStep("Factored shear per anchor", "Vua", "lf x V / (n/2)  (half the anchors effective, no friction)",
+                       f"{lf:.2f} x {V.value:.1f} / ({n}/2)", Vua, "kN", C.ACI_17_GEN, note=lf_note),
+           CalcStep("Edge distance in the direction of shear", "ca1", "nearest free face of the concrete", "",
+                    ca1, "mm", C.STATICS),
+           CalcStep("Bolt tensile stress area", "Ase", "pi/4 (d - 0.9382 p)^2", f"M{da:.0f}", Ase, "mm2", C.ACI_17_STEEL)]
+    return Vua, cap, pre
+
+
+def _anchor_shear_check(a: Acc, case: str, cid: str, name: str) -> CheckResult:
+    Vua, cap, pre = anchor_shear(a, case)
+    caps = {"steel": cap.steel / 1000, "concrete breakout": cap.breakout / 1000, "pryout": cap.pryout / 1000}
+    gov = min(caps, key=caps.get)
+    r = _chk(cid, name, Vua, caps[gov], "<=", "kN", C.ACI_17_VB if gov == "concrete breakout" else
+             C.ACI_17_PRY if gov == "pryout" else C.ACI_17_STEEL, case.capitalize(), pre + cap.steps,
+             (["More anchors (shear shared by more bolts)", "Thicker ringwall / bolts further from the edge "
+               "(more breakout strength)", "Shear key or edge reinforcement (hairpins) around the anchors"]
+              if Vua > caps[gov] else []))
+    r.steps.append(CalcStep("Governing shear strength", "phi Vn", "min(phi Vsa, phi Vcb, phi Vcp)", f"{gov} governs",
+                            caps[gov], "kN", C.ACI_17_GEN))
+    return r
+
+
+def _friction_ok(a: Acc, case: str) -> bool:
+    return bool((_wind_friction if case == "wind" else _seis_friction)(a).numeric_pass)
+
+
+def c_anchor_shear(a: Acc) -> CheckResult:
+    worst = None
+    for case in ("wind", "seismic"):
+        if _friction_ok(a, case):
+            continue
+        r = _anchor_shear_check(a, case, "ANCH-SHEAR", "Anchor bolt shear (ACI 318)")
+        if worst is None or (r.utilisation or 0) > (worst.utilisation or 0):
+            worst = r
+    if worst is None:
+        Vua, cap, pre = anchor_shear(a, "wind")
+        phiVn = min(cap.steel, cap.breakout, cap.pryout) / 1000
+        return _chk("ANCH-SHEAR", "Anchor bolt shear (ACI 318): friction carries the lateral loads", 0.0, phiVn, "<=",
+                    "kN", C.ACI_17_GEN, "Wind / seismic",
+                    [CalcStep("Anchor shear demand", "Vua", "friction resists wind and seismic sliding with the "
+                              "required margin, so the anchors take no shear", "", 0.0, "kN", C.API650_E_SLIDE)]
+                    + cap.steps, [])
+    worst.name = f"Anchor bolt shear (ACI 318), {worst.load_case.lower()}"
+    return worst
+
+
+def c_anchor_interaction(a: Acc) -> CheckResult:
+    worst = None
+    for case in ("seismic", "wind"):
+        Nua, capT, _ = anchor_concrete(a, case)
+        Vua, capV, _ = anchor_shear(a, case)
+        if _friction_ok(a, case):
+            Vua = 0.0                               # friction takes the shear in this case
+        phiNn = min(max(capT.breakout, capT.reinforcement), capT.pullout, capT.blowout, capV.steel_tension) / 1000
+        phiVn = min(capV.steel, capV.breakout, capV.pryout) / 1000
+        rn, rv = Nua / phiNn, Vua / phiVn
+        if rv <= 0.2 or rn <= 0.2:
+            val, rule = max(rn, rv), "one ratio <= 0.2: full strength in the other direction (17.8.1/17.8.2)"
+            lim = 1.0
+        else:
+            val, rule, lim = rn + rv, "Nua/phiNn + Vua/phiVn <= 1.2 (17.8.3)", 1.2
+        steps = [CalcStep("Tension ratio", "Nua/phiNn", "factored tension / governing tension strength",
+                          f"{Nua:.1f} / {phiNn:.1f}", rn, "-", C.ACI_17_INT),
+                 CalcStep("Shear ratio", "Vua/phiVn", "factored shear / governing shear strength",
+                          f"{Vua:.1f} / {phiVn:.1f}", rv, "-", C.ACI_17_INT),
+                 CalcStep("Interaction", "I", rule, "", val, "-", C.ACI_17_INT)]
+        r = _chk("ANCH-INT", "Anchor tension + shear interaction (ACI 318)", val, lim, "<=", "-", C.ACI_17_INT,
+                 case.capitalize(), steps, ["More anchors", "Deeper embedment / anchor reinforcement",
+                                            "Shear key to take the shear off the anchors"] if val > lim else [])
+        if worst is None or (r.utilisation or 0) > (worst.utilisation or 0):
+            worst = r
+    return worst
+
+
+def _sliding_with_anchors(a: Acc, friction: CheckResult, case: str) -> CheckResult:
+    """Friction first; when friction is not enough and the tank is anchored, the anchors must take the shear."""
+    if friction.numeric_pass or not (a.opt("n_anchors") or 0) > 0:
+        return friction
+    try:
+        r = _anchor_shear_check(a, case, friction.check_id, friction.name + ": friction not enough, anchors in shear")
+    except Missing:
+        return friction
+    note = dataclasses.replace(friction.steps[-1], note=f"below the required {friction.capacity:g}: the anchors are "
+                               "designed for the full shear, friction ignored")
+    r.steps = friction.steps[:-1] + [note] + r.steps[1:]
     return r
 
 
@@ -745,7 +883,9 @@ def anchor_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckR
     return [("ANCH-SEISMIC", "Peak anchor tension, seismic", c_anchor("seismic")),
             ("ANCH-WIND", "Peak anchor tension, wind (empty)", c_anchor("wind")),
             ("ANCH-CONC", "Anchor concrete breakout (ACI 318)", c_anchor_concrete("breakout")),
-            ("ANCH-PULL", "Anchor pull-out / blowout (ACI 318)", c_anchor_concrete("pullout"))]
+            ("ANCH-PULL", "Anchor pull-out / blowout (ACI 318)", c_anchor_concrete("pullout")),
+            ("ANCH-SHEAR", "Anchor bolt shear (ACI 318)", c_anchor_shear),
+            ("ANCH-INT", "Anchor tension + shear interaction (ACI 318)", c_anchor_interaction)]
 
 
 def check_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckResult]]]:
@@ -786,6 +926,8 @@ def check_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckRe
         plan.insert(9, ("ANCH-WIND", "Peak anchor tension, wind (empty)", c_anchor("wind")))
         plan.insert(10, ("ANCH-CONC", "Anchor concrete breakout (ACI 318)", c_anchor_concrete("breakout")))
         plan.insert(11, ("ANCH-PULL", "Anchor pull-out / blowout (ACI 318)", c_anchor_concrete("pullout")))
+        plan.insert(12, ("ANCH-SHEAR", "Anchor bolt shear (ACI 318)", c_anchor_shear))
+        plan.insert(13, ("ANCH-INT", "Anchor tension + shear interaction (ACI 318)", c_anchor_interaction))
     return plan
 
 
@@ -891,7 +1033,7 @@ def run_design(inp: DesignInput, explain: bool = True) -> dict:
                                         missing_inputs=[method.note if method else "unknown method"]).to_dict()]
         result["summary"] = _summary([])
         return result
-    checks = [_run_one(inp, errors, cid, name, fn) for cid, name, fn in check_plan(inp)]
+    checks = [_run_one(inp, errors, cid, name, fn) for cid, name, fn in check_plan(inp) + _site_plan(inp)]
     checks += [CheckResult(cid, name, None, None, "<=", "", None, "-",
                            missing_inputs=[f"module not implemented yet ({ph})"]) for cid, name, ph in NOT_IMPLEMENTED]
     result["checks_obj"] = checks
@@ -906,14 +1048,77 @@ def run_design(inp: DesignInput, explain: bool = True) -> dict:
         for cd, c in zip(result["checks"], checks):
             cd["explanation"] = explain_check(c)
     result.pop("checks_obj")
+    from .explain import SCOPE
+    result["screening"] = screening(inp)
+    result["scope"] = SCOPE
     return result
+
+
+# ------------------------------------------------------------------ site screening
+def _soil_words(inp: DesignInput) -> str:
+    fv = inp.values.get("soil_type")
+    words = [str(fv.value) if fv and fv.value else ""]
+    words += [str(r.get("name") or "") for r in (inp.soil_layers.rows or [])]
+    return " ".join(words).lower()
+
+
+def screening(inp: DesignInput) -> list[dict]:
+    """Site hazards that the foundation checks do not cover by themselves: liquefaction and clay consolidation.
+    Each item says whether further work is needed and why."""
+    def val(k):
+        fv = inp.values.get(k)
+        return None if fv is None or fv.value in (None, "") else fv.value
+    out = []
+    words = _soil_words(inp)
+    zone = val("seismic_zone")
+    gwt = val("gwt_depth")
+    known = any(w in words for w in ("clay", "sand", "silt", "gravel", "rock"))
+    sandy = any(w in words for w in ("sand", "silt")) or not known
+    wet = gwt is not None and float(gwt) < 10.0
+    if zone is None:
+        out.append({"id": "SITE-LIQ", "item": "Liquefaction", "needed": True,
+                    "reason": "Seismic zone not given: liquefaction cannot be screened (IS 1893 (Part 1) 6.3.4)."})
+    elif zone in ("III", "IV", "V") and sandy and wet:
+        out.append({"id": "SITE-LIQ", "item": "Liquefaction", "needed": True,
+                    "reason": f"Zone {zone} with {'sandy or silty soil' if any(w in words for w in ('sand', 'silt')) else 'soil type not stated'} below "
+                              f"the water table ({float(gwt):.1f} m down): evaluate liquefaction to IS 1893 (Part 1) Annex F "
+                              "from SPT N values and fines content of each sand layer."})
+    else:
+        why = (f"zone {zone} (low seismicity)" if zone == "II" else "no sand or silt layers" if not sandy
+               else "groundwater deeper than 10 m")
+        out.append({"id": "SITE-LIQ", "item": "Liquefaction", "needed": False, "reason": f"Not needed: {why}."})
+    clay = "clay" in words
+    has_consol = any(str(r.get("compressible", "0")).strip().lower() in ("1", "true", "yes", "y")
+                     and str(r.get("Cc") or "").strip() not in ("", "0") for r in (inp.soil_layers.rows or []))
+    if clay and not has_consol:
+        out.append({"id": "SITE-CONSOL", "item": "Clay consolidation settlement", "needed": True,
+                    "reason": "Clay at the site but no consolidation data: long-term settlement can be much larger than "
+                              "the elastic settlement checked. Get oedometer tests (IS 2720 Part 15: Cc, e0, "
+                              "preconsolidation pressure) and enter the clay as a compressible layer (IS 8009 Part 1)."})
+    elif clay:
+        out.append({"id": "SITE-CONSOL", "item": "Clay consolidation settlement", "needed": False,
+                    "reason": "Included: the compressible clay layers are in the settlement checks."})
+    return out
+
+
+def c_site(item_id: str) -> Callable[[Acc], CheckResult]:
+    def fn(a: Acc) -> CheckResult:
+        it = next(x for x in screening(a.inp) if x["id"] == item_id)
+        return CheckResult(item_id, it["item"] + " (site screening)", None, None, "<=", "-",
+                           C.IS1893_LIQ if item_id == "SITE-LIQ" else C.IS8009_CONSOL, "Site",
+                           missing_inputs=[it["reason"]])
+    return fn
+
+
+def _site_plan(inp: DesignInput) -> list:
+    return [(x["id"], x["item"], c_site(x["id"])) for x in screening(inp) if x["needed"]]
 
 
 def run_checks(inp: DesignInput, skip: tuple[str, ...] = ()) -> list[CheckResult]:
     """All checks of the plan; `skip` drops check ids by prefix (the optimiser skips ground checks
     such as settlement while it searches, and verifies the final design with every check)."""
     errors = validate_inputs(inp)
-    return [_run_one(inp, errors, cid, name, fn) for cid, name, fn in check_plan(inp)
+    return [_run_one(inp, errors, cid, name, fn) for cid, name, fn in check_plan(inp) + _site_plan(inp)
             if not (skip and cid.startswith(skip))]
 
 

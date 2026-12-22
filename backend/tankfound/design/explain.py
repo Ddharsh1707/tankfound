@@ -80,6 +80,11 @@ CAUSES = {
                      "cannot fix this: shorten the span (more piles) or enlarge the section."),
     "RB-SHEAR": ("The stirrups provided are less than the shear the concrete cannot carry alone, or than the "
                  "minimum shear reinforcement."),
+    "ANCH-SHEAR": ("Friction alone does not hold the tank, so the anchors must take the lateral force. The factored "
+                   "shear per anchor (half the anchors effective) exceeds the smallest of the steel, concrete breakout "
+                   "toward the nearest face, and pryout strengths. Breakout usually governs in a narrow ringwall."),
+    "ANCH-INT": ("The most-loaded anchor carries tension and shear at the same time. Together they use more than "
+                 "the ACI 318 interaction allows (1.2 when both ratios exceed 0.2)."),
     "FOUNDATION": "",
     "SET": ("Settlement is driven by the tank load over the whole tank area, so changing the ringwall footing "
             "has almost no effect. The soil profile under the pad has to change (improvement, preloading) or "
@@ -87,9 +92,70 @@ CAUSES = {
 }
 
 
+PURPOSE = {
+    "BRG-SBC-SUPPORT": "Confirms that the bearing capacity used in the design is backed by soil data (IS 6403) or by plate load tests on improved ground.",
+    "BRG-RW": "Pressure under the ringwall footing (tank shell, roof, wall, footing, soil and liquid over the footing) must stay below the safe bearing capacity of the soil.",
+    "BRG-PAD": "Pressure under the tank bottom inside the ringwall (liquid head plus pad fill) must stay below the safe bearing capacity of the soil.",
+    "FTG-FLEX": "The footing cantilevers out from the wall; its bottom bars must carry the bending from the soil pressure (IS 456).",
+    "FTG-SHEAR": "The footing concrete must resist the one-way shear at d from the wall face (IS 456 Table 19).",
+    "ANCH-SEISMIC": "During an earthquake the tank tries to rock; the most-loaded anchor bolt must hold the uplift (API 650 Annex E).",
+    "ANCH-WIND": "With the tank empty, wind tries to overturn it; the most-loaded anchor must hold the uplift.",
+    "ANCH-CONC": "The concrete around each anchor must not break out as a cone when the bolt is pulled (ACI 318 17.6.2), unless anchor reinforcement takes the load.",
+    "ANCH-PULL": "The anchor head must not pull through the concrete or blow out the side of the wall (ACI 318 17.6.3, 17.6.4).",
+    "ANCH-SHEAR": "When friction cannot stop the tank sliding, the anchors take the lateral force: steel, concrete breakout toward the edge and pryout (ACI 318 17.7).",
+    "ANCH-INT": "An anchor with both tension and shear must satisfy the combined check of ACI 318 17.8.",
+    "ANCH-J": "For an unanchored tank, the anchorage ratio J shows whether it can resist the earthquake without bolts (API 650 E.6.2.1).",
+    "SEIS-SLIDE": "Friction under the tank must resist the earthquake base shear (API 650 E.7.6); otherwise the anchors take it.",
+    "WIND-SLIDE": "Friction under the empty tank must resist the wind shear with a factor of safety; otherwise the anchors take it.",
+    "RW-HOOP": "The fill and liquid inside push the ringwall outward; hoop bars must carry this ring tension (IS 456).",
+    "RW-TENSION": "The concrete ring must not crack in direct tension under service loads (IS 3370 Table 1).",
+    "RW-VERT": "The wall needs at least the minimum vertical steel on both faces (IS 456).",
+    "OVT-ANCH": "The foundation with the tank must resist the earthquake overturning moment with the required margin (API 650 E.6.2.3).",
+    "UPL-GLOBAL": "The foundation weight must hold down the design uplift (internal pressure / vendor uplift).",
+    "SET-CENTRE": "Settlement at the tank centre must stay within the limit (elastic plus consolidation where data exist).",
+    "SET-EDGE": "Settlement at the shell must stay within the limit, so nozzles and piping are not overstressed.",
+    "SET-DIFF": "The difference between centre and edge settlement must stay within the limit, so the bottom plate is not overstressed.",
+    "RAFT-": "The raft must carry the tank in bending, shear and bearing (IS 456, plate on elastic foundation).",
+    "PILE-": "Each pile must carry its share in compression, tension and lateral load within its safe capacity.",
+    "RB-": "The ringwall spanning between piles must carry the bending and shear as a continuous beam.",
+    "SITE-LIQ": "Saturated loose sand can liquefy in an earthquake and lose all bearing (IS 1893 Part 1 Annex F).",
+    "SITE-CONSOL": "Clay keeps settling for months or years as water squeezes out; this needs oedometer data to calculate.",
+    "FOUNDATION": "This foundation type is not designed by the app.",
+}
+
+
+# Items a complete tank foundation needs that this app does not calculate, and who covers each one.
+SCOPE = [
+    {"item": "Shell plate thicknesses and shell stability", "ref": "API 650 5.6, E.6.2.2", "by": "Tank vendor",
+     "note": "The app uses shell weights only (vendor data, or an API 650 one-foot-method estimate)."},
+    {"item": "Bottom and annular plates", "ref": "API 650 5.4, 5.5", "by": "Tank vendor", "note": ""},
+    {"item": "Anchor chairs and bolt attachment to the shell", "ref": "API 650 5.12", "by": "Tank vendor",
+     "note": "The app checks the anchor bolts and their anchorage into the concrete only."},
+    {"item": "Roof plates and roof structure", "ref": "API 650 5.10", "by": "Tank vendor", "note": ""},
+    {"item": "Freeboard for the sloshing wave", "ref": "API 650 E.7.2", "by": "Tank vendor", "note": ""},
+    {"item": "Nozzle loads and piping flexibility for tank settlement", "ref": "API 650 Annex P", "by": "Piping engineer",
+     "note": "Give them the settlements from this design."},
+    {"item": "Under-tank leak detection, bitumen-sand layer, drainage", "ref": "API 650 Annex I, Annex B",
+     "by": "Foundation designer / client", "note": ""},
+    {"item": "Bar detailing: development and lap lengths, bar bending schedule", "ref": "IS 456 26.2, SP 34",
+     "by": "Foundation designer", "note": "The app sizes the bars; detailing follows from them."},
+    {"item": "Ground improvement design", "ref": "IS 15284 Part 1 / Part 2", "by": "Specialist contractor",
+     "note": "To the targets given by the app, proven by load tests."},
+    {"item": "Hydrotest procedure and settlement monitoring", "ref": "API 650 7.3.6, API 653 Annex B",
+     "by": "Tank contractor", "note": ""},
+]
+
+
+def purpose_of(cid: str) -> str:
+    for k in sorted(PURPOSE, key=len, reverse=True):
+        if cid.startswith(k):
+            return PURPOSE[k]
+    return ""
+
+
 def _cause(c: CheckResult) -> str:
     for prefix in ("BRG-SBC-SUPPORT", "BRG-RW", "BRG-PAD", "FTG-FLEX", "FTG-SHEAR", "ANCH-SEISMIC", "ANCH-WIND",
-                   "ANCH-CONC", "ANCH-PULL",
+                   "ANCH-CONC", "ANCH-PULL", "ANCH-SHEAR", "ANCH-INT",
                    "ANCH-J", "SEIS-SLIDE", "WIND-SLIDE", "RW-HOOP", "RW-TENSION", "RW-VERT", "OVT-ANCH",
                    "UPL-GLOBAL", "RAFT-BRG", "RAFT-ECC", "RAFT-FLEX", "RAFT-SHEAR", "RAFT-PUNCH", "RAFT-FLAT",
                    "PILE-COMP", "PILE-TENSION", "PILE-LAT", "PILE-SET", "RB-SHEAR-MAX", "RB-SHEAR", "RB-FLEX",
@@ -117,6 +183,14 @@ def _fmt(x: float) -> str:
 
 
 def explain_check(c: CheckResult) -> dict:
+    out = _explain(c)
+    out["purpose"] = purpose_of(c.check_id)
+    if c.status is Status.PASS and c.utilisation is not None and c.utilisation > 0.95:
+        out["near_limit"] = True
+    return out
+
+
+def _explain(c: CheckResult) -> dict:
     if c.status is Status.NOT_CHECKED:
         items = [_label(m) for m in c.missing_inputs]
         return {"headline": "Not checked: " + "; ".join(items),

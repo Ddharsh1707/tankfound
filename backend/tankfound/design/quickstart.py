@@ -400,6 +400,8 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     S = "Seismic and wind"
     site = SITE_FOR_REPORT.get(a.get("site") or "", "D") if report else SOILS.get(a.get("soil") or "", {}).get("site", "D")
     s = seismic(Z, site, I, D, HL, anchored=True)
+    put("seismic_zone", zone, "IS 1893 (Part 1):2016 town list" if c.get("zone") else "your answer (zone map)", S,
+        "Seismic zone")
     put("Ai", round(s["Ai"], 4), f"API 650 E.4.6.1: 2.5 Q Fa So I/Rwi; zone {zone} Z = {Z} (IS 1893-1:2016) as Sp, "
         f"Ss = 2.5 Sp, S1 = 1.25 Sp (E.4.3), site class {site} Fa = {s['Fa']:.2f}, SUG {sug} I = {I}, Rwi = {s['Rwi']} "
         f"(anchored, Table E-4), Q = 1", S, "Impulsive acceleration Ai")
@@ -480,6 +482,8 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     put("sigma_ct_allow", 1.5, "IS 3370-2 Table 1, M30 direct tension", B, "Permissible direct tension", "MPa")
     put("bolt_circle", round(D + 0.3, 3), "anchor chairs 150 mm outside the shell", B, "Anchor bolt circle", "m")
     put("anchor_dia", 48.0, "M48 anchor bolts", B, "Anchor bolt diameter", "mm")
+    put("anchor_fy", 250.0, "anchor bolts IS 2062 E250", B, "Anchor bolt yield strength", "MPa")
+    put("anchor_fu", 410.0, "anchor bolts IS 2062 E250", B, "Anchor bolt tensile strength", "MPa")
     At = anchor_tensile_area(48)
     put("anchor_allow", round(0.8 * 250 * At / 1000, 1), f"API 650 Table 5.21: 0.8 Fy x tensile area "
         f"({At:.0f} mm2), Fy 250 MPa bolts", B, "Allowable tension per anchor", "kN")

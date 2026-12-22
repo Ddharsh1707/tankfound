@@ -98,6 +98,7 @@ FIELDS: list[FieldDef] = [
     F("Cf", "wind", "Force coefficient Cf (circular shell)", "-"),
     # geotech
     F("sbc_net", "geotech", "Net allowable SBC (design)", "kPa"),
+    F("seismic_zone", "seismic", "Seismic zone (IS 1893)", "-", kind="choice", choices=("II", "III", "IV", "V")),
     F("soil_type", "geotech", "Soil type at founding level (for the drawing)", "-", kind="choice",
       choices=("clay", "soft clay", "sand", "gravel", "rock", "fill")),
     F("sbc_basis", "geotech", "Basis of the design SBC", "-", kind="choice", choices=("natural", "improved", "presumptive (IS 1904)"),
@@ -188,6 +189,8 @@ FIELDS: list[FieldDef] = [
       bounds=(500, 200000), step=2500),
     F("concrete_condition", "anchors", "Concrete condition at anchors (ACI 318)", "-", kind="choice",
       choices=("cracked", "uncracked")),
+    F("anchor_fy", "anchors", "Anchor bolt yield strength fy", "MPa"),
+    F("anchor_fu", "anchors", "Anchor bolt tensile strength fu", "MPa"),
     F("anchor_allow", "anchors", "Allowable tension per anchor (steel, from bolt spec)", "kN"),
     # quantities
     F("pcc_t", "quantities", "PCC thickness", "m"),

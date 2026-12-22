@@ -565,6 +565,21 @@
    "value": 1.0,
    "verified": false,
    "source": "Advisor: no capacity increase (conservative; enter a documented value to use one)"
+  },
+  "anchor_fy": {
+   "value": 250.0,
+   "verified": false,
+   "source": "Default: anchor bolts IS 2062 E250 (fy 250 MPa, fu 410 MPa); the allowable tension uses Fy 250 MPa"
+  },
+  "anchor_fu": {
+   "value": 410.0,
+   "verified": false,
+   "source": "Default: anchor bolts IS 2062 E250 (fy 250 MPa, fu 410 MPa); the allowable tension uses Fy 250 MPa"
+  },
+  "seismic_zone": {
+   "value": "III",
+   "verified": false,
+   "source": "IS 1893 (Part 1):2016 zone map: Dahej (Bharuch), Gujarat - workbook uses zone III (Z = 0.16)"
   }
  },
  "shell_courses": {

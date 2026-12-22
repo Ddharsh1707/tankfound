@@ -75,6 +75,14 @@ ACI_17_NB = _reg(Clause("ACI318.17.6.2", "ACI 318", "19", "17.6.2", "Concrete br
 ACI_17_REINF = _reg(Clause("ACI318.17.5.2.1", "ACI 318", "19", "17.5.2.1(a) / R17.5.2.1",
                            "Anchor reinforcement in lieu of concrete breakout"))
 ACI_17_PULL = _reg(Clause("ACI318.17.6.3", "ACI 318", "19", "17.6.3", "Pull-out strength in tension"))
+ACI_17_STEEL = _reg(Clause("ACI318.17.7.1", "ACI 318", "19", "17.6.1 / 17.7.1", "Steel strength of anchor in tension and shear"))
+ACI_17_VB = _reg(Clause("ACI318.17.7.2", "ACI 318", "19", "17.7.2", "Concrete breakout strength of anchor in shear"))
+ACI_17_PRY = _reg(Clause("ACI318.17.7.3", "ACI 318", "19", "17.7.3", "Concrete pryout strength of anchor in shear"))
+ACI_17_INT = _reg(Clause("ACI318.17.8", "ACI 318", "19", "17.8", "Interaction of tensile and shear forces"))
+IS1893_LIQ = _reg(Clause("IS1893.1.6.3.4", "IS 1893 (Part 1)", "2016", "6.3.4 and Annex F",
+                         "Liquefaction of saturated loose sands in seismic zones"))
+IS8009_CONSOL = _reg(Clause("IS8009.1.consol", "IS 8009 (Part 1)", "1976", "Consolidation settlement",
+                            "Consolidation settlement of clay from Cc, e0 and preconsolidation pressure"))
 ACI_17_SB = _reg(Clause("ACI318.17.6.4", "ACI 318", "19", "17.6.4", "Side-face blowout strength"))
 IS6403_BC = _reg(Clause("IS6403.5.1", "IS 6403", "1981 (reaff.)", "5.1",
                         "Ultimate net bearing capacity, general and local shear"))

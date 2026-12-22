@@ -132,6 +132,65 @@ function Bar({ c }: { c: Check }) {
   );
 }
 
+const GROUPS: [string, string[]][] = [
+  ["Soil bearing", ["BRG-"]], ["Settlement", ["SET-"]], ["Ringwall and footing", ["RW-", "FTG-"]],
+  ["Raft", ["RAFT-"]], ["Piles and ring beam", ["PILE-", "RB-"]], ["Anchor bolts", ["ANCH-"]],
+  ["Stability: sliding, overturning, uplift", ["SEIS-", "WIND-", "OVT-", "UPL-"]], ["Site", ["SITE-", "FOUNDATION"]],
+];
+
+function CheckCard({ c }: { c: Check }) {
+  const [open, setOpen] = useState(false);
+  const e = c.explanation ?? { headline: "", why: "" };
+  const tone = c.status === "FAIL" ? "border-fail/40 bg-fail-bg/40" : c.status === "NOT_CHECKED" ? "border-line bg-paper" : e.near_limit ? "border-review/40" : "border-line";
+  return (
+    <div className={`rounded-lg border ${tone} ${open ? "md:col-span-2" : ""}`}>
+      <button type="button" onClick={() => setOpen(!open)} className="w-full px-3 py-2.5 text-left">
+        <div className="flex items-start justify-between gap-2">
+          <span className="text-sm font-medium">{c.name}</span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            {e.near_limit && <span className="rounded-full bg-review-bg px-2 py-0.5 text-[10px] font-semibold text-review">NEAR LIMIT</span>}
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${c.status === "PASS" ? "bg-pass-bg text-pass" : c.status === "FAIL" ? "bg-fail-bg text-fail" : "bg-nc-bg text-nc"}`}>{c.status === "NOT_CHECKED" ? "TO CONFIRM" : c.status}</span>
+            <span className="text-xs text-steel">{open ? "▲" : "▼"}</span>
+          </span>
+        </div>
+        {c.demand != null && c.capacity != null
+          ? <div className="num mt-0.5 text-xs text-steel">{fmt(c.demand)} {c.comparator === ">=" ? "≥ needed" : "vs allowed"} {fmt(c.capacity)} {c.unit !== "-" ? c.unit : ""}{c.utilisation != null ? ` · ${(c.utilisation * 100).toFixed(0)}% used` : ""}</div>
+          : <div className="mt-0.5 text-xs text-steel">{c.missing_inputs[0]}</div>}
+        <Bar c={c} />
+      </button>
+      {open && (
+        <div className="space-y-3 border-t border-line px-4 py-3 text-sm">
+          {e.purpose && <p><span className="font-medium">What this checks: </span>{e.purpose}</p>}
+          {e.headline && <p className={c.status === "FAIL" ? "text-fail" : "text-steel"}>{e.headline}</p>}
+          {e.why && <p><span className="font-medium">Why it fails: </span>{e.why}</p>}
+          {(e.actions ?? c.corrective_actions ?? []).length > 0 && c.status === "FAIL" && (
+            <div><span className="font-medium">How to fix:</span><ul className="ml-5 list-disc">{(e.actions ?? c.corrective_actions).map((x) => <li key={x}>{x}</li>)}</ul></div>
+          )}
+          {c.steps.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-steel"><th className="pb-1 pr-2">Step</th><th className="pb-1 pr-2">Formula</th><th className="pb-1 pr-2">Numbers</th><th className="pb-1 pr-2 text-right">Result</th><th className="pb-1">Code</th></tr></thead>
+                <tbody>
+                  {c.steps.map((st, i) => (
+                    <tr key={i} className="border-t border-line align-top">
+                      <td className="py-1 pr-2">{st.name}{st.symbol ? <span className="text-steel"> ({st.symbol})</span> : null}{st.note ? <div className="text-[10px] text-nc">{st.note}</div> : null}</td>
+                      <td className="py-1 pr-2 font-mono text-[11px]">{st.formula}</td>
+                      <td className="py-1 pr-2 font-mono text-[11px] text-steel">{st.substitution}</td>
+                      <td className="num whitespace-nowrap py-1 pr-2 text-right font-medium">{fmt(st.value)} {st.unit !== "-" ? st.unit : ""}</td>
+                      <td className="whitespace-nowrap py-1 text-steel">{st.clause ? `${st.clause.standard} ${st.clause.reference}` : ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {c.clause && <p className="text-xs text-steel">Governing clause: {c.clause.standard} {c.clause.reference} · load case: {c.load_case}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* --------------------------------------------------------------- the wizard */
 export default function Wizard() {
   const [schema, setSchema] = useState<Schema | null>(null);
@@ -406,7 +465,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit 
   const qlines = run?.quantities?.lines ?? [];
   const concrete = (qlines.find((l) => /^RCC total/i.test(l.item)) ?? qlines.find((l) => /^RCC/i.test(l.item)))?.quantity;
   const steel = qlines.find((l) => /^Reinforcement total/i.test(l.item))?.quantity;
-  const [tab, setTab] = useState<"checks" | "ground" | "options" | "values">(pick?.guide ? "ground" : "checks");
+  const [tab, setTab] = useState<"checks" | "ground" | "options" | "values" | "other">(pick?.guide ? "ground" : "checks");
   useEffect(() => { setTab(pick?.guide ? "ground" : "checks"); }, [pick]);
 
   return (
@@ -434,6 +493,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit 
             <span className="rounded-full bg-pass-bg px-3 py-1 font-medium text-pass">{counts.PASS} pass</span>
             <span className="rounded-full bg-fail-bg px-3 py-1 font-medium text-fail">{counts.FAIL} fail</span>
             <span className="rounded-full bg-nc-bg px-3 py-1 font-medium text-nc">{counts.NOT_CHECKED} to confirm</span>
+            {checks.some((c) => c.explanation?.near_limit) && <span className="rounded-full bg-review-bg px-3 py-1 font-medium text-review">{checks.filter((c) => c.explanation?.near_limit).length} near the limit</span>}
           </div>
           <div className="ml-auto flex flex-wrap gap-2">
             <button type="button" onClick={() => onReport("pdf")} disabled={!!dl} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-[#163d6c] disabled:opacity-50">{dl === "pdf" ? "Preparing…" : "Download calculation report (PDF)"}</button>
@@ -450,7 +510,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit 
       {/* tabs */}
       <section className="rounded-2xl border border-line bg-white shadow-sm">
         <nav className="flex flex-wrap gap-1 border-b border-line px-3 pt-3">
-          {([...(pick?.guide ? [["ground", "Ground improvement: what to do"]] : []), ["checks", `Design checks (${checks.length})`], ["options", "All foundation options"], ["values", "Values used"]] as [typeof tab, string][]).map(([k, t]) => (
+          {([...(pick?.guide ? [["ground", "Ground improvement: what to do"]] : []), ["checks", `Design checks (${checks.length})`], ["other", "Site screening & other checks"], ["options", "All foundation options"], ["values", "Values used"]] as [typeof tab, string][]).map(([k, t]) => (
             <button key={k} type="button" onClick={() => setTab(k)}
               className={`rounded-t-lg px-4 py-2 text-sm font-medium ${tab === k ? "border border-b-white border-line bg-white text-accent -mb-px" : "text-steel hover:text-ink"}`}>{t}</button>
           ))}
@@ -488,20 +548,47 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit 
             </div>
           )}
           {tab === "checks" && (
-            <div className="grid gap-2 md:grid-cols-2">
-              {checks.map((c) => (
-                <div key={c.check_id} className={`rounded-lg border px-3 py-2.5 ${c.status === "FAIL" ? "border-fail/40 bg-fail-bg/40" : c.status === "NOT_CHECKED" ? "border-line bg-paper" : "border-line"}`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-medium">{c.name}</span>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${c.status === "PASS" ? "bg-pass-bg text-pass" : c.status === "FAIL" ? "bg-fail-bg text-fail" : "bg-nc-bg text-nc"}`}>{c.status === "NOT_CHECKED" ? "TO CONFIRM" : c.status}</span>
+            <div className="space-y-5">
+              <p className="text-sm text-steel">Each card shows what is checked and the result. Open a card to see the formula, the numbers put into it,
+                the code clause and, for a failing check, why it fails and how to fix it. Bars show how much of the limit is used.</p>
+              {GROUPS.map(([title, pre]) => {
+                const cs = checks.filter((c) => pre.some((p) => c.check_id.startsWith(p)));
+                if (!cs.length) return null;
+                return (
+                  <div key={title}>
+                    <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-nc">{title}</h4>
+                    <div className="grid gap-2 md:grid-cols-2">{cs.map((c) => <CheckCard key={c.check_id} c={c} />)}</div>
                   </div>
-                  {c.demand != null && c.capacity != null
-                    ? <div className="num mt-0.5 text-xs text-steel">{fmt(c.demand)} {c.comparator === ">=" ? "≥ needed" : "vs allowed"} {fmt(c.capacity)} {c.unit !== "-" ? c.unit : ""}</div>
-                    : <div className="mt-0.5 text-xs text-steel">{c.missing_inputs[0] ?? c.explanation?.headline}</div>}
-                  <Bar c={c} />
-                  {c.status === "FAIL" && c.explanation?.actions?.[0] && <div className="mt-1 text-xs text-fail">Fix: {c.explanation.actions[0]}</div>}
+                );
+              })}
+            </div>
+          )}
+          {tab === "other" && (
+            <div className="space-y-6">
+              <div>
+                <h3 className="font-semibold">Site screening</h3>
+                <p className="mt-1 text-sm text-steel">Hazards that need their own study. “Needed” items are also listed in the checks as “to confirm”.</p>
+                <div className="mt-3 space-y-2">
+                  {(run?.screening ?? []).map((x) => (
+                    <div key={x.id} className={`rounded-lg border px-4 py-3 ${x.needed ? "border-review/40 bg-review-bg" : "border-line"}`}>
+                      <div className="flex items-center justify-between"><span className="font-medium">{x.item}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${x.needed ? "bg-review text-white" : "bg-pass-bg text-pass"}`}>{x.needed ? "STUDY NEEDED" : "NOT NEEDED"}</span></div>
+                      <p className="mt-1 text-sm text-steel">{x.reason}</p>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </div>
+              <div>
+                <h3 className="font-semibold">Not calculated by this app, and who covers it</h3>
+                <p className="mt-1 text-sm text-steel">A complete tank foundation package also needs these. They are listed so nothing is forgotten.</p>
+                <table className="mt-3 w-full text-sm">
+                  <thead><tr className="text-left text-xs text-steel"><th className="pb-2">Item</th><th className="pb-2">Reference</th><th className="pb-2">By</th><th className="pb-2">Note</th></tr></thead>
+                  <tbody>{(run?.scope ?? []).map((x) => (
+                    <tr key={x.item} className="border-t border-line align-top"><td className="py-2 pr-3 font-medium">{x.item}</td><td className="py-2 pr-3 text-steel">{x.ref}</td>
+                      <td className="py-2 pr-3"><span className="rounded bg-paper px-2 py-0.5 text-xs">{x.by}</span></td><td className="py-2 text-xs text-steel">{x.note}</td></tr>
+                  ))}</tbody>
+                </table>
+              </div>
             </div>
           )}
           {tab === "options" && (

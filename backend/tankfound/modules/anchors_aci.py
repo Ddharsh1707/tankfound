@@ -71,3 +71,54 @@ def capacity(hef_mm: float, ca_in_mm: float, ca_out_mm: float, s_mm: float, fck:
                               f"0.70 x {sf} x 13 x {ca_min:.0f} x sqrt({Abrg_mm2:.0f}) x {sq:.2f}", phi_sb / 1000,
                               "kN", C.ACI_17_SB))
     return AnchorConcrete(phi_cb, reinf, phi_np, phi_sb, steps)
+
+
+@dataclass(frozen=True)
+class AnchorShear:
+    steel: float           # phi * Vsa (N)
+    breakout: float        # phi * Vcb (N)
+    pryout: float          # phi * Vcp (N)
+    steel_tension: float   # phi * Nsa (N)
+    steps: list
+
+
+def shear_capacity(da_mm: float, Ase_mm2: float, fya: float, futa_in: float, hef_mm: float, ca1_mm: float,
+                   s_mm: float, ha_mm: float, fck: float, cracked: bool, Ncb_N: float) -> AnchorShear:
+    """ACI 318-19 Chapter 17 (SI) strengths of one cast-in headed anchor in a row parallel to the edge.
+
+    Steel 17.7.1 (Vsa = 0.6 Ase futa), concrete breakout 17.7.2 (shear toward the nearest free edge, no edge
+    perpendicular to it in a continuous ring), pryout 17.7.3 (Vcp = kcp Ncp), steel in tension 17.6.1."""
+    if min(da_mm, Ase_mm2, fya, futa_in, hef_mm, ca1_mm, s_mm, ha_mm, fck) <= 0:
+        raise ValueError("Anchor shear inputs must be > 0")
+    fc = 0.8 * fck
+    sq = math.sqrt(fc)
+    futa = min(futa_in, 1.9 * fya, 860.0)
+    Vsa = 0.6 * Ase_mm2 * futa
+    Nsa = Ase_mm2 * futa
+    le = min(hef_mm, 8.0 * da_mm)
+    Vb = min(0.6 * (le / da_mm) ** 0.2 * math.sqrt(da_mm) * sq * ca1_mm ** 1.5, 3.7 * sq * ca1_mm ** 1.5)
+    width = min(s_mm, 3.0 * ca1_mm)
+    height = min(1.5 * ca1_mm, ha_mm)
+    AVc, AVco = width * height, 4.5 * ca1_mm ** 2
+    psi_h = max(1.0, math.sqrt(1.5 * ca1_mm / ha_mm))
+    psi_c = 1.0 if cracked else 1.4
+    Vcb = AVc / AVco * 1.0 * psi_c * psi_h * Vb
+    kcp = 2.0 if hef_mm >= 65 else 1.0
+    Vcp = kcp * Ncb_N
+    phi_s, phi_c = 0.65, 0.70
+    steps = [
+        CalcStep("Anchor steel strength used", "futa", "min(fu, 1.9 fy, 860 MPa)", f"min({futa_in:.0f}, {1.9 * fya:.0f}, 860)",
+                 futa, "MPa", C.ACI_17_STEEL),
+        CalcStep("Steel strength in shear", "phi Vsa", "0.65 x 0.6 Ase,V futa", f"0.65 x 0.6 x {Ase_mm2:.0f} x {futa:.0f}",
+                 phi_s * Vsa / 1000, "kN", C.ACI_17_STEEL),
+        CalcStep("Basic shear breakout strength", "Vb", "min(0.6 (le/da)^0.2 sqrt(da) sqrt(f'c) ca1^1.5, 3.7 sqrt(f'c) ca1^1.5)",
+                 f"le = {le:.0f}, da = {da_mm:.0f}, f'c = {fc:.1f}, ca1 = {ca1_mm:.0f}", Vb / 1000, "kN", C.ACI_17_VB),
+        CalcStep("Projected area ratio", "AVc/AVco", "min(s, 3 ca1) min(1.5 ca1, ha) / (4.5 ca1^2)",
+                 f"{width:.0f} x {height:.0f} / {AVco:.0f}", AVc / AVco, "-", C.ACI_17_VB),
+        CalcStep("Breakout strength in shear", "phi Vcb", "0.70 (AVc/AVco) psi_ed,V psi_c,V psi_h,V Vb",
+                 f"0.70 x {AVc / AVco:.3f} x 1.0 x {psi_c} x {psi_h:.3f} x {Vb / 1000:.1f}", phi_c * Vcb / 1000, "kN",
+                 C.ACI_17_VB),
+        CalcStep("Pryout strength", "phi Vcp", "0.70 kcp Ncb", f"0.70 x {kcp:.0f} x {Ncb_N / 1000:.1f}",
+                 phi_c * Vcp / 1000, "kN", C.ACI_17_PRY),
+    ]
+    return AnchorShear(phi_s * Vsa, phi_c * Vcb, phi_c * Vcp, 0.75 * Nsa, steps)

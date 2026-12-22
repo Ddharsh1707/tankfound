@@ -226,7 +226,7 @@ def _trial(inp: DesignInput, method: str, top: Optional[float]) -> DesignInput:
 
 
 def _blocking_nc(checks) -> list:
-    return [c for c in checks if c.status.value == "NOT_CHECKED"
+    return [c for c in checks if c.status.value == "NOT_CHECKED" and not c.check_id.startswith("SITE-")
             and not (c.check_id == "BRG-SBC-SUPPORT" and not any(m.startswith("error:") for m in c.missing_inputs)
                      and any(("plate load test" in m or "soil investigation" in m) for m in c.missing_inputs))]
 
@@ -377,6 +377,7 @@ def _apply_improved(opt: dict, trial: DesignInput, objective: str) -> None:
                      f"{lim['limit_edge']:.0f} mm at the edge and {lim['limit_diff']:.0f} mm differential: "
                      "a factor of 10 on the soil compressibility is not enough, so preloading is needed as well")
     conds += [f"{c.name}: {c.demand:.3g} vs {c.capacity:.3g}: design the anchors for shear or add a shear key" for c in sliding]
+    conds += [f"{c.name}: {'; '.join(c.missing_inputs)}" for c in final if c.check_id.startswith("SITE-")]
     opt.update(
         status="improve" if not left else "ground",
         headline="Works with ground improvement under the tank (same foundation type)",

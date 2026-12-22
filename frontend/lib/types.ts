@@ -96,7 +96,7 @@ export interface Check {
   missing_inputs: string[];
   corrective_actions: string[];
   steps: Step[];
-  explanation: { headline: string; why: string; actions?: string[]; inputs?: string[] };
+  explanation: { headline: string; why: string; actions?: string[]; inputs?: string[]; purpose?: string; near_limit?: boolean };
 }
 
 export interface RunResult {
@@ -106,6 +106,8 @@ export interface RunResult {
   derived: (Omit<Step, "clause"> & { clause: Step["clause"] })[];
   warnings: string[];
   method_supported: boolean;
+  screening?: { id: string; item: string; needed: boolean; reason: string }[];
+  scope?: { item: string; ref: string; by: string; note: string }[];
   quantities?: { lines: { item: string; quantity: number; unit: string; basis: string }[]; missing: string[]; unverified_inputs?: string[] };
   summary: {
     counts: Record<Status, number>;

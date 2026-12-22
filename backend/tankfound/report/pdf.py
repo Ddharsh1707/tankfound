@@ -512,5 +512,19 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
         s.append(tbl(rows, [60 * mm, 115 * mm]))
         s.append(P("Each design-variable value was found by rerunning the check with that value; where no design "
                    "variable can fix a check, the value the ground or the input has to reach is given instead.", SMALL))
+    # ---------------- 25 screening and scope
+    s.append(Paragraph("25. Site screening and items checked by others", H1))
+    s.append(Paragraph("Site screening", H2))
+    rows = [["Item", "Further work", "Reason"]]
+    for it in res.get("screening") or []:
+        rows.append([P(esc(it["item"]), SMALL), P("Needed" if it["needed"] else "Not needed", SMALL),
+                     P(esc(it["reason"]), SMALL)])
+    s.append(tbl(rows, [40 * mm, 25 * mm, 110 * mm]))
+    s.append(Paragraph("Not calculated in this report", H2))
+    rows = [["Item", "Reference", "By", "Note"]]
+    for it in res.get("scope") or []:
+        rows.append([P(esc(it["item"]), SMALL), P(esc(it["ref"]), SMALL), P(esc(it["by"]), SMALL),
+                     P(esc(it["note"] or "-"), SMALL)])
+    s.append(tbl(rows, [55 * mm, 35 * mm, 32 * mm, 53 * mm]))
     doc.build(s, onFirstPage=on_page, onLaterPages=on_page)
     return buf.getvalue()
