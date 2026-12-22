@@ -1,0 +1,665 @@
+{
+ "meta": {
+  "project_name": "Acetic acid storage and associated facilities at GCPL, Dahej",
+  "project_number": "MISPL-9003",
+  "tank_id": "112-TT-CR-019C&D",
+  "revision": "00 + ground improvement",
+  "method": "ringwall_strip",
+  "method_notes": "Workbook CAL-003 rev 00 values; ringwall with strip footing sized by the design engine on improved ground. Ground-improvement performance targets: net SBC >= 290 kPa (plate load tests, IS 1888) and settlement improvement factor >= 7 in the 3.5 m compressible layer. Wind sliding of the empty tank: anchors to be designed for shear or a shear key added.",
+  "limits": {
+   "footing_b": {
+    "allowed": true,
+    "max": 2.25,
+    "min": 1.75
+   },
+   "footing_D": {
+    "allowed": true,
+    "max": 0.9,
+    "min": 0.5
+   },
+   "wall_t": {
+    "allowed": true,
+    "max": 0.9,
+    "min": 0.5
+   },
+   "n_anchors": {
+    "allowed": true,
+    "max": 96
+   },
+   "spacing": {
+    "allowed": true,
+    "min": 75.0
+   },
+   "bar_dia": {
+    "allowed": true,
+    "max": 32.0
+   },
+   "hoop_bar_count": {
+    "allowed": true,
+    "max": 400.0
+   },
+   "hoop_bar_dia": {
+    "allowed": true,
+    "max": 32.0
+   },
+   "vert_spacing": {
+    "allowed": true,
+    "min": 100.0
+   },
+   "vert_bar_dia": {
+    "allowed": true,
+    "max": 25.0
+   },
+   "anchor_embedment": {
+    "allowed": true,
+    "max": 2.0
+   },
+   "anchor_abrg": {
+    "allowed": true,
+    "max": 60000.0
+   }
+  }
+ },
+ "values": {
+  "D": {
+   "value": 27.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J11"
+  },
+  "H_shell": {
+   "value": 20.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J13"
+  },
+  "bottom_plate_dia": {
+   "value": 27.04,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!K89"
+  },
+  "bottom_plate_t": {
+   "value": 6.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J24"
+  },
+  "annular_t": {
+   "value": 6.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N202 (ta used in the J check; K90 lists a 10 mm annular plate)"
+  },
+  "annular_Fy": {
+   "value": 250.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N204"
+  },
+  "roof_type": {
+   "value": "cone",
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!C57"
+  },
+  "roof_slope": {
+   "value": 0.0833,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J59 (slope 1:12)"
+  },
+  "roof_weight": {
+   "value": 295.78,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J62"
+  },
+  "roof_cg": {
+   "value": 20.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N111"
+  },
+  "steel_gamma": {
+   "value": 80.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J18"
+  },
+  "E_steel": {
+   "value": 200000.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J35 (2e8 kN/m2)"
+  },
+  "HL": {
+   "value": 18.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J14"
+  },
+  "rho": {
+   "value": 1020.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J15"
+  },
+  "HL_hydro": {
+   "value": 18.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J595 (test static pressure 10 x 18)"
+  },
+  "design_pressure": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J592"
+  },
+  "empty_t": {
+   "value": 262.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J25 (2570.22 kN)"
+  },
+  "operating_t": {
+   "value": 11974.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J26 (117464.94 kN)"
+  },
+  "hydrotest_t": {
+   "value": 11713.1,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J27 (114905.51 kN)"
+  },
+  "wind_moment": {
+   "value": 7183.21,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J29 (vendor)"
+  },
+  "wind_shear": {
+   "value": 499.33,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J28 (vendor)"
+  },
+  "seismic_moment_vendor": {
+   "value": 53502.3,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J31 (vendor)"
+  },
+  "uplift_mds": {
+   "value": 6747.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J636 (tender TP3302-MTTD-SS651-112001)"
+  },
+  "Ai": {
+   "value": 0.2537,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N168 (2.5 x 1 x 1.48 x 0.16 x 1.5/3.5)"
+  },
+  "Ac": {
+   "value": 0.063,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N173"
+  },
+  "Av": {
+   "value": 0.07,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N217"
+  },
+  "Ci": {
+   "value": 6.1,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N140"
+  },
+  "Vb": {
+   "value": 44.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N312"
+  },
+  "k1": {
+   "value": 1.07,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N313"
+  },
+  "k2": {
+   "value": 1.12,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N314"
+  },
+  "k3": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N315"
+  },
+  "k4": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N316"
+  },
+  "Kd": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N318 (pz used directly; Kd not applied)"
+  },
+  "Ka": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N318 (Ka not applied)"
+  },
+  "Kc": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N318 (Kc not applied)"
+  },
+  "Cf": {
+   "value": 0.8,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N319"
+  },
+  "sbc_net": {
+   "value": 290.0,
+   "verified": false,
+   "source": "Advisor: ground-improvement target (net SBC after improvement)"
+  },
+  "sbc_basis": {
+   "value": "improved",
+   "verified": false,
+   "source": "Advisor: ground improvement under the tank and ringwall"
+  },
+  "gamma_soil": {
+   "value": 18.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N368 / Workbook CAL-003 rev 00 (18-12-2026), SBC Shear-4!G10"
+  },
+  "gamma_sat": {
+   "value": 18.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), SBC Shear-4!G12 (submerged 0.8 t/m3)"
+  },
+  "cohesion": {
+   "value": 0.43,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), SBC Shear-4!G26"
+  },
+  "phi": {
+   "value": 6.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), SBC Shear-4!G24 (Calculations!J34 uses 30 deg)"
+  },
+  "shear_mode": {
+   "value": "local",
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), SBC Shear-4!G30 (phi' = atan(0.67 tan phi))"
+  },
+  "fs_bearing": {
+   "value": 2.5,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), SBC Shear-4!G58"
+  },
+  "Es": {
+   "value": 140000.0,
+   "verified": false,
+   "source": "Ground improvement performance target: settlement improvement factor n = 7 (Cc and Cr divided by n, Es multiplied by n), to be achieved by the specialist contractor and proven by load tests"
+  },
+  "nu": {
+   "value": 0.4,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!F703"
+  },
+  "gwt_depth": {
+   "value": 0.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), SBC Shear-4!G28"
+  },
+  "pad_Df": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J698 (pressure at footing level)"
+  },
+  "wall_t": {
+   "value": 0.7,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "wall_h": {
+   "value": 2.1,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "footing_b": {
+   "value": 2.1,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "footing_D": {
+   "value": 0.6,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "inner_proj": {
+   "value": 0.775,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "Df": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J48"
+  },
+  "soil_over_footing": {
+   "value": 0.4,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "gamma_c": {
+   "value": 25.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J19"
+  },
+  "fck": {
+   "value": 35.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N372 (M35)"
+  },
+  "fy": {
+   "value": 500.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N373"
+  },
+  "cover": {
+   "value": 75.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N374"
+  },
+  "bar_dia": {
+   "value": 12.0,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "spacing": {
+   "value": 150.0,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "dist_bar_dia": {
+   "value": 12.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!H480"
+  },
+  "dist_spacing": {
+   "value": 150.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!H480"
+  },
+  "mu": {
+   "value": 0.4,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J52"
+  },
+  "K_lateral": {
+   "value": 0.5,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J497 (k0 used for hoop tension)"
+  },
+  "rw_tension_basis": {
+   "value": "uncracked (IS 3370)",
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!A.7.4 checks concrete tension"
+  },
+  "sigma_ct_allow": {
+   "value": 4.14,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J583 (0.7 sqrt(fck), IS 456 6.2.2 flexural strength)"
+  },
+  "hoop_bar_dia": {
+   "value": 25.0,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "hoop_bar_count": {
+   "value": 20.0,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "vert_bar_dia": {
+   "value": 12.0,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "vert_spacing": {
+   "value": 100.0,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "n_anchors": {
+   "value": 60.0,
+   "verified": false,
+   "source": "Suggested by design engine"
+  },
+  "bolt_circle": {
+   "value": 27.206,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J43"
+  },
+  "anchor_dia": {
+   "value": 48.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J45"
+  },
+  "anchor_embedment": {
+   "value": 0.5,
+   "verified": false,
+   "source": "Quick start: starting value; sized by the design engine"
+  },
+  "anchor_abrg": {
+   "value": 15000.0,
+   "verified": false,
+   "source": "Quick start: starting anchor plate bearing area (about 125 mm square plate under the M48 nut); sized up by the design engine if pull-out fails"
+  },
+  "concrete_condition": {
+   "value": "cracked",
+   "verified": false,
+   "source": "Quick start: ACI 318 17.6.2.5 default (conservative)"
+  },
+  "anchor_allow": {
+   "value": 294.6,
+   "verified": false,
+   "source": "Quick start: API 650 Table 5.21: 0.8 Fy x tensile area (1473 mm2), Fy 250 MPa"
+  },
+  "lf_anchor": {
+   "value": 1.43,
+   "verified": false,
+   "source": "Quick start: API 650 Annex E forces are allowable-stress level: x 1/0.7 to strength level for ACI 318"
+  },
+  "pcc_t": {
+   "value": 0.075,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Qtity!E9"
+  },
+  "pcc_offset": {
+   "value": 0.075,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Qtity!D9 (2.40 m PCC under 2.25 m footing)"
+  },
+  "work_space": {
+   "value": 0.6,
+   "verified": false,
+   "source": "Quick start: 600 mm working space"
+  },
+  "lap_percent": {
+   "value": 5.0,
+   "verified": false,
+   "source": "Quick start: lap allowance on circumferential bars"
+  },
+  "lf_static": {
+   "value": 1.5,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J505"
+  },
+  "lf_seismic": {
+   "value": 1.5,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!J458 (1.5 applied to the seismic-governed moment)"
+  },
+  "seismic_bearing_increase": {
+   "value": 1.3,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!N378 (195 / 150)"
+  },
+  "hydro_bearing_increase": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!A.5.2 (no increase)"
+  },
+  "fs_overturning": {
+   "value": 2.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!L489"
+  },
+  "fs_uplift": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!L651 (counterbalance ratio >= 1.0)"
+  },
+  "fs_wind_sliding": {
+   "value": 1.5,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!P337 (IS 1904 cl. 17)"
+  },
+  "limit_centre": {
+   "value": 150.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!L753"
+  },
+  "limit_edge": {
+   "value": 40.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!L754"
+  },
+  "limit_diff": {
+   "value": 27.0,
+   "verified": false,
+   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!L755 (D/1000)"
+  },
+  "rate_rcc": {
+   "value": null,
+   "verified": false,
+   "source": "Not in the workbook - enter from the schedule of rates (optional, for cost)"
+  },
+  "rate_pcc": {
+   "value": null,
+   "verified": false,
+   "source": "Not in the workbook - enter from the schedule of rates (optional, for cost)"
+  },
+  "rate_excavation": {
+   "value": null,
+   "verified": false,
+   "source": "Not in the workbook - enter from the schedule of rates (optional, for cost)"
+  },
+  "rate_backfill": {
+   "value": null,
+   "verified": false,
+   "source": "Not in the workbook - enter from the schedule of rates (optional, for cost)"
+  },
+  "rate_steel": {
+   "value": null,
+   "verified": false,
+   "source": "Not in the workbook - enter from the schedule of rates (optional, for cost)"
+  },
+  "rate_anchor": {
+   "value": null,
+   "verified": false,
+   "source": "Not in the workbook - enter from the schedule of rates (optional, for cost)"
+  },
+  "nu_c": {
+   "value": 0.2,
+   "verified": false,
+   "source": "Quick start: typical for concrete"
+  },
+  "pile_increase": {
+   "value": 1.0,
+   "verified": false,
+   "source": "Advisor: no capacity increase (conservative; enter a documented value to use one)"
+  }
+ },
+ "shell_courses": {
+  "rows": [
+   {
+    "height_m": 1.5,
+    "thickness_mm": 20,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 18,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 16,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 16,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 14,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 12,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 10,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 8,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 8,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 6,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 6,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 6,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 1.5,
+    "thickness_mm": 6,
+    "ca_mm": 0
+   },
+   {
+    "height_m": 0.5,
+    "thickness_mm": 24,
+    "ca_mm": 0
+   }
+  ],
+  "verified": false,
+  "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!C71:G84 (13 x 1.5 m + 0.5 m top course; CA 0, J21)"
+ },
+ "soil_layers": {
+  "rows": [
+   {
+    "name": "Compressible layer (NBH 04)",
+    "thickness_m": 3.5,
+    "gamma": 22,
+    "gamma_sat": 22,
+    "compressible": 1,
+    "Cc": 0.0157,
+    "Cr": "",
+    "e0": 0.679,
+    "sigma_p": "",
+    "Es": "",
+    "nu": 0.4
+   }
+  ],
+  "verified": false,
+  "source": "Ground improvement performance target: settlement improvement factor n = 7 (Cc and Cr divided by n, Es multiplied by n), to be achieved by the specialist contractor and proven by load tests"
+ }
+}

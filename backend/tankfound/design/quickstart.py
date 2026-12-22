@@ -271,6 +271,8 @@ def questions() -> dict:
             {"key": "sbc", "q": "Net safe bearing capacity from the report", "unit": "kPa", "kind": "number"},
             {"key": "es", "q": "Soil elastic modulus from the report", "unit": "kPa", "kind": "number"},
             {"key": "site", "q": "Soil stiffness (report)", "kind": "choice", "choices": list(SITE_FOR_REPORT)},
+            {"key": "improve", "q": "Can the ground under the tank be improved (stone columns, preloading, etc.)?",
+             "kind": "choice", "choices": ["Yes", "No"], "default": "Yes"},
             {"key": "gwt", "q": "Groundwater", "kind": "choice", "default": "Shallow (at ground level)",
              "choices": ["Shallow (at ground level)", "Deep (more than 5 m down)"]},
             {"key": "pad", "q": "Top of tank pad above ground", "unit": "m", "kind": "number", "default": 1.0},
@@ -533,7 +535,7 @@ def quickstart(answers: dict, objective: str = "cost") -> dict:
     except (ValueError, KeyError) as e:
         return {"ok": False, "message": str(e)}
     top = _num(answers, "pad")
-    adv = advise(inp, 1.0 if top is None else top, objective)
+    adv = advise(inp, 1.0 if top is None else top, objective, improvement=(answers.get("improve") or "Yes") == "Yes")
     safe = [o for o in adv.get("options", []) if o["status"] in ("safe", "tank", "improve")]
     chosen = safe[0]["input"] if safe else inp.model_dump()
     return {"ok": True, "input": inp.model_dump(), "chosen_input": chosen, "defaults": table, "notes": notes,

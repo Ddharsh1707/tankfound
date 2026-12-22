@@ -308,6 +308,45 @@ def _improved(trial: DesignInput, objective: str) -> Optional[dict]:
 IMPROVABLE = ("ringwall_strip", "ringwall", "raft")
 
 
+def _settlement_factor(best: DesignInput) -> Optional[tuple[float, DesignInput, list]]:
+    """Smallest settlement improvement factor n (0.5 steps, up to 10) that brings the computed settlements within the
+    limits: compressibility (Cc, Cr) divided by n and stiffness (Es) multiplied by n in the improved soil, as for
+    stone columns or rigid inclusions. Returns (n, improved input, checks)."""
+    base = best.model_dump()
+
+    def num(x):
+        try:
+            return float(x)
+        except (TypeError, ValueError):
+            return None
+
+    for i in range(0, 19):
+        n = 1.0 + 0.5 * i
+        d = {**base, "values": dict(base["values"]), "soil_layers": dict(base["soil_layers"])}
+        rows = []
+        for r in base["soil_layers"].get("rows") or []:
+            r = dict(r)
+            for k in ("Cc", "Cr"):
+                if num(r.get(k)) is not None:
+                    r[k] = round(num(r[k]) / n, 4)
+            if num(r.get("Es")) is not None:
+                r["Es"] = round(num(r["Es"]) * n, 1)
+            rows.append(r)
+        src = (f"Ground improvement performance target: settlement improvement factor n = {n:g} "
+               "(Cc and Cr divided by n, Es multiplied by n), to be achieved by the specialist contractor and proven "
+               "by load tests")
+        if n > 1.0:
+            d["soil_layers"] = {**base["soil_layers"], "rows": rows, "source": src}
+            es = num((base["values"].get("Es") or {}).get("value"))
+            if es is not None:
+                d["values"]["Es"] = {"value": round(es * n, 1), "verified": False, "source": src}
+        cand = DesignInput.model_validate(d)
+        checks = run_checks(cand)
+        if all(c.status.value != "FAIL" for c in checks if c.check_id.startswith("SET-")):
+            return n, cand, checks
+    return None
+
+
 def _apply_improved(opt: dict, trial: DesignInput, objective: str) -> None:
     """Keep this foundation type: size it on improved ground and state the improvement targets."""
     imp = _improved(trial, objective)
@@ -316,30 +355,43 @@ def _apply_improved(opt: dict, trial: DesignInput, objective: str) -> None:
     r = imp["result"]
     best = DesignInput.model_validate(r["input"])
     lim = {k: _num(best, k) for k in ("limit_centre", "limit_edge", "limit_diff")}
-    sliding = [c for c in imp["fails"] if c.check_id in ("WIND-SLIDE", "SEIS-SLIDE")]
+    untreated = [c for c in imp["final"] if c.check_id.startswith("SET-") and c.demand is not None]
+    sf = _settlement_factor(best)
+    final, n = imp["final"], 1.0
+    if sf:
+        n, best, final = sf
+    sliding = [c for c in final if c.status.value == "FAIL" and c.check_id in ("WIND-SLIDE", "SEIS-SLIDE")]
+    left = [c for c in final if c.status.value == "FAIL" and c.check_id not in ("WIND-SLIDE", "SEIS-SLIDE")]
+    conds = [f"Improve the ground under the tank and ringwall to a net SBC of at least {imp['sbc']:.0f} kPa "
+             f"(now {(_num(trial, 'sbc_net') or 0):.0f} kPa), proven by plate load tests (IS 1888)"]
+    if sf and n > 1.0:
+        conds.append(f"Settlement improvement factor of at least {n:g} in the improved soil (compressibility / {n:g}, "
+                     f"stiffness x {n:g}); settlements then {', '.join(f'{c.demand:.0f}' for c in final if c.check_id.startswith('SET-') and c.demand is not None)} mm "
+                     f"against {lim['limit_centre']:.0f} / {lim['limit_edge']:.0f} / {lim['limit_diff']:.0f} mm"
+                     + (f" (untreated soil: {', '.join(f'{c.demand:.0f}' for c in untreated)} mm)" if untreated else ""))
+    elif not sf:
+        conds.append(f"Settlement after improvement must stay within {lim['limit_centre']:.0f} mm at the centre, "
+                     f"{lim['limit_edge']:.0f} mm at the edge and {lim['limit_diff']:.0f} mm differential: "
+                     "a factor of 10 on the soil compressibility is not enough, so preloading is needed as well")
+    conds += [f"{c.name}: {c.demand:.3g} vs {c.capacity:.3g}: design the anchors for shear or add a shear key" for c in sliding]
     opt.update(
-        status="improve", headline="Works with ground improvement under the tank (same foundation type)",
-        cost=r.get("best_value"), objective=r.get("objective"), input=r["input"],
+        status="improve" if not left else "ground",
+        headline="Works with ground improvement under the tank (same foundation type)",
+        cost=r.get("best_value"), objective=r.get("objective"), input=best.model_dump(),
         dims={k: v["to"] for k, v in (r.get("changes") or {}).items() if k in FIELD_BY_KEY
               and FIELD_BY_KEY[k].design_variable},
-        counts={s: sum(1 for c in imp["final"] if c.status.value == s) for s in ("PASS", "FAIL", "NOT_CHECKED")},
-        improvement={"sbc_net": imp["sbc"], "settlement_centre": lim["limit_centre"],
-                     "settlement_edge": lim["limit_edge"], "settlement_diff": lim["limit_diff"]},
-        conditions=[f"Improve the ground under the tank and ringwall to a net SBC of at least {imp['sbc']:.0f} kPa "
-                    f"(now {(_num(trial, 'sbc_net') or 0):.0f} kPa), proven by plate load tests (IS 1888)",
-                    f"Settlement after improvement must stay within {lim['limit_centre']:.0f} mm at the centre, "
-                    f"{lim['limit_edge']:.0f} mm at the edge and {lim['limit_diff']:.0f} mm differential "
-                    + (" (untreated soil gives " + ", ".join(f"{c.demand:.0f} mm" for c in imp["final"]
-                                                             if c.check_id.startswith("SET-") and c.demand is not None)
-                       + ")" if any(c.check_id.startswith("SET-") and c.demand is not None for c in imp["final"]) else "")]
-        + ([f"{c.name}: {c.demand:.3g} vs {c.capacity:.3g}: design the anchors for shear or add a shear key"
-            for c in sliding]),
+        counts={s: sum(1 for c in final if c.status.value == s) for s in ("PASS", "FAIL", "NOT_CHECKED")},
+        improvement={"sbc_net": imp["sbc"], "settlement_factor": n if sf else None,
+                     "settlement_centre": lim["limit_centre"], "settlement_edge": lim["limit_edge"],
+                     "settlement_diff": lim["limit_diff"]},
+        conditions=conds,
     )
     opt["reasons"] = [f"On the present ground: {x}" for x in opt.get("reasons", []) if x][:4]
-    opt["fixes"] = [f for f in _fixes(best) if not f["check_id"].startswith("SET-")]   # what is left on improved ground
+    opt["fixes"] = _fixes(best)                                    # what is left on improved ground
 
 
-def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: str = "cost") -> dict:
+def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: str = "cost",
+           improvement: bool = True) -> dict:
     t0 = time.time()
     top = top_above_fgl if top_above_fgl is not None else default_top(inp)
     common = unanswered(inp, top)
@@ -375,7 +427,7 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
                            headline="Not possible on this ground" if soil else "No safe design within your search limits",
                            reasons=[f"{c.name}: {c.demand:.4g} vs limit {c.capacity:.4g} {c.unit}" for c in fails[:6]]
                            + [r.get("message", "")])
-                if soil and m in IMPROVABLE:
+                if soil and m in IMPROVABLE and improvement:
                     _apply_improved(opt, trial, objective)
             options.append(opt)
             continue
@@ -411,7 +463,7 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
                        reasons=[f"{c.name}: {c.demand:.4g} vs limit {c.capacity:.4g} {c.unit}" for c in fails[:6]])
         if fails:
             opt["fixes"] = _fixes(best)
-        if opt["status"] == "ground" and m in IMPROVABLE:
+        if opt["status"] == "ground" and m in IMPROVABLE and improvement:
             _apply_improved(opt, trial, objective)
         if any(c.check_id in ("WIND-SLIDE", "SEIS-SLIDE") for c in fails):
             opt["reasons"].append("Tank sliding on its foundation by friction alone is not enough: the anchor bolts "
@@ -431,8 +483,10 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
     elif any(o["status"] == "improve" for o in options):
         b = next(o for o in options if o["status"] == "improve")
         rec = (f"Keep the {b['label']}: it works once the ground under the tank is improved to a net SBC of "
-               f"{b['improvement']['sbc_net']:.0f} kPa with settlement within the limits. The present soil cannot carry "
-               "the tank itself, whatever the ringwall size.")
+               f"{b['improvement']['sbc_net']:.0f} kPa"
+               + (f" and a settlement improvement factor of {b['improvement']['settlement_factor']:g}"
+                  if (b['improvement'].get('settlement_factor') or 1) > 1 else "")
+               + ". The present soil cannot carry the tank itself, whatever the foundation size.")
     elif any(o["status"] == "ground" for o in options):
         rec = ("No option is safe on the present ground: bearing capacity or settlement fails. Improve the ground "
                "and re-enter the improved soil values, or enter pile data so the piled options can carry the load.")

@@ -78,3 +78,15 @@ def test_ringwall_kept_with_ground_improvement_on_workbook_ground():
     assert rw["status"] == "improve" and rw["improvement"]["sbc_net"] > 150
     assert rw["input"]["meta"]["method"] == "ringwall_strip"
     assert a["recommendation"].startswith("Keep the")
+
+
+def test_ground_improvement_targets_cover_settlement():
+    import json
+    from pathlib import Path
+    from tankfound.design.run import DesignInput, run_checks
+    p = Path(__file__).parents[1] / "tankfound/design/presets/112_TT_CR_019CD_workbook_rev00_improved.json"
+    inp = DesignInput.model_validate(json.loads(p.read_text()))
+    assert inp.meta.method == "ringwall_strip" and inp.values["sbc_basis"].value == "improved"
+    res = {c.check_id: c.status.value for c in run_checks(inp)}
+    assert all(res[k] == "PASS" for k in res if k.startswith(("SET-", "BRG-RW", "BRG-PAD", "FTG-", "RW-")))
+    assert "settlement improvement factor" in inp.soil_layers.source
