@@ -1,0 +1,459 @@
+"""Quick start: a few questions -> a complete input with every default sourced, then the safe option.
+
+Every value this module fills in carries its basis:
+  * city -> seismic zone (IS 1893 (Part 1):2016 list of towns; the 2025 revision was withdrawn in March 2026)
+            and basic wind speed (IS 875 (Part 3):2015, Annex A as substituted by Amendment 2, June 2020);
+  * seismic coefficients Ai, Ac by API 650 Annex E for sites outside the USA (E.4.3: Ss = 2.5 Sp, S1 = 1.25 Sp;
+    Q = 1, K = 1.5, TL = 4 s; Fa, Fv from Tables E-1, E-2; Rwi, Rwc from Table E-4);
+  * wind factors k1, k2 from IS 875-3 Tables 1 and 2; Kd = Ka = Kc = 1.0 (no reduction, conservative);
+  * tank shell by the API 650 one-foot method (5.6.3.2) with the material's allowable stresses (5.6.2.1:
+    Sd = min(2/3 Fy, 2/5 Fu), St = min(3/4 Fy, 3/7 Fu)) and the minimum thicknesses of 5.6.1.1; bottom 6 mm
+    (5.4.1); roof plates 5 mm (5.10.2.2) - only when the vendor weights are not given;
+  * soil without a report: presumptive safe bearing capacity of IS 1904:1986 Table 1 and the lower bound of the
+    typical elastic modulus range of USACE EM 1110-1-1904 Table D-3 - flagged as presumptive;
+  * concrete, steel, load factors and criteria from IS 456, IS 3370, API 650 and the project tender values.
+Values entered by the user always win over these defaults.
+"""
+from __future__ import annotations
+
+import bisect
+import math
+from typing import Any, Optional
+
+from .advisor import advise
+from .run import DesignInput
+
+G_ACC = 9.80665
+
+# ------------------------------------------------------------------ cities
+# Zone: IS 1893 (Part 1):2016 list of important towns (as published by BIS / MoES).
+# Vb: IS 875 (Part 3):2015 Annex A, substituted by Amendment No. 2 (June 2020).
+CITIES: dict[str, dict[str, Any]] = {
+    "Agra": {"zone": "III", "vb": 47}, "Ahmedabad": {"zone": "III", "vb": 39}, "Ajmer": {"zone": "II", "vb": 47},
+    "Allahabad (Prayagraj)": {"zone": "II"}, "Almora": {"zone": "IV", "vb": 39}, "Ambala": {"zone": "IV"},
+    "Amritsar": {"zone": "IV", "vb": 50}, "Asansol": {"zone": "III", "vb": 47}, "Aurangabad": {"zone": "II", "vb": 39},
+    "Bahraich": {"zone": "IV", "vb": 50}, "Bengaluru": {"zone": "II", "vb": 33}, "Barauni": {"zone": "IV", "vb": 47},
+    "Bareilly": {"zone": "III", "vb": 50}, "Belagavi": {"zone": "III"}, "Bhatinda": {"zone": "III", "vb": 47},
+    "Bhilai": {"zone": "II", "vb": 44}, "Bhopal": {"zone": "II", "vb": 47}, "Bhubaneswar": {"zone": "III", "vb": 50},
+    "Bhuj": {"zone": "V", "vb": 50}, "Bijapur": {"zone": "III"}, "Bikaner": {"zone": "III", "vb": 47},
+    "Bokaro": {"zone": "III", "vb": 39}, "Bulandshahr": {"zone": "IV"}, "Burdwan": {"zone": "III"},
+    "Chandigarh": {"zone": "IV", "vb": 50}, "Chennai": {"zone": "III", "vb": 50}, "Chitradurga": {"zone": "II"},
+    "Coimbatore": {"zone": "III", "vb": 39}, "Cuddalore": {"zone": "III"}, "Cuttack": {"zone": "III", "vb": 50},
+    "Darbhanga": {"zone": "V", "vb": 47}, "Darjeeling": {"zone": "IV", "vb": 47}, "Dehradun": {"zone": "IV", "vb": 39},
+    "Delhi": {"zone": "IV", "vb": 50}, "Dharmapuri": {"zone": "III"}, "Dharwad": {"zone": "III"},
+    "Durgapur": {"zone": "III", "vb": 47}, "Gangtok": {"zone": "IV", "vb": 47}, "Gaya": {"zone": "III", "vb": 39},
+    "Goa (Panaji)": {"zone": "III", "vb": 39}, "Gorakhpur": {"zone": "IV", "vb": 47}, "Gulbarga": {"zone": "II"},
+    "Guwahati": {"zone": "V", "vb": 50}, "Hyderabad": {"zone": "II", "vb": 44}, "Imphal": {"zone": "V", "vb": 44},
+    "Jabalpur": {"zone": "III", "vb": 39}, "Jaipur": {"zone": "II", "vb": 47}, "Jamshedpur": {"zone": "II", "vb": 47},
+    "Jhansi": {"zone": "II", "vb": 47}, "Jodhpur": {"zone": "II", "vb": 47}, "Jorhat": {"zone": "V"},
+    "Kakrapar": {"zone": "III"}, "Kalpakkam": {"zone": "III"}, "Kanchipuram": {"zone": "III"},
+    "Kanpur": {"zone": "III", "vb": 47}, "Karwar": {"zone": "III"}, "Kochi": {"zone": "III"},
+    "Kohima": {"zone": "V", "vb": 44}, "Kolkata": {"zone": "III", "vb": 50}, "Kota": {"zone": "II"},
+    "Kozhikode (Calicut)": {"zone": "III", "vb": 39}, "Kurnool": {"zone": "II", "vb": 39}, "Lucknow": {"zone": "III", "vb": 50},
+    "Ludhiana": {"zone": "IV", "vb": 50}, "Madurai": {"zone": "II", "vb": 39}, "Mandi": {"zone": "V", "vb": 39},
+    "Mangaluru": {"zone": "III", "vb": 39}, "Monghyr": {"zone": "IV"}, "Moradabad": {"zone": "IV", "vb": 50},
+    "Mumbai": {"zone": "III", "vb": 44}, "Mysuru": {"zone": "II", "vb": 33}, "Nagarjunasagar": {"zone": "II"},
+    "Nagpur": {"zone": "II", "vb": 44}, "Nainital": {"zone": "IV", "vb": 47}, "Nashik": {"zone": "III", "vb": 39},
+    "Nellore": {"zone": "III", "vb": 50}, "Osmanabad": {"zone": "III"}, "Patiala": {"zone": "III", "vb": 50},
+    "Patna": {"zone": "IV", "vb": 47}, "Pilibhit": {"zone": "IV"}, "Puducherry": {"zone": "II", "vb": 50},
+    "Port Blair": {"zone": "V", "vb": 44}, "Pune": {"zone": "III", "vb": 39}, "Raipur": {"zone": "II", "vb": 44},
+    "Rajkot": {"zone": "III", "vb": 39}, "Ranchi": {"zone": "II", "vb": 39}, "Roorkee": {"zone": "IV", "vb": 50},
+    "Rourkela": {"zone": "II", "vb": 39}, "Sadiya": {"zone": "V"}, "Salem": {"zone": "III"},
+    "Shimla": {"zone": "IV", "vb": 39}, "Sironj": {"zone": "II"}, "Solapur": {"zone": "III"},
+    "Srinagar": {"zone": "V", "vb": 39}, "Surat": {"zone": "III", "vb": 44}, "Tarapur": {"zone": "III"},
+    "Tezpur": {"zone": "V"}, "Thane": {"zone": "III"}, "Thanjavur": {"zone": "II"},
+    "Thiruvananthapuram": {"zone": "III", "vb": 39}, "Tiruchirappalli": {"zone": "II", "vb": 47},
+    "Tiruvannamalai": {"zone": "III"}, "Udaipur": {"zone": "II", "vb": 47}, "Vadodara": {"zone": "III", "vb": 39},
+    "Varanasi": {"zone": "III", "vb": 47}, "Vellore": {"zone": "III"}, "Vijayawada": {"zone": "III", "vb": 50},
+    "Visakhapatnam": {"zone": "II", "vb": 50},
+}
+ZONE_Z = {"II": 0.10, "III": 0.16, "IV": 0.24, "V": 0.36}         # IS 1893 (Part 1):2016 Table 3
+WIND_SPEEDS = [33, 39, 44, 47, 50, 55]                            # IS 875-3 Fig. 1 zones
+
+# ------------------------------------------------------------------ tables
+_SS = [0.25, 0.5, 0.75, 1.0, 1.25]
+_S1 = [0.1, 0.2, 0.3, 0.4, 0.5]
+FA = {"A": [0.8] * 5, "B": [1.0] * 5, "C": [1.2, 1.2, 1.1, 1.0, 1.0], "D": [1.6, 1.4, 1.2, 1.1, 1.0],
+      "E": [2.5, 1.7, 1.2, 0.9, 0.9]}                              # API 650 Table E-1
+FV = {"A": [0.8] * 5, "B": [1.0] * 5, "C": [1.7, 1.6, 1.5, 1.4, 1.3], "D": [2.4, 2.0, 1.8, 1.6, 1.5],
+      "E": [3.5, 3.2, 2.8, 2.4, 2.4]}                              # API 650 Table E-2
+K1_100 = {33: 1.05, 39: 1.06, 44: 1.07, 47: 1.07, 50: 1.08, 55: 1.08}   # IS 875-3 Table 1, 100-year life
+K2 = {1: [(10, 1.05), (15, 1.09), (20, 1.12), (30, 1.15), (50, 1.20)],  # IS 875-3 Table 2
+      2: [(10, 1.00), (15, 1.05), (20, 1.07), (30, 1.12), (50, 1.17)],
+      3: [(10, 0.91), (15, 0.97), (20, 1.01), (30, 1.06), (50, 1.12)],
+      4: [(10, 0.80), (15, 0.80), (20, 0.80), (30, 0.97), (50, 1.10)]}
+IMPORTANCE = {"I": 1.0, "II": 1.25, "III": 1.5}                    # API 650 E.5.1.2 (Seismic Use Group)
+MATERIALS = {"IS 2062 E250": (250.0, 410.0), "ASTM A36": (250.0, 400.0), "ASTM A516 Gr 70": (260.0, 485.0)}
+PRODUCTS = {"Water": 1000.0, "Acetic acid (glacial)": 1049.0, "Diesel / HSD": 850.0, "Petrol / gasoline": 740.0,
+            "Crude oil": 870.0, "Other (enter density)": None}
+# IS 1904:1986 Table 1 presumptive SBC (kPa); Es = lower bound of USACE EM 1110-1-1904 Table D-3 (tsf x 95.76)
+SOILS = {
+    "Hard / stiff clay (dry, in deep bed)": dict(sbc=440, es=500 * 95.76, nu=0.4, g=19, site="D", cohesive=True, eq="B"),
+    "Medium clay (indented by thumbnail)": dict(sbc=245, es=200 * 95.76, nu=0.4, g=18, site="D", cohesive=True, eq="B"),
+    "Moist clay / sand-clay mix (thumb pressure)": dict(sbc=150, es=200 * 95.76, nu=0.4, g=18, site="D", cohesive=True, eq="C"),
+    "Soft clay (moderate thumb pressure)": dict(sbc=100, es=50 * 95.76, nu=0.4, g=17, site="E", cohesive=True, eq="C"),
+    "Very soft clay (thumb penetrates)": dict(sbc=50, es=5 * 95.76, nu=0.45, g=16, site="E", cohesive=True, eq="C"),
+    "Compact gravel / sand and gravel": dict(sbc=440, es=1000 * 95.76, nu=0.3, g=20, site="D", cohesive=False, eq="B"),
+    "Dense coarse sand (compact, dry)": dict(sbc=440, es=250 * 95.76, nu=0.3, g=19, site="D", cohesive=False, eq="B"),
+    "Medium sand": dict(sbc=245, es=250 * 95.76, nu=0.3, g=18, site="D", cohesive=False, eq="B"),
+    "Fine / silty or loose sand": dict(sbc=150, es=100 * 95.76, nu=0.3, g=17, site="E", cohesive=False, eq="C"),
+}
+EQ_INCREASE = {"A": 1.5, "B": 1.25, "C": 1.0}                    # IS 1893 (Part 1):2016 6.3.5.2, Table 1
+EQ_FOR_REPORT = {"Rock / very dense soil (N > 50)": "A", "Stiff soil (N 15-50)": "B", "Soft soil (N < 15)": "C"}
+SITE_FOR_REPORT = {"Rock / very dense soil (N > 50)": "C", "Stiff soil (N 15-50)": "D", "Soft soil (N < 15)": "E"}
+
+
+def _interp(xs: list[float], ys: list[float], x: float) -> float:
+    if x <= xs[0]:
+        return ys[0]
+    if x >= xs[-1]:
+        return ys[-1]
+    i = bisect.bisect_right(xs, x) - 1
+    return ys[i] + (ys[i + 1] - ys[i]) * (x - xs[i]) / (xs[i + 1] - xs[i])
+
+
+def seismic(Z: float, site: str, I: float, D: float, HL: float, anchored: bool = True) -> dict:
+    """API 650 Annex E coefficients for a site defined by a peak ground acceleration Sp (= Z, IS 1893)."""
+    Sp = Z
+    Ss, S1 = 2.5 * Sp, 1.25 * Sp
+    Fa, Fv = _interp(_SS, FA[site], Ss), _interp(_S1, FV[site], S1)
+    So = 0.4 * Ss
+    Q, K, TL = 1.0, 1.5, 4.0
+    Rwi, Rwc = (4.0, 2.0) if anchored else (3.5, 2.0)
+    Ai = max(2.5 * Q * Fa * So * I / Rwi, 0.007)
+    Ts = Fv * S1 / (Fa * Ss)
+    Ks = 0.578 / math.sqrt(math.tanh(3.68 * HL / D))
+    Tc = 1.8 * Ks * math.sqrt(D)
+    if Tc <= TL:
+        Ac = 2.5 * K * Q * Fa * So * (Ts / Tc) * I / Rwc
+    else:
+        Ac = 2.5 * K * Q * Fa * So * (Ts * TL / Tc ** 2) * I / Rwc
+    Ac = min(Ac, Ai)
+    return {"Sp": Sp, "Ss": Ss, "S1": S1, "Fa": Fa, "Fv": Fv, "So": So, "Rwi": Rwi, "Rwc": Rwc, "Ai": Ai, "Ac": Ac,
+            "Ts": Ts, "Tc": Tc}
+
+
+def k2_at(category: int, h: float) -> float:
+    pts = K2[category]
+    return _interp([p[0] for p in pts], [p[1] for p in pts], h)
+
+
+def shell_courses(D: float, H: float, HL: float, G: float, material: str, course_h: float = 2.5) -> list[dict]:
+    """API 650 one-foot method, CA 0, rounded up to whole mm."""
+    Fy, Fu = MATERIALS[material]
+    Sd, St = min(2 / 3 * Fy, 2 / 5 * Fu), min(3 / 4 * Fy, 3 / 7 * Fu)
+    tmin = 5.0 if D < 15 else 6.0 if D < 36 else 8.0 if D <= 60 else 10.0
+    rows, z = [], 0.0
+    n = math.ceil(H / course_h - 1e-9)
+    for i in range(n):
+        h = min(course_h, H - z)
+        Hc = HL - z
+        td = 4.9 * D * (Hc - 0.3) * G / Sd if Hc > 0.3 else 0.0
+        tt = 4.9 * D * (Hc - 0.3) / St if Hc > 0.3 else 0.0
+        t = math.ceil(max(td, tt, tmin) - 1e-9)
+        rows.append({"height_m": round(h, 3), "thickness_mm": float(t), "ca_mm": 0})
+        z += h
+    return rows
+
+
+def anchor_tensile_area(d_mm: float) -> float:
+    pitch = {24: 3.0, 30: 3.5, 36: 4.0, 42: 4.5, 48: 5.0, 56: 5.5, 64: 6.0}[int(d_mm)]
+    return math.pi / 4 * (d_mm - 0.9382 * pitch) ** 2
+
+
+# ------------------------------------------------------------------ questions
+def questions() -> dict:
+    return {
+        "cities": sorted(CITIES), "zones": list(ZONE_Z), "wind_speeds": WIND_SPEEDS,
+        "products": list(PRODUCTS), "soils": list(SOILS), "site_classes": list(SITE_FOR_REPORT),
+        "materials": list(MATERIALS),
+        "items": [
+            {"key": "city", "q": "City / nearest town", "kind": "city"},
+            {"key": "zone", "q": "Seismic zone (only if the city is not listed)", "kind": "choice", "choices": list(ZONE_Z)},
+            {"key": "vb", "q": "Basic wind speed, m/s (only if the city is not listed)", "kind": "choice",
+             "choices": [str(v) for v in WIND_SPEEDS]},
+            {"key": "coast", "q": "Within 60 km of a cyclone-prone coast?", "kind": "choice", "choices": ["No", "Yes"],
+             "default": "No"},
+            {"key": "terrain", "q": "Surroundings", "kind": "choice", "default": "Open country (category 2)",
+             "choices": ["Sea coast / flat open land (category 1)", "Open country (category 2)",
+                         "Industrial area / suburbs (category 3)", "City centre (category 4)"]},
+            {"key": "D", "q": "Tank diameter", "unit": "m", "kind": "number"},
+            {"key": "H", "q": "Shell height", "unit": "m", "kind": "number"},
+            {"key": "HL", "q": "Maximum liquid height (empty = shell height - 1 m)", "unit": "m", "kind": "number"},
+            {"key": "product", "q": "Stored product", "kind": "choice", "choices": list(PRODUCTS), "default": "Water"},
+            {"key": "rho", "q": "Product density (only for 'Other')", "unit": "kg/m3", "kind": "number"},
+            {"key": "roof", "q": "Roof", "kind": "choice", "choices": ["cone", "dome", "floating"], "default": "cone"},
+            {"key": "pressure", "q": "Design internal pressure (empty = atmospheric)", "unit": "kPa", "kind": "number"},
+            {"key": "hazard", "q": "Contents", "kind": "choice", "default": "Hazardous / large release (SUG II)",
+             "choices": ["Ordinary (SUG I)", "Hazardous / large release (SUG II)", "Essential / toxic (SUG III)"]},
+            {"key": "life", "q": "Design life", "kind": "choice", "choices": ["50 years", "100 years"],
+             "default": "100 years"},
+            {"key": "report", "q": "Do you have a soil report?", "kind": "choice", "choices": ["No", "Yes"],
+             "default": "No"},
+            {"key": "soil", "q": "Soil at founding level (no report)", "kind": "choice", "choices": list(SOILS)},
+            {"key": "sbc", "q": "Net safe bearing capacity from the report", "unit": "kPa", "kind": "number"},
+            {"key": "es", "q": "Soil elastic modulus from the report", "unit": "kPa", "kind": "number"},
+            {"key": "site", "q": "Soil stiffness (report)", "kind": "choice", "choices": list(SITE_FOR_REPORT)},
+            {"key": "gwt", "q": "Groundwater", "kind": "choice", "default": "Shallow (at ground level)",
+             "choices": ["Shallow (at ground level)", "Deep (more than 5 m down)"]},
+            {"key": "pad", "q": "Top of tank pad above ground", "unit": "m", "kind": "number", "default": 1.0},
+            {"key": "Df", "q": "Founding depth below ground", "unit": "m", "kind": "number", "default": 1.0},
+            {"key": "material", "q": "Shell steel (used only if vendor weights are empty)", "kind": "choice",
+             "choices": list(MATERIALS), "default": "IS 2062 E250"},
+            {"key": "empty_t", "q": "Vendor empty weight (optional)", "unit": "t", "kind": "number"},
+            {"key": "operating_t", "q": "Vendor operating weight (optional)", "unit": "t", "kind": "number"},
+            {"key": "hydrotest_t", "q": "Vendor hydrotest weight (optional)", "unit": "t", "kind": "number"},
+            {"key": "piles", "q": "Pile data available? (else piled options are skipped)", "kind": "choice",
+             "choices": ["No", "Yes"], "default": "No"},
+            {"key": "pile_dia", "q": "Pile diameter", "unit": "m", "kind": "number"},
+            {"key": "pile_length", "q": "Pile length", "unit": "m", "kind": "number"},
+            {"key": "pile_comp", "q": "Safe compression per pile", "unit": "kN", "kind": "number"},
+            {"key": "pile_tension", "q": "Safe tension per pile", "unit": "kN", "kind": "number"},
+            {"key": "pile_lateral", "q": "Safe lateral load per pile", "unit": "kN", "kind": "number"},
+            {"key": "pile_settlement", "q": "Pile settlement at safe load", "unit": "mm", "kind": "number"},
+        ],
+    }
+
+
+# ------------------------------------------------------------------ build
+def _num(a: dict, k: str) -> Optional[float]:
+    v = a.get(k)
+    if v in (None, ""):
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
+    """Answers -> design input. Returns (input, defaults table, notes)."""
+    a = answers
+    out: dict[str, dict] = {}
+    table: list[dict] = []
+    notes: list[str] = []
+
+    def put(k: str, v, basis: str, group: str, label: Optional[str] = None, unit: str = ""):
+        out[k] = {"value": v, "verified": False, "source": f"Quick start: {basis}"}
+        table.append({"group": group, "key": k, "label": label or k, "value": v, "unit": unit, "basis": basis})
+
+    # ---- site
+    city = a.get("city") or ""
+    c = CITIES.get(city, {})
+    zone = c.get("zone") or a.get("zone")
+    vb = c.get("vb") or _num(a, "vb")
+    if not zone:
+        raise ValueError("Pick a listed city or give the seismic zone")
+    if not vb:
+        raise ValueError(f"{city or 'This site'} is not in the IS 875 Annex A list: pick the basic wind speed from Fig. 1")
+    Z = ZONE_Z[zone]
+    D, H = _num(a, "D"), _num(a, "H")
+    if not D or not H:
+        raise ValueError("Give the tank diameter and shell height")
+    HL = _num(a, "HL") or max(H - 1.0, 0.5 * H)
+    prod = a.get("product") or "Water"
+    rho = _num(a, "rho") if PRODUCTS.get(prod) is None else PRODUCTS[prod]
+    if not rho:
+        raise ValueError("Give the product density")
+    G = rho / 1000.0
+    roof = a.get("roof") or "cone"
+    p = _num(a, "pressure") or 0.0
+    hazard = a.get("hazard") or "Hazardous / large release (SUG II)"
+    sug = "III" if "III" in hazard else "II" if "II" in hazard else "I"
+    I = IMPORTANCE[sug]
+    report = (a.get("report") or "No") == "Yes"
+
+    T = "Tank and loads"
+    put("D", D, "your answer", T, "Tank diameter", "m")
+    put("H_shell", H, "your answer", T, "Shell height", "m")
+    put("HL", HL, "your answer" if _num(a, "HL") else "shell height - 1 m (freeboard)", T, "Maximum liquid height", "m")
+    put("rho", rho, "your answer" if PRODUCTS.get(prod) is None else f"typical density of {prod.lower()}; enter the "
+        "data-sheet value", T, "Product density", "kg/m3")
+    put("HL_hydro", HL, "API 650 7.3.6: hydrotest to the design liquid level", T, "Hydrotest water height", "m")
+    put("design_pressure", p, "your answer" if _num(a, "pressure") else "atmospheric tank", T, "Design internal pressure", "kPa")
+    put("uplift_mds", round(p * math.pi * D * D / 4, 1), "internal pressure x roof area (no tender uplift given)", T,
+        "Design uplift", "kN")
+    put("roof_type", roof, "your answer", T, "Roof type")
+    put("steel_gamma", round(7850 * G_ACC / 1000, 2), "steel 7850 kg/m3", T, "Steel unit weight", "kN/m3")
+    put("E_steel", 200000.0, "carbon steel", T, "Steel modulus", "MPa")
+    mat = a.get("material") or "IS 2062 E250"
+    Fy = MATERIALS[mat][0]
+    courses = shell_courses(D, H, HL, G, mat)
+    put("bottom_plate_t", 6.0, "API 650 5.4.1 minimum bottom plate", T, "Bottom plate thickness", "mm")
+    put("bottom_plate_dia", round(D + 0.1, 3), "50 mm projection beyond the shell", T, "Bottom plate diameter", "m")
+    put("annular_t", 6.0, "taken equal to the bottom plate (conservative for anchorage)", T,
+        "Plate thickness under the shell", "mm")
+    put("annular_Fy", Fy, f"{mat} yield strength", T, "Annular plate yield strength", "MPa")
+    gs = 7850 * G_ACC / 1000
+    if roof == "floating":
+        Wr, rise = 1.0, 0.0
+        roof_note = "floating roof rides on the product, not on the shell"
+        put("roof_slope", 0.0, "floating roof", T, "Roof slope")
+    else:
+        slope = 1 / 16 if roof == "cone" else 0.0
+        rise = D / 2 * slope if roof == "cone" else 0.134 * D
+        area = math.pi * (D / 2) * math.hypot(D / 2, rise) if roof == "cone" else math.pi * ((D / 2) ** 2 + rise ** 2)
+        Wr = area * 0.005 * gs
+        roof_note = "5 mm roof plates (API 650 5.10.2.2); roof structure not included: enter the vendor roof weight"
+        put("roof_slope", round(slope, 4), "API 650 5.10.4.1 supported cone roof 1:16" if roof == "cone" else
+            "dome (slope not used)", T, "Roof slope")
+    put("roof_weight", round(Wr, 1), roof_note, T, "Roof weight", "kN")
+    put("roof_cg", round(H + rise / 3, 2), "shell height + roof rise / 3", T, "Roof centre of gravity", "m")
+    shell_kN = sum(math.pi * D * r["height_m"] * r["thickness_mm"] / 1000 * gs for r in courses)
+    bottom_kN = math.pi / 4 * (D + 0.1) ** 2 * 0.006 * gs
+    empty_est = (shell_kN + bottom_kN + Wr) * 1000 / G_ACC / 1000
+    prod_t = math.pi / 4 * D * D * HL * rho / 1000
+    water_t = math.pi / 4 * D * D * HL * 1.0
+    for k, est, lab in (("empty_t", empty_est, "Empty weight"), ("operating_t", empty_est + prod_t, "Operating weight"),
+                        ("hydrotest_t", empty_est + water_t, "Hydrotest weight")):
+        v = _num(a, k)
+        put(k, round(v if v else est, 1), "vendor (your answer)" if v else
+            "estimate: shell by the API 650 one-foot method + bottom + roof plates (+ liquid)", T, lab, "t")
+    if not _num(a, "empty_t"):
+        notes.append(f"Tank weights are estimates (shell {shell_kN:.0f} kN, bottom {bottom_kN:.0f} kN, roof {Wr:.0f} kN). "
+                     "Use the vendor's weights when available.")
+
+    # ---- seismic
+    S = "Seismic and wind"
+    site = SITE_FOR_REPORT.get(a.get("site") or "", "D") if report else SOILS.get(a.get("soil") or "", {}).get("site", "D")
+    s = seismic(Z, site, I, D, HL, anchored=True)
+    put("Ai", round(s["Ai"], 4), f"API 650 E.4.6.1: 2.5 Q Fa So I/Rwi; zone {zone} Z = {Z} (IS 1893-1:2016) as Sp, "
+        f"Ss = 2.5 Sp, S1 = 1.25 Sp (E.4.3), site class {site} Fa = {s['Fa']:.2f}, SUG {sug} I = {I}, Rwi = {s['Rwi']} "
+        f"(anchored, Table E-4), Q = 1", S, "Impulsive acceleration Ai")
+    put("Ac", round(s["Ac"], 4), f"API 650 E.4.6.1: Tc = {s['Tc']:.2f} s, Ts = {s['Ts']:.2f} s, TL = 4 s, K = 1.5, "
+        f"Fv = {s['Fv']:.2f}, Rwc = 2", S, "Convective acceleration Ac")
+    put("Av", 0.0, "API 650 E.6.1.3: vertical acceleration only when specified by the purchaser", S, "Vertical acceleration Av")
+    notes.append(f"Seismic: zone {zone} Z = {Z} is used as the peak ground acceleration Sp (conservative; Z/2 is the "
+                 "design-basis level). Ai is taken on the constant-acceleration plateau, the usual case for steel tanks.")
+    life100 = (a.get("life") or "100 years").startswith("100")
+    k1 = K1_100[int(vb)] if life100 else 1.0
+    cat = {"1": 1, "2": 2, "3": 3, "4": 4}[next(ch for ch in (a.get("terrain") or "category 2") if ch.isdigit())] \
+        if a.get("terrain") else 2
+    put("Vb", float(vb), f"IS 875-3 Annex A (Amd. 2, 2020): {city}" if c.get("vb") else "your answer (IS 875-3 Fig. 1)",
+        S, "Basic wind speed", "m/s")
+    put("k1", k1, f"IS 875-3 Table 1, {'100' if life100 else '50'}-year design life", S, "Risk coefficient k1")
+    put("k2", round(k2_at(cat, H), 3), f"IS 875-3 Table 2, terrain category {cat} at {H:g} m", S, "Terrain factor k2")
+    put("k3", 1.0, "flat site (IS 875-3 6.3.3, slope < 3 deg)", S, "Topography factor k3")
+    coast = (a.get("coast") or "No") == "Yes"
+    put("k4", 1.15 if coast else 1.0, "IS 875-3 6.3.4: industrial structure in a cyclonic region" if coast else
+        "IS 875-3 6.3.4: not in a cyclonic region", S, "Cyclonic factor k4")
+    for k, lab in (("Kd", "Directionality factor Kd"), ("Ka", "Area averaging factor Ka"), ("Kc", "Combination factor Kc")):
+        put(k, 1.0, "no reduction taken (conservative)", S, lab)
+    put("Cf", 0.8, "force coefficient for a short cylinder as used in the project workbook (confirm with IS 875-3 Table 25)",
+        S, "Force coefficient Cf")
+
+    # ---- soil
+    O = "Soil"
+    gwt = 0.0 if (a.get("gwt") or "Shallow").startswith("Shallow") else 10.0
+    put("gwt_depth", gwt, "your answer" + (" (water at ground level)" if gwt == 0 else " (deep)"), O,
+        "Groundwater depth", "m")
+    if report:
+        sbc, es = _num(a, "sbc"), _num(a, "es")
+        if not sbc or not es:
+            raise ValueError("Give the SBC and the soil modulus from the report, or answer 'No' to the soil report")
+        put("sbc_net", sbc, "soil report (your answer)", O, "Net safe bearing capacity", "kPa")
+        put("sbc_basis", "presumptive (IS 1904)", "soil report value: IS 6403 cross-check needs c and phi", O, "SBC basis")
+        put("Es", es, "soil report (your answer)", O, "Soil elastic modulus", "kPa")
+        put("nu", 0.35, "typical soil Poisson's ratio", O, "Poisson's ratio")
+        put("gamma_soil", 18.0, "typical", O, "Soil unit weight", "kN/m3")
+        put("gamma_sat", 20.0, "typical", O, "Saturated unit weight", "kN/m3")
+    else:
+        sname = a.get("soil")
+        if sname not in SOILS:
+            raise ValueError("Pick the soil type at founding level")
+        sd = SOILS[sname]
+        sbc = sd["sbc"] * (0.5 if (not sd["cohesive"] and gwt == 0.0) else 1.0)
+        put("sbc_net", sbc, f"IS 1904:1986 Table 1 presumptive value for {sname.lower()}"
+            + (", halved for water at the bearing level (Table 1 note)" if sbc < sd["sbc"] else ""), O,
+            "Net safe bearing capacity", "kPa")
+        put("sbc_basis", "presumptive (IS 1904)", "no soil report", O, "SBC basis")
+        put("Es", round(sd["es"]), "lower bound of the typical range, USACE EM 1110-1-1904 Table D-3", O,
+            "Soil elastic modulus", "kPa")
+        put("nu", sd["nu"], "typical for the soil type", O, "Poisson's ratio")
+        put("gamma_soil", float(sd["g"]), "typical for the soil type", O, "Soil unit weight", "kN/m3")
+        put("gamma_sat", float(sd["g"] + 1), "typical for the soil type", O, "Saturated unit weight", "kN/m3")
+        notes.append("Soil values are presumptive (no soil report). Get a soil investigation (IS 1892) before "
+                     "construction; bearing and settlement must be confirmed.")
+        if sd["cohesive"]:
+            notes.append("Clay: long-term consolidation settlement is not estimated without laboratory tests "
+                         "(Cc, e0) and can be larger than the immediate settlement shown.")
+    put("mu", 0.4, "API 650 E.7.6 friction coefficient for sliding", O, "Base friction coefficient")
+
+    # ---- build
+    B = "Levels, materials and anchors"
+    Df = _num(a, "Df") or 1.0
+    pad = _num(a, "pad") if _num(a, "pad") is not None else 1.0
+    put("Df", Df, "your answer" if _num(a, "Df") else "typical founding depth", B, "Founding depth", "m")
+    put("pad_Df", Df, "tank pad founded at the same depth", B, "Tank pad founding depth", "m")
+    put("fck", 30.0, "M30 (IS 456 Table 5, severe exposure)", B, "Concrete grade fck", "MPa")
+    put("fy", 500.0, "Fe 500 (IS 1786)", B, "Reinforcement fy", "MPa")
+    put("cover", 50.0, "IS 456 26.4.2.2: footings minimum 50 mm", B, "Clear cover", "mm")
+    put("gamma_c", 25.0, "IS 875 Part 1 reinforced concrete", B, "Concrete unit weight", "kN/m3")
+    put("nu_c", 0.2, "typical for concrete", B, "Concrete Poisson's ratio")
+    put("K_lateral", 0.5, "at-rest pressure coefficient (1 - sin 30 deg)", B, "Lateral pressure coefficient")
+    put("rw_tension_basis", "uncracked (IS 3370)", "IS 3370 liquid-retaining practice", B, "Ringwall hoop basis")
+    put("sigma_ct_allow", 1.5, "IS 3370-2 Table 1, M30 direct tension", B, "Permissible direct tension", "MPa")
+    put("bolt_circle", round(D + 0.3, 3), "anchor chairs 150 mm outside the shell", B, "Anchor bolt circle", "m")
+    put("anchor_dia", 48.0, "M48 anchor bolts", B, "Anchor bolt diameter", "mm")
+    At = anchor_tensile_area(48)
+    put("anchor_allow", round(0.8 * 250 * At / 1000, 1), f"API 650 Table 5.21: 0.8 Fy x tensile area "
+        f"({At:.0f} mm2), Fy 250 MPa bolts", B, "Allowable tension per anchor", "kN")
+    put("concrete_condition", "cracked", "ACI 318 17.6.2.5 default (conservative)", B, "Concrete at anchors")
+    put("lf_anchor", 1.43, "API 650 Annex E forces are allowable-stress level: x 1/0.7 to strength level for ACI 318",
+        B, "Anchor load factor for ACI 318")
+    put("pcc_t", 0.1, "100 mm PCC blinding", B, "PCC thickness", "m")
+    put("pcc_offset", 0.1, "100 mm beyond the concrete", B, "PCC projection", "m")
+    put("work_space", 0.6, "600 mm working space", B, "Excavation working space", "m")
+    put("lap_percent", 5.0, "lap allowance on circumferential bars", B, "Lap allowance", "%")
+
+    C = "Criteria"
+    put("limit_centre", 150.0, "project tender limit (C215-000-81-41-EDB-0001 cl. 4.1)", C, "Settlement limit, centre", "mm")
+    put("limit_edge", 40.0, "project tender limit (C215-000-81-41-EDB-0001 cl. 4.1)", C, "Settlement limit, edge", "mm")
+    put("limit_diff", round(D, 1), "D / 1000 (in mm with D in m), project tender", C, "Differential limit", "mm")
+    put("lf_static", 1.5, "IS 456 Table 18 (DL + LL)", C, "Load factor DL + LL")
+    put("lf_seismic", 1.2, "IS 456 Table 18 (DL + LL + EL)", C, "Load factor DL + LL + EL")
+    eqt = EQ_FOR_REPORT.get(a.get("site") or "", "C") if report else SOILS[a["soil"]]["eq"]
+    put("seismic_bearing_increase", EQ_INCREASE[eqt], f"IS 1893 (Part 1):2016 Table 1, soil type {eqt} "
+        f"({ {'A': 'rock / hard', 'B': 'medium / stiff', 'C': 'soft'}[eqt]} soil)", C, "Bearing increase, seismic")
+    put("hydro_bearing_increase", 1.0, "no increase", C, "Bearing increase, hydrotest")
+    put("fs_bearing", 2.5, "IS 6403 usual factor of safety", C, "Factor of safety on bearing")
+    put("fs_overturning", 2.0, "API 650 E.6.2.3", C, "Required overturning ratio")
+    put("fs_uplift", 1.0, "weight at least equal to the design uplift", C, "Required factor against uplift")
+    put("fs_wind_sliding", 1.5, "usual factor against sliding", C, "Required factor against wind sliding")
+
+    if (a.get("piles") or "No") == "Yes":
+        Pg = "Piles"
+        for k, lab, unit in (("pile_dia", "Pile diameter", "m"), ("pile_length", "Pile length", "m"),
+                             ("pile_comp", "Safe compression per pile", "kN"),
+                             ("pile_tension", "Safe tension per pile", "kN"),
+                             ("pile_lateral", "Safe lateral load per pile", "kN"),
+                             ("pile_settlement", "Pile settlement at safe load", "mm")):
+            v = _num(a, k)
+            if v is None:
+                raise ValueError(f"Give the {lab.lower()} (or answer 'No' to pile data)")
+            put(k, v, "your answer (geotech / load test)", Pg, lab, unit)
+        put("pile_increase", 1.0, "no increase", Pg, "Pile capacity increase")
+
+    d = {"meta": {"project_name": a.get("project") or "New tank", "project_number": "", "tank_id": a.get("tank") or "TK-01",
+                  "revision": "Quick start", "method": "ringwall_strip",
+                  "method_notes": f"Quick start for {city or 'site'}: zone {zone}, Vb {vb:g} m/s, D {D:g} m x H {H:g} m.",
+                  "limits": {}},
+         "values": out,
+         "shell_courses": {"rows": courses, "verified": False,
+                           "source": f"Quick start: API 650 one-foot method, {mat}, 2.5 m courses, CA 0"},
+         "soil_layers": {"rows": [], "verified": False, "source": "Quick start: no layers (half-space settlement)"}}
+    inp = DesignInput.model_validate(d)
+    return inp, table, notes
+
+
+def quickstart(answers: dict, objective: str = "cost") -> dict:
+    try:
+        inp, table, notes = build(answers)
+    except (ValueError, KeyError) as e:
+        return {"ok": False, "message": str(e)}
+    top = _num(answers, "pad")
+    adv = advise(inp, 1.0 if top is None else top, objective)
+    safe = [o for o in adv.get("options", []) if o["status"] in ("safe", "tank")]
+    chosen = safe[0]["input"] if safe else inp.model_dump()
+    return {"ok": True, "input": inp.model_dump(), "chosen_input": chosen, "defaults": table, "notes": notes,
+            "advice": adv}

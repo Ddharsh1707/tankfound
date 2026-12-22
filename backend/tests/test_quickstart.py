@@ -1,0 +1,57 @@
+"""Quick start: city -> code values, defaults carry their source, safe option is found."""
+import pytest
+
+from tankfound.design.quickstart import CITIES, build, k2_at, quickstart, seismic, shell_courses
+
+
+def test_city_tables():
+    assert CITIES["Mumbai"] == {"zone": "III", "vb": 44}         # IS 1893-1:2016 list; IS 875-3 Annex A (Amd 2)
+    assert CITIES["Delhi"] == {"zone": "IV", "vb": 50}
+    assert CITIES["Bhuj"] == {"zone": "V", "vb": 50}
+    assert CITIES["Bengaluru"] == {"zone": "II", "vb": 33}
+
+
+def test_seismic_matches_project_workbook():
+    # workbook CAL-003 rev 00: zone III, site D, SUG III (I 1.5), self-anchored Rwi 3.5 -> Ai 0.2537
+    s = seismic(0.16, "D", 1.5, 27, 18, anchored=False)
+    assert s["Fa"] == pytest.approx(1.48) and s["Fv"] == pytest.approx(2.0)
+    assert s["Ai"] == pytest.approx(0.2537, abs=1e-4)
+
+
+def test_k2_and_shell():
+    assert k2_at(2, 10) == pytest.approx(1.00) and k2_at(2, 20) == pytest.approx(1.07)
+    assert k2_at(3, 25) == pytest.approx((1.01 + 1.06) / 2)
+    t = [r["thickness_mm"] for r in shell_courses(27, 20, 18, 1.0, "IS 2062 E250")]
+    assert t[0] > t[-1] and min(t) >= 6.0                       # API 650 5.6.1.1: 15 <= D < 36 m -> 6 mm
+
+
+def test_every_default_has_a_source_and_no_value_is_missing():
+    inp, table, notes = build({"city": "Mumbai", "D": 15, "H": 12, "product": "Diesel / HSD",
+                               "soil": "Medium sand", "gwt": "Deep (more than 5 m down)"})
+    assert all(v.source.startswith("Quick start: ") for v in inp.values.values())
+    assert all(row["basis"] for row in table)
+    vals = {k: v.value for k, v in inp.values.items()}
+    assert vals["Vb"] == 44 and vals["sbc_net"] == 245 and vals["sbc_basis"].startswith("presumptive")
+    assert vals["seismic_bearing_increase"] == 1.25                # IS 1893-1:2016 Table 1, medium soil
+    assert any("presumptive" in n for n in notes)
+
+
+def test_unlisted_city_needs_zone_and_wind():
+    with pytest.raises(ValueError):
+        build({"city": "", "D": 15, "H": 12, "soil": "Medium sand"})
+    inp, _, _ = build({"city": "", "zone": "IV", "vb": "47", "D": 15, "H": 12, "soil": "Medium sand"})
+    assert inp.values["Vb"].value == 47.0
+
+
+def test_report_values_win_over_presumptive():
+    inp, _, _ = build({"city": "Pune", "D": 15, "H": 12, "report": "Yes", "sbc": "300", "es": "40000",
+                       "site": "Stiff soil (N 15-50)"})
+    assert inp.values["sbc_net"].value == 300 and inp.values["Es"].value == 40000
+
+
+def test_quickstart_finds_a_foundation():
+    r = quickstart({"city": "Mumbai", "D": 15, "H": 12, "product": "Diesel / HSD",
+                    "soil": "Dense coarse sand (compact, dry)", "gwt": "Deep (more than 5 m down)"})
+    assert r["ok"]
+    assert any(o["status"] in ("safe", "tank") for o in r["advice"]["options"])
+    assert r["chosen_input"]["meta"]["method"] in ("ringwall", "ringwall_strip")

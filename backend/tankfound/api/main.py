@@ -57,10 +57,32 @@ def design_optimise_ep(inp: design_run.DesignInput, objective: str = "cost") -> 
     return r
 
 
+class SiteRequest(BaseModel):
+    params: dict
+    D: Optional[float] = None
+    HL: Optional[float] = None
+    H: Optional[float] = None
+
+
+@app.post("/design/site")
+def design_site_ep(req: SiteRequest) -> dict:
+    from ..design.site import site_defaults
+    try:
+        return site_defaults(req.params, req.D, req.HL, req.H)
+    except (KeyError, ValueError) as e:
+        raise HTTPException(422, f"site data incomplete: {e}")
+
+
 @app.post("/design/advise")
 def design_advise_ep(inp: design_run.DesignInput, top_above_fgl: Optional[float] = None, objective: str = "cost") -> dict:
     from ..design.advisor import advise
     return advise(inp, top_above_fgl, objective)
+
+
+@app.post("/design/quickstart")
+def design_quickstart_ep(answers: dict, objective: str = "cost") -> dict:
+    from ..design.quickstart import quickstart
+    return quickstart(answers, objective)
 
 
 @app.post("/design/report.pdf")

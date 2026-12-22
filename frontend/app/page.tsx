@@ -5,6 +5,7 @@ import { api, download, HOSTED, SUGGESTED_SOURCE } from "@/lib/api";
 import { onEngineProgress } from "@/lib/engine-browser";
 import { DocImport, OptimisePanel, Revisions } from "@/components/Extras";
 import { AdvisorPanel } from "@/components/Advisor";
+import { QuickStart } from "@/components/QuickStart";
 import { forMethod, type AutoResult, type DesignInput, type Geometry, type RunResult, type Schema, type Suggestion, type SuggestionOption } from "@/lib/types";
 import type { PartStatus } from "@/components/TankModel";
 
@@ -77,6 +78,7 @@ export default function Home({ initial }: { initial?: Snapshot } = {}) {
     hot?.snapshot?.(() => ({ input: input ?? undefined, tab }));
   }, [input, tab]);
 
+  const [quick, setQuick] = useState(false);
   const setInput = useCallback((f: (d: DesignInput) => DesignInput) => {
     setInputState((d) => (d ? f(d) : d)); setStale(true);
   }, []);
@@ -199,7 +201,10 @@ export default function Home({ initial }: { initial?: Snapshot } = {}) {
           <p className="mt-1 text-sm text-steel">{HOSTED ? "The Python engine runs inside your browser. The first visit loads about 25 MB (cached afterwards); this takes 10–40 seconds." : "Connecting…"}</p>
           {HOSTED && <pre className="num mt-3 whitespace-pre-wrap text-xs text-accent">{engineMsg}</pre>}
         </div>)) :
-        tab === "method" ? <><div className="mb-5"><AdvisorPanel schema={schema} input={input} setInput={setInput} labelOf={labelOf}
+        tab === "method" ? <>{(input.values.D?.value == null || quick) ? <div className="mb-5"><QuickStart schema={schema} labelOf={labelOf}
+            onUse={(inp) => { setQuick(false); setInputState(inp); run(inp); }} /></div> :
+            <div className="mb-3 flex justify-end"><Button kind="ghost" onClick={() => setQuick(true)}>Quick start a new tank from the city…</Button></div>}
+          <div className="mb-5"><AdvisorPanel schema={schema} input={input} setInput={setInput} labelOf={labelOf}
             onUse={(inp) => { setInputState(inp); run(inp); }} /></div><MethodStep schema={schema} input={input} setInput={setInput} />
           <div className="mt-5 flex justify-end"><Button onClick={() => setTab("inputs")}>Next: design inputs →</Button></div></> :
         tab === "inputs" ? <>{!HOSTED && <div className="mb-5"><DocImport input={input} onAccept={(items) => setInput((d) => {

@@ -49,7 +49,7 @@ QUESTIONS = [
     ]),
     ("site", "Seismic and wind", "From the design basis (IS 1893 / API 650 Annex E, IS 875 Part 3).", [
         ("Ai", "Impulsive spectral acceleration Ai", ALL), ("Ac", "Convective spectral acceleration Ac", ALL),
-        ("Av", "Vertical acceleration Av", ALL), ("Ci", "Coefficient Ci (API Fig. E-1)", ALL),
+        ("Av", "Vertical acceleration Av", ALL), ("Ci", "Coefficient Ci (API Fig. E-1, only for the impulsive period)", "optional"),
         ("Vb", "Basic wind speed", ALL), ("k1", "Risk coefficient k1", ALL), ("k2", "Terrain factor k2", ALL),
         ("k3", "Topography factor k3", ALL), ("k4", "Cyclonic importance factor k4", ALL),
         ("Kd", "Wind directionality factor Kd", ALL), ("Ka", "Area averaging factor Ka", ALL),
@@ -146,10 +146,13 @@ def unanswered(inp: DesignInput, top: Optional[float], method: Optional[str] = N
     miss = []
     if top is None and (method is None or method in ("ringwall_strip", "ringwall", "piled_ringwall")):
         miss.append("top_above_fgl")
+    natural = str(_val(inp, "sbc_basis") or "natural") == "natural"
     for _, _, _, items in QUESTIONS:
         for k, _, need in items:
             if need == "optional":
                 continue
+            if k in ("cohesion", "phi", "shear_mode") and not natural:
+                continue                      # only the IS 6403 check of a natural-ground SBC uses these
             if need == ALL or (method is not None and method in need):
                 if _val(inp, k) is None:
                     miss.append(k)
@@ -224,7 +227,7 @@ def _trial(inp: DesignInput, method: str, top: Optional[float]) -> DesignInput:
 def _blocking_nc(checks) -> list:
     return [c for c in checks if c.status.value == "NOT_CHECKED"
             and not (c.check_id == "BRG-SBC-SUPPORT" and not any(m.startswith("error:") for m in c.missing_inputs)
-                     and any("plate load test" in m for m in c.missing_inputs))]
+                     and any(("plate load test" in m or "soil investigation" in m) for m in c.missing_inputs))]
 
 
 def _fixes(inp: DesignInput) -> list[dict]:
@@ -301,6 +304,9 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
             opt.update(status="inputs", headline="Needs more input",
                        missing=sorted({x for c in nc for x in c.missing_inputs}),
                        reasons=[f"{c.name}: {'; '.join(c.missing_inputs)}" for c in nc][:6])
+        elif all(c.check_id in ("WIND-SLIDE", "SEIS-SLIDE") for c in fails):
+            opt.update(status="tank", headline="Foundation is safe; the tank must be held against sliding",
+                       reasons=[f"{c.name}: {c.demand:.4g} vs limit {c.capacity:.4g} {c.unit}" for c in fails])
         elif ground:
             opt.update(status="ground", headline="Structure works, but the ground does not",
                        reasons=[f"{c.name}: {c.demand:.4g} vs limit {c.capacity:.4g} {c.unit}" for c in
@@ -314,19 +320,23 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
             opt["reasons"].append("Tank sliding on its foundation by friction alone is not enough: the anchor bolts "
                                   "in shear or a shear key must be checked (not part of these checks)")
         options.append(opt)
-    order = {"safe": 0, "ground": 1, "inputs": 2, "no": 3}
+    order = {"safe": 0, "tank": 1, "ground": 2, "inputs": 3, "no": 4}
     options.sort(key=lambda o: (order[o["status"]], o.get("cost") if o.get("cost") is not None else 1e30))
     safe = [o for o in options if o["status"] == "safe"]
     if safe:
         b = safe[0]
         rec = (f"{b['label']} is the {'cheapest' if b.get('objective') == 'cost' else 'leanest'} safe option"
                + (f" ({len(safe) - 1} other safe option{'s' if len(safe) > 2 else ''} below)." if len(safe) > 1 else "."))
+    elif any(o["status"] == "tank" for o in options):
+        b = next(o for o in options if o["status"] == "tank")
+        rec = (f"{b['label']} works for every foundation check. Friction alone does not hold the empty tank against "
+               "sliding: design the anchor bolts for shear or add a shear key, or use the vendor's empty weight.")
     elif any(o["status"] == "ground" for o in options):
         rec = ("No option is safe on the present ground: bearing capacity or settlement fails. Improve the ground "
                "and re-enter the improved soil values, or enter pile data so the piled options can carry the load.")
     else:
         rec = "No option is safe yet. See the reasons under each method."
-    if not safe:
+    if not safe and not any(o["status"] == "tank" for o in options):
         sized = [o for o in options if o.get("counts")]
         if sized:
             c = min(sized, key=lambda o: o["counts"]["FAIL"])

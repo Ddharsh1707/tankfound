@@ -25,7 +25,7 @@ def presets():
     return out
 
 def call(op, payload, extra):
-    inp = DesignInput(**json.loads(payload)) if payload else None
+    inp = DesignInput(**json.loads(payload)) if payload and op != "quickstart" else None
     ex = json.loads(extra) if extra else {}
     if op == "schema": r = _schema.schema_dict()
     elif op == "presets": r = presets()
@@ -34,6 +34,12 @@ def call(op, payload, extra):
     elif op == "auto": r = auto_design(inp)
     elif op == "geometry": r = geometry(inp)
     elif op == "optimise": r = optimise(inp, ex.get("objective", "cost"))
+    elif op == "site":
+        from tankfound.design.site import site_defaults
+        r = site_defaults(ex["params"], ex.get("D"), ex.get("HL"), ex.get("H"))
+    elif op == "quickstart":
+        from tankfound.design.quickstart import quickstart
+        r = quickstart(json.loads(payload), ex.get("objective", "cost"))
     elif op == "advise":
         from tankfound.design.advisor import advise
         r = advise(inp, ex.get("top_above_fgl"), ex.get("objective", "cost"))

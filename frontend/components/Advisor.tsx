@@ -8,6 +8,7 @@ const ANSWER = "Advisor answer";
 
 const STATUS: Record<AdvisorOption["status"], { label: string; cls: string }> = {
   safe: { label: "SAFE", cls: "bg-pass-bg text-pass" },
+  tank: { label: "FOUNDATION SAFE", cls: "bg-review-bg text-review" },
   ground: { label: "GROUND FAILS", cls: "bg-fail-bg text-fail" },
   inputs: { label: "NEEDS INPUT", cls: "bg-nc-bg text-nc" },
   no: { label: "NOT SAFE", cls: "bg-fail-bg text-fail" },
@@ -123,14 +124,14 @@ export function AdvisorPanel({ schema, input, setInput, onUse, labelOf }: {
   );
 }
 
-function AdvisorResults({ res, onUse, labelOf }: { res: AdvisorResult; onUse: (inp: DesignInput) => void; labelOf: (k: string) => string }) {
+export function AdvisorResults({ res, onUse, labelOf }: { res: AdvisorResult; onUse: (inp: DesignInput) => void; labelOf: (k: string) => string }) {
   if (!res.ready) {
     return <p className="mt-3 text-sm text-fail">{res.message} Missing: {(res.missing ?? []).map(labelOf).join(", ")}.</p>;
   }
   const unit = res.options.find((o) => o.objective)?.objective === "cost" ? "INR" : "m³ concrete";
   return (
     <div className="mt-4 space-y-3">
-      <p className={`rounded-md border px-4 py-3 text-sm ${res.options.some((o) => o.status === "safe") ? "border-pass bg-pass-bg" : "border-fail bg-fail-bg"}`}>
+      <p className={`rounded-md border px-4 py-3 text-sm ${res.options.some((o) => o.status === "safe") ? "border-pass bg-pass-bg" : res.options.some((o) => o.status === "tank") ? "border-review bg-review-bg" : "border-fail bg-fail-bg"}`}>
         <b>{res.recommendation}</b> <span className="text-steel">{res.note} ({res.seconds} s)</span>
       </p>
       {res.options.map((o) => (

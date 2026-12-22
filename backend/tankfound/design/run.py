@@ -439,7 +439,16 @@ def c_pad(case: str) -> Callable[[Acc], CheckResult]:
     return fn
 
 
+def presumptive_sbc_check(a: Acc) -> CheckResult:
+    return CheckResult("BRG-SBC-SUPPORT", "Presumptive SBC to be confirmed by soil investigation", None, None, "<=",
+                       "kPa", C.IS6403_BC, "Soil parameters",
+                       missing_inputs=[f"soil investigation (IS 1892) to confirm the presumptive net SBC "
+                                       f"{a.v('sbc_net'):.0f} kPa before construction"])
+
+
 def c_sbc_support(a: Acc) -> CheckResult:
+    if str(a.opt("sbc_basis") or "").startswith("presumptive"):
+        return presumptive_sbc_check(a)
     if a.opt("sbc_basis") == "improved":
         return CheckResult("BRG-SBC-SUPPORT", "Improved-ground SBC confirmed by plate load tests", None, None, "<=",
                            "kPa", C.IS6403_BC, "Soil parameters",
@@ -684,6 +693,10 @@ def c_uplift(a: Acc) -> CheckResult:
     U = a.v("uplift_mds")
     rw = ringwall(a)
     R = ring_total(a, rw, buoyant=True)
+    if U <= 0:                                   # atmospheric tank: nothing lifts the foundation
+        return CheckResult("UPL-GLOBAL", "Global uplift (no design uplift)", 0.0, R, "<=", "kN", C.STATICS,
+                           "Empty tank / uplift", steps=[CalcStep("Design uplift", "U", "MDS uplift", "", 0.0, "kN",
+                                                                  C.STATICS)])
     r = stab.global_uplift(U, R, a.v("fs_uplift"), "MDS uplift vs foundation weight (buoyant where below GWT)")
     if r.numeric_pass is False:
         r.corrective_actions = ["Increase footing width or thickness", "Increase soil cover over footing"]

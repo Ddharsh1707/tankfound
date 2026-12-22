@@ -1,4 +1,4 @@
-import type { AdvisorResult, AutoResult, DesignInput, ExtractResult, Geometry, OptimiseResult, RunListItem, RunResult, Schema, Suggestion } from "./types";
+import type { AdvisorResult, QuickStartResult, AutoResult, DesignInput, ExtractResult, Geometry, OptimiseResult, RunListItem, RunResult, Schema, Suggestion } from "./types";
 
 import { capability, engineCall } from "./engine-browser";
 
@@ -93,6 +93,7 @@ const hosted = {
   geometry: (inp: DesignInput) => engineCall<Geometry>("geometry", inp),
   optimise: (inp: DesignInput, objective: string) => engineCall<OptimiseResult>("optimise", inp, { objective }),
   advise: (inp: DesignInput, top: number | null) => engineCall<AdvisorResult>("advise", inp, { top_above_fgl: top }),
+  quickstart: (answers: Record<string, string>) => engineCall<QuickStartResult>("quickstart", answers as unknown as DesignInput),
   reportPdf: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("pdf", inp)], { type: "application/pdf" }),
   reportXlsx: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("xlsx", inp)]),
   saveRun: async (inp: DesignInput, note: string) => {
@@ -129,6 +130,7 @@ const server = {
   optimise: (inp: DesignInput, objective: string) => call<OptimiseResult>(`/design/optimise?objective=${objective}`, inp),
   advise: (inp: DesignInput, top: number | null) =>
     call<AdvisorResult>(`/design/advise${top === null ? "" : `?top_above_fgl=${top}`}`, inp),
+  quickstart: (answers: Record<string, string>) => call<QuickStartResult>("/design/quickstart", answers),
   reportPdf: (inp: DesignInput) => blob("/design/report.pdf", inp),
   reportXlsx: (inp: DesignInput) => blob("/design/report.xlsx", inp),
   saveRun: (inp: DesignInput, note: string) => call<{ id: string; input_snapshot_sha256: string }>(`/runs?note=${encodeURIComponent(note)}`, inp),

@@ -98,8 +98,9 @@ FIELDS: list[FieldDef] = [
     F("Cf", "wind", "Force coefficient Cf (circular shell)", "-"),
     # geotech
     F("sbc_net", "geotech", "Net allowable SBC (design)", "kPa"),
-    F("sbc_basis", "geotech", "Basis of the design SBC", "-", kind="choice", choices=("natural", "improved"),
-      help="natural: checked against IS 6403 from c, phi; improved: to be proven by plate load tests"),
+    F("sbc_basis", "geotech", "Basis of the design SBC", "-", kind="choice", choices=("natural", "improved", "presumptive (IS 1904)"),
+      help="natural: checked against IS 6403 from c, phi; improved: to be proven by plate load tests; "
+           "presumptive: IS 1904 Table 1 or report value, to be confirmed by soil investigation"),
     F("gamma_soil", "geotech", "Soil unit weight", "kN/m3"),
     F("gamma_sat", "geotech", "Saturated soil unit weight", "kN/m3"),
     F("cohesion", "geotech", "Cohesion c (founding stratum)", "kPa", kind="nonneg"),
@@ -297,6 +298,8 @@ def schema_dict() -> dict:
         "groups": [{"key": k, "label": l} for k, l in GROUPS],
         "fields": [{**asdict(f), "methods": list(f.methods)} for f in FIELDS],
         "advisor": _advisor_questions(),
+        "quickstart": _quickstart_questions(),
+        "site_options": _site_options(),
         "tables": {k: {"label": t["label"], "columns": [{"key": c[0], "label": c[1], "unit": c[2]}
                                                           for c in t["columns"]]}
                    for k, t in TABLES.items()},
@@ -306,4 +309,14 @@ def schema_dict() -> dict:
 
 def _advisor_questions() -> list[dict]:
     from .advisor import questions
+    return questions()
+
+
+def _site_options() -> dict:
+    from .site import options
+    return options()
+
+
+def _quickstart_questions() -> dict:
+    from .quickstart import questions
     return questions()
