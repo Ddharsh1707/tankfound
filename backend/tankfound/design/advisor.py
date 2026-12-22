@@ -255,19 +255,20 @@ def _improved(trial: DesignInput, objective: str) -> Optional[dict]:
     Bisection with a coarse search grid, then one full search at the target found."""
     checks = run_checks(trial)
     sbc = _num(trial, "sbc_net") or 0.0
-    start = sbc + 10
+    start = sbc
     for c in checks:
         if c.check_id.startswith("BRG-PAD") and c.status.value == "FAIL" and c.capacity:
             start = max(start, sbc + (c.demand - c.capacity))     # capacity = SBC + overburden allowance
-    lo, hi = int(math.ceil(start / 10.0)), 50                    # in units of 10 kPa, up to 500 kPa
+    lo, hi = int(math.ceil(start / 10.0 - 1e-9)), max(50, int(math.ceil(start / 10.0 - 1e-9)))   # 10 kPa units
     strip = trial.meta.method == "ringwall_strip"
 
     def at(t10: int, coarse: bool):
         d = trial.model_dump()
-        d["values"]["sbc_net"] = {"value": float(t10 * 10), "verified": False,
-                                  "source": "Advisor: ground-improvement target (net SBC after improvement)"}
-        d["values"]["sbc_basis"] = {"value": "improved", "verified": False,
-                                    "source": "Advisor: ground improvement under the tank and ringwall"}
+        if t10 * 10 > sbc + 1e-6:
+            d["values"]["sbc_net"] = {"value": float(t10 * 10), "verified": False,
+                                      "source": "Advisor: ground-improvement target (net SBC after improvement)"}
+            d["values"]["sbc_basis"] = {"value": "improved", "verified": False,
+                                        "source": "Advisor: ground improvement under the tank and ringwall"}
         t2 = DesignInput.model_validate(d)
         r = optimise(t2, objective, t_step=0.2, d_step=0.2, b_step=0.25) if (coarse and strip) else optimise(t2, objective)
         if not r.get("feasible"):
@@ -275,7 +276,7 @@ def _improved(trial: DesignInput, objective: str) -> Optional[dict]:
         final = run_checks(DesignInput.model_validate(r["input"]))
         fails = [c for c in final if c.status.value == "FAIL"]
         ok = all(c.check_id.startswith("SET-") or c.check_id in ("WIND-SLIDE", "SEIS-SLIDE") for c in fails)
-        return {"sbc": float(t10 * 10), "result": r, "final": final, "fails": fails} if ok else None
+        return {"sbc": max(float(t10 * 10), sbc), "result": r, "final": final, "fails": fails} if ok else None
 
     if lo > hi or at(hi, True) is None:
         return None
@@ -362,8 +363,10 @@ def _apply_improved(opt: dict, trial: DesignInput, objective: str) -> None:
         n, best, final = sf
     sliding = [c for c in final if c.status.value == "FAIL" and c.check_id in ("WIND-SLIDE", "SEIS-SLIDE")]
     left = [c for c in final if c.status.value == "FAIL" and c.check_id not in ("WIND-SLIDE", "SEIS-SLIDE")]
-    conds = [f"Improve the ground under the tank and ringwall to a net SBC of at least {imp['sbc']:.0f} kPa "
-             f"(now {(_num(trial, 'sbc_net') or 0):.0f} kPa), proven by plate load tests (IS 1888)"]
+    sbc_now = _num(trial, "sbc_net") or 0.0
+    conds = ([f"Improve the ground under the tank and ringwall to a net SBC of at least {imp['sbc']:.0f} kPa "
+              f"(now {sbc_now:.0f} kPa), proven by plate load tests (IS 1888)"] if imp["sbc"] > sbc_now + 1e-6 else
+             [f"The bearing capacity is enough as it is ({sbc_now:.0f} kPa): the improvement is needed only to reduce settlement"])
     if sf and n > 1.0:
         conds.append(f"Settlement improvement factor of at least {n:g} in the improved soil (compressibility / {n:g}, "
                      f"stiffness x {n:g}); settlements then {', '.join(f'{c.demand:.0f}' for c in final if c.check_id.startswith('SET-') and c.demand is not None)} mm "
@@ -381,7 +384,7 @@ def _apply_improved(opt: dict, trial: DesignInput, objective: str) -> None:
         dims={k: v["to"] for k, v in (r.get("changes") or {}).items() if k in FIELD_BY_KEY
               and FIELD_BY_KEY[k].design_variable},
         counts={s: sum(1 for c in final if c.status.value == s) for s in ("PASS", "FAIL", "NOT_CHECKED")},
-        improvement={"sbc_net": imp["sbc"], "settlement_factor": n if sf else None,
+        improvement={"sbc_net": imp["sbc"], "sbc_now": sbc_now, "settlement_factor": n if sf else None,
                      "settlement_centre": lim["limit_centre"], "settlement_edge": lim["limit_edge"],
                      "settlement_diff": lim["limit_diff"]},
         conditions=conds,
@@ -482,11 +485,15 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
                "sliding: design the anchor bolts for shear or add a shear key, or use the vendor's empty weight.")
     elif any(o["status"] == "improve" for o in options):
         b = next(o for o in options if o["status"] == "improve")
-        rec = (f"Keep the {b['label']}: it works once the ground under the tank is improved to a net SBC of "
-               f"{b['improvement']['sbc_net']:.0f} kPa"
-               + (f" and a settlement improvement factor of {b['improvement']['settlement_factor']:g}"
-                  if (b['improvement'].get('settlement_factor') or 1) > 1 else "")
-               + ". The present soil cannot carry the tank itself, whatever the foundation size.")
+        im = b["improvement"]
+        nf = im.get("settlement_factor") or 1
+        if im["sbc_net"] > (im.get("sbc_now") or 0) + 1e-6:
+            rec = (f"Keep the {b['label']}: it works once the ground under the tank is improved to a net SBC of "
+                   f"{im['sbc_net']:.0f} kPa" + (f" and a settlement improvement factor of {nf:g}" if nf > 1 else "")
+                   + ". The present soil cannot carry the tank itself, whatever the foundation size.")
+        else:
+            rec = (f"Use the {b['label']}. The soil carries the load, but it settles slightly too much: improve it by a "
+                   f"settlement factor of {nf:g} (see the ground improvement steps).")
     elif any(o["status"] == "ground" for o in options):
         rec = ("No option is safe on the present ground: bearing capacity or settlement fails. Improve the ground "
                "and re-enter the improved soil values, or enter pile data so the piled options can carry the load.")

@@ -159,15 +159,15 @@ PRODUCTS = {"Water": 1000.0, "Acetic acid (glacial)": 1049.0, "Diesel / HSD": 85
             "Crude oil": 870.0, "Other (enter density)": None}
 # IS 1904:1986 Table 1 presumptive SBC (kPa); Es = lower bound of USACE EM 1110-1-1904 Table D-3 (tsf x 95.76)
 SOILS = {
-    "Hard / stiff clay (dry, in deep bed)": dict(sbc=440, es=500 * 95.76, nu=0.4, g=19, site="D", cohesive=True, eq="B"),
-    "Medium clay (indented by thumbnail)": dict(sbc=245, es=200 * 95.76, nu=0.4, g=18, site="D", cohesive=True, eq="B"),
-    "Moist clay / sand-clay mix (thumb pressure)": dict(sbc=150, es=200 * 95.76, nu=0.4, g=18, site="D", cohesive=True, eq="C"),
-    "Soft clay (moderate thumb pressure)": dict(sbc=100, es=50 * 95.76, nu=0.4, g=17, site="E", cohesive=True, eq="C"),
-    "Very soft clay (thumb penetrates)": dict(sbc=50, es=5 * 95.76, nu=0.45, g=16, site="E", cohesive=True, eq="C"),
-    "Compact gravel / sand and gravel": dict(sbc=440, es=1000 * 95.76, nu=0.3, g=20, site="D", cohesive=False, eq="B"),
-    "Dense coarse sand (compact, dry)": dict(sbc=440, es=250 * 95.76, nu=0.3, g=19, site="D", cohesive=False, eq="B"),
-    "Medium sand": dict(sbc=245, es=250 * 95.76, nu=0.3, g=18, site="D", cohesive=False, eq="B"),
-    "Fine / silty or loose sand": dict(sbc=150, es=100 * 95.76, nu=0.3, g=17, site="E", cohesive=False, eq="C"),
+    "Hard / stiff clay (dry, in deep bed)": dict(kind="clay", sbc=440, es=500 * 95.76, nu=0.4, g=19, site="D", cohesive=True, eq="B"),
+    "Medium clay (indented by thumbnail)": dict(kind="clay", sbc=245, es=200 * 95.76, nu=0.4, g=18, site="D", cohesive=True, eq="B"),
+    "Moist clay / sand-clay mix (thumb pressure)": dict(kind="clay", sbc=150, es=200 * 95.76, nu=0.4, g=18, site="D", cohesive=True, eq="C"),
+    "Soft clay (moderate thumb pressure)": dict(kind="soft clay", sbc=100, es=50 * 95.76, nu=0.4, g=17, site="E", cohesive=True, eq="C"),
+    "Very soft clay (thumb penetrates)": dict(kind="soft clay", sbc=50, es=5 * 95.76, nu=0.45, g=16, site="E", cohesive=True, eq="C"),
+    "Compact gravel / sand and gravel": dict(kind="gravel", sbc=440, es=1000 * 95.76, nu=0.3, g=20, site="D", cohesive=False, eq="B"),
+    "Dense coarse sand (compact, dry)": dict(kind="sand", sbc=440, es=250 * 95.76, nu=0.3, g=19, site="D", cohesive=False, eq="B"),
+    "Medium sand": dict(kind="sand", sbc=245, es=250 * 95.76, nu=0.3, g=18, site="D", cohesive=False, eq="B"),
+    "Fine / silty or loose sand": dict(kind="sand", sbc=150, es=100 * 95.76, nu=0.3, g=17, site="E", cohesive=False, eq="C"),
 }
 EQ_INCREASE = {"A": 1.5, "B": 1.25, "C": 1.0}                    # IS 1893 (Part 1):2016 6.3.5.2, Table 1
 EQ_FOR_REPORT = {"Rock / very dense soil (N > 50)": "A", "Stiff soil (N 15-50)": "B", "Soft soil (N < 15)": "C"}
@@ -450,6 +450,7 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
             + (", halved for water at the bearing level (Table 1 note)" if sbc < sd["sbc"] else ""), O,
             "Net safe bearing capacity", "kPa")
         put("sbc_basis", "presumptive (IS 1904)", "no soil report", O, "SBC basis")
+        put("soil_type", sd["kind"], "your answer", O, "Soil type")
         put("Es", round(sd["es"]), "lower bound of the typical range, USACE EM 1110-1-1904 Table D-3", O,
             "Soil elastic modulus", "kPa")
         put("nu", sd["nu"], "typical for the soil type", O, "Poisson's ratio")
@@ -460,6 +461,7 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
         if sd["cohesive"]:
             notes.append("Clay: long-term consolidation settlement is not estimated without laboratory tests "
                          "(Cc, e0) and can be larger than the immediate settlement shown.")
+    soil_name = ("Soil from the report" if report else a.get("soil", "Soil"))
     put("mu", 0.4, "API 650 E.7.6 friction coefficient for sliding", O, "Base friction coefficient")
 
     # ---- build
@@ -520,11 +522,16 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     d = {"meta": {"project_name": a.get("project") or "New tank", "project_number": "", "tank_id": a.get("tank") or "TK-01",
                   "revision": "Quick start", "method": "ringwall_strip",
                   "method_notes": f"Quick start for {city or 'site'}: zone {zone}, Vb {vb:g} m/s, D {D:g} m x H {H:g} m.",
-                  "limits": {}},
+                  "limits": {"footing_D": {"allowed": True, "max": round(max(Df - 0.1, 0.4), 2)}}},
          "values": out,
          "shell_courses": {"rows": courses, "verified": False,
                            "source": f"Quick start: API 650 one-foot method, {mat}, 2.5 m courses, CA 0"},
-         "soil_layers": {"rows": [], "verified": False, "source": "Quick start: no layers (half-space settlement)"}}
+         "soil_layers": {"rows": [{"name": soil_name, "thickness_m": round(2 * D, 2), "gamma": out["gamma_soil"]["value"],
+                                   "gamma_sat": out["gamma_sat"]["value"], "compressible": 0, "Cc": "", "Cr": "", "e0": "",
+                                   "sigma_p": "", "Es": out["Es"]["value"], "nu": out["nu"]["value"]}],
+                         "verified": False,
+                         "source": "Quick start: one elastic layer to a depth of 2 x tank diameter (zone stressed by the "
+                                   "tank), with the soil modulus above; consolidation of clay not included"}}
     inp = DesignInput.model_validate(d)
     return inp, table, notes
 
@@ -538,5 +545,10 @@ def quickstart(answers: dict, objective: str = "cost") -> dict:
     adv = advise(inp, 1.0 if top is None else top, objective, improvement=(answers.get("improve") or "Yes") == "Yes")
     safe = [o for o in adv.get("options", []) if o["status"] in ("safe", "tank", "improve")]
     chosen = safe[0]["input"] if safe else inp.model_dump()
+    from .improvement import guide_for
+    for o in adv.get("options", []):
+        g = guide_for(o)
+        if g:
+            o["guide"] = g
     return {"ok": True, "input": inp.model_dump(), "chosen_input": chosen, "defaults": table, "notes": notes,
             "advice": adv}

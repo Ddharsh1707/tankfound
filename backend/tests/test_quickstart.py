@@ -54,7 +54,10 @@ def test_quickstart_finds_a_foundation():
     r = quickstart({"city": "Mumbai", "D": 15, "H": 12, "product": "Diesel / HSD",
                     "soil": "Dense coarse sand (compact, dry)", "gwt": "Deep (more than 5 m down)"})
     assert r["ok"]
-    assert any(o["status"] in ("safe", "tank") for o in r["advice"]["options"])
+    best = r["advice"]["options"][0]
+    assert best["status"] in ("safe", "tank", "improve")
+    if best["status"] == "improve":                     # dense sand: bearing is enough, only settlement needs work
+        assert best["improvement"]["sbc_net"] == 440.0
     assert r["chosen_input"]["meta"]["method"] in ("ringwall", "ringwall_strip")
 
 

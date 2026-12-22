@@ -84,8 +84,9 @@ def test_hoop_bars_count_matches_input():
 def test_ground_layers_and_gwt():
     g = geometry(preset())
     L = g["ground"]["layers"]
-    assert L[0]["y1"] == pytest.approx(-1.0) and L[0]["y0"] == pytest.approx(-4.5)
-    assert L[1]["y1"] == pytest.approx(L[0]["y0"])
+    assert L[0]["kind"] == "fill" and L[0]["y1"] == 0.0 and L[0]["y0"] == pytest.approx(-1.0)   # soil above founding level
+    assert L[1]["y1"] == pytest.approx(-1.0) and L[1]["y0"] == pytest.approx(-4.5)
+    assert L[2]["y1"] == pytest.approx(L[1]["y0"])
     assert g["ground"]["gwt_y"] == pytest.approx(0.0)
 
 

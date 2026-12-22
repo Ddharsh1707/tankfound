@@ -42,7 +42,8 @@ export interface AdvisorOption {
   method: string; label: string; status: "safe" | "tank" | "improve" | "ground" | "inputs" | "no"; headline: string; reasons: string[];
   missing?: string[]; cost?: number | null; objective?: string; dims?: Record<string, number>;
   counts?: Record<string, number>; conditions?: string[];
-  improvement?: { sbc_net: number; settlement_centre: number; settlement_edge: number; settlement_diff: number }; input?: DesignInput; fixes?: AdvisorFix[];
+  improvement?: { sbc_net: number; settlement_factor?: number | null; settlement_centre: number; settlement_edge: number; settlement_diff: number };
+  guide?: ImprovementGuide; input?: DesignInput; fixes?: AdvisorFix[];
 }
 export interface AdvisorFix {
   check_id: string; name: string; targets: string[];
@@ -151,7 +152,11 @@ export interface Geometry {
   roof?: { type: string; y_base: number; rise: number; r: number } | null;
   anchors?: { n: number; radius?: number; dia?: number; positions: number[][]; y_bottom?: number; y_top?: number; note?: string } | null;
   rebar?: { hoops: { r: number; y: number; dia: number }[]; vertical: { faces: { r: number; count: number }[]; dia: number; y0: number; y1: number } } | null;
-  ground?: { layers: { name: string; y0: number; y1: number; compressible: boolean }[]; gwt_y: number; extent_r: number } | null;
+  ground?: {
+    layers: { name: string; y0: number; y1: number; compressible: boolean; kind?: string; thickness?: number }[];
+    gwt_y: number; extent_r: number; sbc_net?: number | null; basis?: string;
+    improved?: { r: number; y0: number; y1: number; sbc_net: number } | null;
+  } | null;
   piles?: { n: number; dia: number; positions: number[][]; y_top: number; y_bottom: number } | null;
 }
 
@@ -174,3 +179,9 @@ export interface ExtractItem {
   quote: string; note: string; source: string; current?: number; conflict?: boolean;
 }
 export interface ExtractResult { document: string; items: ExtractItem[]; pages?: number; message?: string }
+
+export interface ImprovementGuide {
+  targets: string[];
+  methods: { name: string; code: string; what: string; when: string }[];
+  steps: { title: string; text: string }[];
+}

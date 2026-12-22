@@ -1,0 +1,546 @@
+"use client";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { api, download, HOSTED } from "@/lib/api";
+import { onEngineProgress } from "@/lib/engine-browser";
+import type { AdvisorOption, Check, DesignInput, Geometry, QuickStartResult, QuickStartSchema, RunResult, Schema } from "@/lib/types";
+import { fmt } from "./ui";
+
+const Cutaway3D = dynamic(() => import("./Cutaway3D"), {
+  ssr: false, loading: () => <div className="grid h-[620px] place-items-center rounded-xl border border-line bg-white text-sm text-steel">Loading 3D model…</div>,
+});
+
+type City = QuickStartSchema["cities"][number];
+type A = Record<string, string>;
+const norm = (x: string) => x.toLowerCase().replace(/[^a-z]/g, "");
+const findCity = (cs: City[], name: string) => { const n = norm(name); return n ? cs.find((c) => norm(c.name) === n || (c.aliases ?? []).some((x) => norm(x) === n)) : undefined; };
+
+const STEPS = [
+  { key: "site", title: "Site", sub: "Where is the tank?" },
+  { key: "tank", title: "Tank", sub: "Size and contents" },
+  { key: "soil", title: "Soil", sub: "What is under it?" },
+  { key: "ground", title: "Ground", sub: "Can it be improved?" },
+  { key: "result", title: "Design", sub: "Your foundation" },
+] as const;
+
+const SOIL_CARDS: { key: string; title: string; hint: string; colour: string }[] = [
+  { key: "Hard / stiff clay (dry, in deep bed)", title: "Hard / stiff clay", hint: "Hard to dent with a thumb", colour: "#c8763a" },
+  { key: "Medium clay (indented by thumbnail)", title: "Medium clay", hint: "Thumbnail makes a dent", colour: "#c8763a" },
+  { key: "Moist clay / sand-clay mix (thumb pressure)", title: "Moist clay / sandy clay", hint: "Thumb pressure dents it", colour: "#c8763a" },
+  { key: "Soft clay (moderate thumb pressure)", title: "Soft clay", hint: "Thumb sinks in with some push", colour: "#9b5a8a" },
+  { key: "Very soft clay (thumb penetrates)", title: "Very soft clay", hint: "Thumb goes in easily", colour: "#9b5a8a" },
+  { key: "Compact gravel / sand and gravel", title: "Gravel / sand and gravel", hint: "Compact, stony", colour: "#9aa3ab" },
+  { key: "Dense coarse sand (compact, dry)", title: "Dense sand", hint: "Compact coarse sand", colour: "#e6c35c" },
+  { key: "Medium sand", title: "Medium sand", hint: "Medium dense sand", colour: "#e6c35c" },
+  { key: "Fine / silty or loose sand", title: "Loose or silty sand", hint: "Loose, fine or silty", colour: "#e6c35c" },
+];
+
+const PRODUCTS = ["Water", "Diesel / HSD", "Petrol / gasoline", "Crude oil", "Acetic acid (glacial)", "Other (enter density)"];
+
+/* --------------------------------------------------------------- small UI pieces */
+function Field({ label, hint, children, required }: { label: string; hint?: string; children: React.ReactNode; required?: boolean }) {
+  return (
+    <label className="block">
+      <span className="text-sm font-medium text-ink">{label}{required && <span className="text-fail"> *</span>}</span>
+      {hint && <span className="ml-1.5 text-xs text-steel">{hint}</span>}
+      <div className="mt-1.5">{children}</div>
+    </label>
+  );
+}
+function Num({ v, set, unit, placeholder }: { v?: string; set: (x: string) => void; unit?: string; placeholder?: string }) {
+  return (
+    <div className="flex items-center overflow-hidden rounded-lg border border-line bg-white focus-within:ring-2 focus-within:ring-accent/30">
+      <input inputMode="decimal" value={v ?? ""} placeholder={placeholder} onChange={(e) => set(e.target.value.replace(",", "."))}
+        className="num w-full px-3 py-2.5 text-base" />
+      {unit && <span className="border-l border-line bg-paper px-3 py-2.5 text-sm text-steel">{unit}</span>}
+    </div>
+  );
+}
+function Choice({ options, v, set, cols = 2 }: { options: { key: string; title: string; hint?: string; colour?: string }[]; v?: string; set: (x: string) => void; cols?: number }) {
+  return (
+    <div className={`grid gap-2 ${cols === 3 ? "sm:grid-cols-3" : cols === 1 ? "" : "sm:grid-cols-2"}`}>
+      {options.map((o) => (
+        <button key={o.key} type="button" onClick={() => set(o.key)}
+          className={`relative flex items-start gap-3 rounded-lg border px-3 py-2.5 pr-8 text-left transition ${v === o.key ? "border-accent bg-[#e7f0fb] ring-2 ring-accent/40" : "border-line bg-white hover:border-accent/50"}`}>
+          {v === o.key && <span className="absolute right-2.5 top-2.5 grid h-4 w-4 place-items-center rounded-full bg-accent text-[10px] text-white">✓</span>}
+          {o.colour && <span className="mt-0.5 h-5 w-5 shrink-0 rounded" style={{ background: o.colour }} />}
+          <span>
+            <span className="block text-sm font-medium">{o.title}</span>
+            {o.hint && <span className="block text-xs text-steel">{o.hint}</span>}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+const yesNo = (yes: string, no: string) => [{ key: "Yes", title: "Yes", hint: yes }, { key: "No", title: "No", hint: no }];
+
+function CitySearch({ cities, value, onChange }: { cities: City[]; value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const n = norm(value);
+  const hits = useMemo(() => cities.filter((c) => !n || [c.name, c.state, ...(c.aliases ?? [])].some((x) => norm(x).includes(n))), [cities, n]);
+  return (
+    <div className="relative">
+      <div className="flex items-center overflow-hidden rounded-lg border border-line bg-white focus-within:ring-2 focus-within:ring-accent/30">
+        <svg viewBox="0 0 20 20" className="ml-3 h-4 w-4 text-steel" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="9" r="6" /><path d="m14 14 4 4" /></svg>
+        <input value={value} placeholder="Search a town, old name or state…" onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { onChange(e.target.value); setOpen(true); }}
+          className="w-full px-3 py-2.5 text-base" />
+      </div>
+      {open && (
+        <div className="absolute z-30 mt-1 max-h-80 w-full overflow-auto rounded-lg border border-line bg-white shadow-xl">
+          {hits.slice(0, 80).map((c) => (
+            <button key={c.name} type="button" onMouseDown={(e) => { e.preventDefault(); onChange(c.name); setOpen(false); }}
+              className="flex w-full items-baseline justify-between gap-2 px-3 py-2 text-left hover:bg-paper">
+              <span className="text-sm">{c.name} <span className="text-xs text-steel">{c.state}</span></span>
+              <span className="num shrink-0 text-[11px] text-steel">{c.zone ? `Zone ${c.zone}` : "zone from map"} · {c.vb ? `${c.vb} m/s` : "wind from map"}</span>
+            </button>
+          ))}
+          {hits.length === 0 && <div className="px-3 py-2 text-sm text-steel">Not in the code lists. Keep the name: you will pick its zone and wind speed below.</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------- result helpers */
+const STATUS_UI: Record<string, { t: string; cls: string; dot: string }> = {
+  safe: { t: "Safe", cls: "bg-pass-bg text-pass", dot: "bg-pass" },
+  tank: { t: "Foundation safe", cls: "bg-review-bg text-review", dot: "bg-review" },
+  improve: { t: "Safe with ground improvement", cls: "bg-review-bg text-review", dot: "bg-review" },
+  ground: { t: "Ground too weak", cls: "bg-fail-bg text-fail", dot: "bg-fail" },
+  inputs: { t: "Needs pile data", cls: "bg-nc-bg text-nc", dot: "bg-nc" },
+  no: { t: "Not suitable", cls: "bg-fail-bg text-fail", dot: "bg-fail" },
+};
+const KEY_DIMS: [string, string, string][] = [
+  ["wall_t", "Ringwall thickness", "m"], ["wall_h", "Ringwall height", "m"], ["footing_b", "Footing width", "m"],
+  ["footing_D", "Footing thickness", "m"], ["raft_t", "Raft thickness", "m"], ["raft_proj", "Raft projection", "m"],
+  ["n_anchors", "Anchor bolts", "nos"], ["anchor_dia", "Anchor size", "mm"], ["pile_dia", "Pile diameter", "m"],
+  ["pile_length", "Pile length", "m"], ["fck", "Concrete grade", "MPa"],
+];
+const val = (inp: DesignInput | undefined, k: string) => { const v = inp?.values[k]?.value; return typeof v === "number" ? v : v == null || v === "" ? null : Number(v); };
+
+function Bar({ c }: { c: Check }) {
+  if (c.demand == null || c.capacity == null || !c.capacity) return null;
+  const ge = c.comparator === ">=";
+  const u = ge ? c.capacity / Math.max(c.demand, 1e-9) : c.demand / c.capacity;
+  const pct = Math.min(u, 1.25) / 1.25 * 100;
+  return (
+    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-paper">
+      <div className={`h-full rounded-full ${c.status === "PASS" ? (u > 0.9 ? "bg-review" : "bg-pass") : "bg-fail"}`} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------- the wizard */
+export default function Wizard() {
+  const [schema, setSchema] = useState<Schema | null>(null);
+  const [engineMsg, setEngineMsg] = useState("Starting…");
+  const [err, setErr] = useState<string | null>(null);
+  const [step, setStep] = useState(0);
+  const [a, setA] = useState<A>({ coast: "No", terrain: "Open country (category 2)", product: "Water", roof: "cone",
+    hazard: "Hazardous / large release (SUG II)", life: "100 years", report: "No", gwt: "Shallow (at ground level)",
+    improve: "Yes", pad: "1", Df: "1", material: "IS 2062 E250", piles: "No" });
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<QuickStartResult | null>(null);
+  const [pick, setPick] = useState<AdvisorOption | null>(null);
+  const [run, setRun] = useState<RunResult | null>(null);
+  const [geom, setGeom] = useState<Geometry | null>(null);
+  const [dl, setDl] = useState<string | null>(null);
+
+  useEffect(() => (HOSTED ? onEngineProgress(setEngineMsg) : undefined), []);
+  useEffect(() => { api.schema().then(setSchema).catch((e) => setErr(String(e?.message ?? e))); }, []);
+
+  const set = (k: string, v: string) => setA((x) => ({ ...x, [k]: v }));
+  const cities = schema?.quickstart.cities ?? [];
+  const city = findCity(cities, a.city ?? "");
+  const examples = schema?.quickstart.examples ?? {};
+
+  const need: Record<string, string[]> = {
+    site: ["city", ...(a.city && !city?.zone ? ["zone"] : []), ...(a.city && !city?.vb ? ["vb"] : [])],
+    tank: ["D", "H", ...(a.product === "Other (enter density)" ? ["rho"] : [])],
+    soil: a.report === "Yes" ? ["sbc", "es", "site"] : ["soil"],
+    ground: [], result: [],
+  };
+  const stepKey = STEPS[step].key;
+  const missing = need[stepKey].filter((k) => !a[k]);
+
+  const design = async (answers: A) => {
+    setBusy(true); setErr(null); setRes(null); setRun(null); setGeom(null); setPick(null); setStep(4);
+    try {
+      const send: A = { ...answers };
+      const c = findCity(cities, send.city ?? "");
+      if (c) send.city = c.name;
+      if (c?.zone) delete send.zone;
+      if (c?.vb) delete send.vb;
+      const r = await api.quickstart(send);
+      if (!r.ok) { setErr(r.message ?? "Could not design"); setStep(r.message?.includes("zone") || r.message?.includes("wind") ? 0 : 1); return; }
+      setRes(r);
+      const best = r.advice?.options.find((o) => ["safe", "tank", "improve"].includes(o.status)) ?? r.advice?.options[0] ?? null;
+      await choose(best, r);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const choose = async (o: AdvisorOption | null, r = res) => {
+    setPick(o);
+    const inp = (o?.input ?? r?.input) as DesignInput | undefined;
+    if (!inp) return;
+    const [rr, gg] = await Promise.all([api.run(inp), api.geometry(inp)]);
+    setRun(rr); setGeom(gg);
+  };
+  const report = async (kind: "pdf" | "xlsx") => {
+    const inp = (pick?.input ?? res?.input) as DesignInput | undefined;
+    if (!inp) return;
+    setDl(kind);
+    try {
+      const b = kind === "pdf" ? await api.reportPdf(inp) : await api.reportXlsx(inp);
+      await download(b, `tank_foundation_${(a.city || "site").replace(/[^A-Za-z0-9]+/g, "_")}_D${a.D}m.${kind}`);
+    } catch (e) { setErr((e as Error).message); } finally { setDl(null); }
+  };
+
+  if (!schema) return (
+    <Shell>
+      <div className="grid place-items-center py-32 text-center">
+        <div className="h-10 w-10 animate-spin rounded-full border-4 border-accent/20 border-t-accent" />
+        <p className="mt-4 text-sm text-steel">{err ?? `Loading the design engine… ${engineMsg}`}</p>
+        <p className="mt-1 text-xs text-nc">The first load takes up to a minute; after that it is instant.</p>
+      </div>
+    </Shell>
+  );
+
+  const go = (i: number) => { setErr(null); setStep(i); };
+  return (
+    <Shell>
+      {/* progress */}
+      <ol className="mb-8 grid grid-cols-5 gap-2">
+        {STEPS.map((s, i) => (
+          <li key={s.key}>
+            <button type="button" disabled={i > step && !(i === 4 && res)} onClick={() => go(i)} className="w-full text-left disabled:cursor-default">
+              <div className={`h-1.5 rounded-full ${i <= step ? "bg-accent" : "bg-line"}`} />
+              <div className="mt-2 flex items-center gap-2">
+                <span className={`grid h-6 w-6 place-items-center rounded-full text-xs font-semibold ${i < step ? "bg-accent text-white" : i === step ? "bg-accent/10 text-accent ring-2 ring-accent" : "bg-paper text-nc"}`}>{i < step ? "✓" : i + 1}</span>
+                <span className="hidden sm:block"><span className="block text-sm font-semibold">{s.title}</span><span className="block text-xs text-steel">{s.sub}</span></span>
+              </div>
+            </button>
+          </li>
+        ))}
+      </ol>
+
+      {err && <div className="mb-4 rounded-lg border border-fail/30 bg-fail-bg px-4 py-3 text-sm text-fail">{err}</div>}
+
+      {stepKey !== "result" && (
+        <div className="mx-auto max-w-3xl rounded-2xl border border-line bg-white p-6 shadow-sm sm:p-8">
+          {stepKey === "site" && (
+            <div className="space-y-6">
+              <Head t="Where will the tank be built?" s="The town sets the earthquake zone (IS 1893) and the wind speed (IS 875)." />
+              {Object.keys(examples).length > 0 && (
+                <div className="rounded-lg bg-paper px-4 py-3 text-sm">
+                  <span className="text-steel">Try an example: </span>
+                  {Object.entries(examples).map(([n, ex]) => (
+                    <button key={n} type="button" className="font-medium text-accent hover:underline"
+                      onClick={() => { setA((x) => ({ ...x, ...ex, city: ex.city || "Dahej (Bharuch)" })); }}>{n}</button>
+                  ))}
+                </div>
+              )}
+              <Field label="Town or city" required><CitySearch cities={cities} value={a.city ?? ""} onChange={(v) => set("city", v)} /></Field>
+              {a.city && (
+                <div className={`rounded-lg px-4 py-3 text-sm ${city ? "bg-pass-bg text-pass" : "bg-review-bg text-review"}`}>
+                  {city ? <>{city.name}, {city.state}: earthquake zone <b>{city.zone ?? "?"}</b> · basic wind speed <b>{city.vb ? `${city.vb} m/s` : "?"}</b>
+                    {(!city.zone || !city.vb) && " (the missing value is not in the code list: pick it from the map below)"}</>
+                    : <>“{a.city}” is not in the code lists of towns. Pick its earthquake zone and wind speed from the code maps.</>}
+                </div>
+              )}
+              {a.city && !city?.zone && <Field label="Earthquake zone" hint="IS 1893 map" required>
+                <Choice cols={3} v={a.zone} set={(x) => set("zone", x)} options={["II", "III", "IV", "V"].map((z) => ({ key: z, title: `Zone ${z}`, hint: { II: "Low", III: "Moderate", IV: "High", V: "Very high" }[z] }))} /></Field>}
+              {a.city && !city?.vb && <Field label="Basic wind speed" hint="IS 875 map" required>
+                <Choice cols={3} v={a.vb} set={(x) => set("vb", x)} options={["33", "39", "44", "47", "50", "55"].map((z) => ({ key: z, title: `${z} m/s` }))} /></Field>}
+              <Field label="Is the site within 60 km of a cyclone-prone coast?"><Choice v={a.coast} set={(x) => set("coast", x)} options={yesNo("East coast and Gujarat coast mainly", "Inland or calm coast")} /></Field>
+              <Field label="What is around the site?">
+                <Choice v={a.terrain} set={(x) => set("terrain", x)} options={[
+                  { key: "Sea coast / flat open land (category 1)", title: "Open sea front / flat land", hint: "No obstructions" },
+                  { key: "Open country (category 2)", title: "Open country", hint: "Scattered trees or sheds" },
+                  { key: "Industrial area / suburbs (category 3)", title: "Industrial area", hint: "Many buildings around" },
+                  { key: "City centre (category 4)", title: "City centre", hint: "Tall buildings around" }]} /></Field>
+            </div>
+          )}
+
+          {stepKey === "tank" && (
+            <div className="space-y-6">
+              <Head t="Tell us about the tank" s="Plate thicknesses and weights are worked out from these (API 650) unless you have the vendor's numbers." />
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field label="Diameter" required><Num v={a.D} set={(x) => set("D", x)} unit="m" placeholder="e.g. 27" /></Field>
+                <Field label="Shell height" required><Num v={a.H} set={(x) => set("H", x)} unit="m" placeholder="e.g. 20" /></Field>
+                <Field label="Liquid height" hint="optional"><Num v={a.HL} set={(x) => set("HL", x)} unit="m" placeholder={a.H ? `${Math.max(Number(a.H) - 1, 0)}` : ""} /></Field>
+              </div>
+              <Field label="What will it store?"><Choice cols={3} v={a.product} set={(x) => set("product", x)} options={PRODUCTS.map((p) => ({ key: p, title: p }))} /></Field>
+              {a.product === "Other (enter density)" && <Field label="Density" required><Num v={a.rho} set={(x) => set("rho", x)} unit="kg/m³" /></Field>}
+              <Field label="How dangerous is the content if it leaks?">
+                <Choice cols={3} v={a.hazard} set={(x) => set("hazard", x)} options={[
+                  { key: "Ordinary (SUG I)", title: "Ordinary", hint: "Water, non-hazardous" },
+                  { key: "Hazardous / large release (SUG II)", title: "Hazardous", hint: "Fuels, chemicals" },
+                  { key: "Essential / toxic (SUG III)", title: "Toxic / essential", hint: "Toxic, or needed after a quake" }]} /></Field>
+              <Field label="Roof"><Choice cols={3} v={a.roof} set={(x) => set("roof", x)} options={[{ key: "cone", title: "Cone roof" }, { key: "dome", title: "Dome roof" }, { key: "floating", title: "Floating roof" }]} /></Field>
+              <details className="rounded-lg border border-line px-4 py-3">
+                <summary className="cursor-pointer text-sm font-medium">I have the vendor's data (optional)</summary>
+                <div className="mt-3 grid gap-4 sm:grid-cols-3">
+                  <Field label="Empty weight"><Num v={a.empty_t} set={(x) => set("empty_t", x)} unit="t" /></Field>
+                  <Field label="Operating weight"><Num v={a.operating_t} set={(x) => set("operating_t", x)} unit="t" /></Field>
+                  <Field label="Hydrotest weight"><Num v={a.hydrotest_t} set={(x) => set("hydrotest_t", x)} unit="t" /></Field>
+                  <Field label="Internal pressure"><Num v={a.pressure} set={(x) => set("pressure", x)} unit="kPa" /></Field>
+                  <Field label="Design uplift"><Num v={a.uplift} set={(x) => set("uplift", x)} unit="kN" /></Field>
+                </div>
+              </details>
+            </div>
+          )}
+
+          {stepKey === "soil" && (
+            <div className="space-y-6">
+              <Head t="What is the ground like?" s="With a soil report we use its values. Without one we use the safe presumed values of IS 1904 for the soil type." />
+              <Field label="Do you have a soil investigation report?"><Choice v={a.report} set={(x) => set("report", x)} options={yesNo("Enter 2 numbers from it", "Pick the soil type")} /></Field>
+              {a.report === "Yes" ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Net safe bearing capacity" required><Num v={a.sbc} set={(x) => set("sbc", x)} unit="kPa" /></Field>
+                  <Field label="Soil modulus (Es)" required><Num v={a.es} set={(x) => set("es", x)} unit="kPa" /></Field>
+                  <div className="sm:col-span-2"><Field label="How stiff is the soil?" required>
+                    <Choice cols={3} v={a.site} set={(x) => set("site", x)} options={[
+                      { key: "Rock / very dense soil (N > 50)", title: "Rock / very dense", hint: "SPT N above 50" },
+                      { key: "Stiff soil (N 15-50)", title: "Stiff", hint: "SPT N 15 to 50" },
+                      { key: "Soft soil (N < 15)", title: "Soft", hint: "SPT N below 15" }]} /></Field></div>
+                </div>
+              ) : (
+                <Field label="Soil at the founding level" required><Choice cols={3} v={a.soil} set={(x) => set("soil", x)} options={SOIL_CARDS} /></Field>
+              )}
+              <Field label="Groundwater"><Choice v={a.gwt} set={(x) => set("gwt", x)} options={[
+                { key: "Shallow (at ground level)", title: "High", hint: "Near the surface (safe assumption)" },
+                { key: "Deep (more than 5 m down)", title: "Deep", hint: "More than 5 m down" }]} /></Field>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Top of tank pad above ground" hint="usual 1 m"><Num v={a.pad} set={(x) => set("pad", x)} unit="m" /></Field>
+                <Field label="Founding depth below ground" hint="usual 1 m"><Num v={a.Df} set={(x) => set("Df", x)} unit="m" /></Field>
+              </div>
+            </div>
+          )}
+
+          {stepKey === "ground" && (
+            <div className="space-y-6">
+              <Head t="If the soil is too weak, can it be improved?" s="Stone columns, preloading or replacing weak soil let a simple ringwall work on poor ground. If not, the tank needs piles." />
+              <Choice v={a.improve} set={(x) => set("improve", x)} options={yesNo("We tell you exactly how much and how to do it", "We look for a foundation that works without it")} />
+              <Field label="Pile data available?" hint="only if piles are being considered">
+                <Choice v={a.piles} set={(x) => set("piles", x)} options={yesNo("Enter pile size and capacities", "Skip piled options")} /></Field>
+              {a.piles === "Yes" && (
+                <div className="grid gap-4 sm:grid-cols-3">
+                  {[["pile_dia", "Pile diameter", "m"], ["pile_length", "Pile length", "m"], ["pile_comp", "Safe compression", "kN"],
+                    ["pile_tension", "Safe tension", "kN"], ["pile_lateral", "Safe lateral load", "kN"], ["pile_settlement", "Settlement at safe load", "mm"]].map(([k, l, u]) => (
+                    <Field key={k} label={l} required><Num v={a[k]} set={(x) => set(k, x)} unit={u} /></Field>
+                  ))}
+                </div>
+              )}
+              <div className="rounded-lg bg-paper px-4 py-3 text-sm text-steel">
+                Next, every foundation type (ringwall, ringwall with footing, raft, and piled types if you gave pile data) is sized and
+                checked against IS 456, IS 6403, IS 1893, IS 875 and API 650. The safest economical one is chosen. This takes about a minute.
+              </div>
+            </div>
+          )}
+
+          <div className="mt-8 flex items-center justify-between border-t border-line pt-5">
+            <button type="button" onClick={() => go(Math.max(step - 1, 0))} disabled={step === 0}
+              className="rounded-lg px-4 py-2 text-sm font-medium text-steel hover:bg-paper disabled:invisible">← Back</button>
+            <div className="flex items-center gap-3">
+              {missing.length > 0 && <span className="text-xs text-fail">Fill the fields marked *</span>}
+              {stepKey === "ground" ? (
+                <button type="button" onClick={() => design(a)} disabled={busy}
+                  className="rounded-lg bg-accent px-6 py-2.5 text-sm font-semibold text-white shadow hover:bg-[#163d6c] disabled:opacity-50">Design my foundation →</button>
+              ) : (
+                <button type="button" onClick={() => go(step + 1)} disabled={missing.length > 0}
+                  className="rounded-lg bg-accent px-6 py-2.5 text-sm font-semibold text-white shadow hover:bg-[#163d6c] disabled:opacity-40">Next →</button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {stepKey === "result" && (busy || !res) && (
+        <div className="mx-auto max-w-xl rounded-2xl border border-line bg-white p-10 text-center shadow-sm">
+          <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-accent/20 border-t-accent" />
+          <h2 className="mt-5 text-lg font-semibold">Designing your foundation…</h2>
+          <p className="mt-2 text-sm text-steel">Filling in the code values, then sizing and checking every foundation type. About a minute.</p>
+        </div>
+      )}
+
+      {stepKey === "result" && res?.advice && !busy && (
+        <Result res={res} pick={pick} run={run} geom={geom} onPick={(o) => choose(o)} onReport={report} dl={dl}
+          onRestart={() => { setRes(null); setStep(0); }} onEdit={() => go(2)} />
+      )}
+    </Shell>
+  );
+}
+
+function Head({ t, s }: { t: string; s: string }) {
+  return <div><h2 className="text-xl font-semibold tracking-tight">{t}</h2><p className="mt-1 text-sm text-steel">{s}</p></div>;
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-[#eef3f9] to-paper">
+      <header className="border-b border-line bg-white/80 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3">
+          <svg viewBox="0 0 32 32" className="h-8 w-8"><rect x="6" y="6" width="20" height="16" rx="2" fill="#2f6fb5" /><path d="M6 8 Q16 2 26 8" fill="#24588f" /><rect x="3" y="22" width="26" height="4" rx="1" fill="#9aa3ab" /><rect x="3" y="26" width="26" height="3" fill="#c8763a" /></svg>
+          <div>
+            <div className="text-base font-semibold leading-tight">Tank Foundation Designer</div>
+            <div className="text-xs text-steel">API 650 · IS 456 · IS 1893 · IS 875 · IS 6403 · IS 3370</div>
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-5 py-8">{children}</main>
+    </div>
+  );
+}
+
+function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit }: {
+  res: QuickStartResult; pick: AdvisorOption | null; run: RunResult | null; geom: Geometry | null;
+  onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
+}) {
+  const adv = res.advice!;
+  const inp = (pick?.input ?? res.input) as DesignInput | undefined;
+  const st = STATUS_UI[pick?.status ?? "no"];
+  const checks = run?.checks ?? [];
+  const counts = { PASS: checks.filter((c) => c.status === "PASS").length, FAIL: checks.filter((c) => c.status === "FAIL").length, NOT_CHECKED: checks.filter((c) => c.status === "NOT_CHECKED").length };
+  const qlines = run?.quantities?.lines ?? [];
+  const concrete = (qlines.find((l) => /^RCC total/i.test(l.item)) ?? qlines.find((l) => /^RCC/i.test(l.item)))?.quantity;
+  const steel = qlines.find((l) => /^Reinforcement total/i.test(l.item))?.quantity;
+  const [tab, setTab] = useState<"checks" | "ground" | "options" | "values">(pick?.guide ? "ground" : "checks");
+  useEffect(() => { setTab(pick?.guide ? "ground" : "checks"); }, [pick]);
+
+  return (
+    <div className="space-y-6">
+      {/* hero */}
+      <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line bg-gradient-to-r from-[#0f3460] to-[#1d4e89] px-6 py-5 text-white">
+          <div>
+            <div className="text-xs uppercase tracking-widest text-white/70">Recommended foundation</div>
+            <h2 className="mt-1 text-2xl font-semibold">{pick?.label ?? "No foundation found"}</h2>
+            <p className="mt-1 max-w-3xl text-sm text-white/85">{adv.recommendation}</p>
+          </div>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${st.cls}`}>{st.t}</span>
+        </div>
+        <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-4 lg:grid-cols-6">
+          {KEY_DIMS.filter(([k]) => val(inp, k) != null && (inp?.meta.method !== "ringwall" || k !== "footing_b") && !(k.startsWith("raft") && !inp?.meta.method.includes("raft")) && !(k.startsWith("pile") && !inp?.meta.method.includes("piled")) && !(k.startsWith("footing") && inp?.meta.method !== "ringwall_strip" && inp?.meta.method !== "piled_ringwall")).slice(0, 6).map(([k, l, u]) => (
+            <div key={k} className="bg-white px-4 py-3"><div className="text-xs text-steel">{l}</div><div className="num mt-0.5 text-lg font-semibold">{k === "fck" ? `M${val(inp, k)}` : fmt(val(inp, k))} <span className="text-xs font-normal text-steel">{k === "fck" ? "" : u}</span></div></div>
+          ))}
+          {concrete ? <div className="bg-white px-4 py-3"><div className="text-xs text-steel">RCC concrete</div><div className="num mt-0.5 text-lg font-semibold">{fmt(concrete)} <span className="text-xs font-normal text-steel">m³</span></div></div> : null}
+          {steel ? <div className="bg-white px-4 py-3"><div className="text-xs text-steel">Reinforcement</div><div className="num mt-0.5 text-lg font-semibold">{fmt(steel)} <span className="text-xs font-normal text-steel">t</span></div></div> : null}
+          {pick?.improvement && <div className="bg-white px-4 py-3"><div className="text-xs text-steel">Ground to reach</div><div className="num mt-0.5 text-lg font-semibold text-review">{fmt(pick.improvement.sbc_net)} <span className="text-xs font-normal">kPa</span></div></div>}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 px-6 py-4">
+          <div className="flex gap-2 text-sm">
+            <span className="rounded-full bg-pass-bg px-3 py-1 font-medium text-pass">{counts.PASS} pass</span>
+            <span className="rounded-full bg-fail-bg px-3 py-1 font-medium text-fail">{counts.FAIL} fail</span>
+            <span className="rounded-full bg-nc-bg px-3 py-1 font-medium text-nc">{counts.NOT_CHECKED} to confirm</span>
+          </div>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <button type="button" onClick={() => onReport("pdf")} disabled={!!dl} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-[#163d6c] disabled:opacity-50">{dl === "pdf" ? "Preparing…" : "Download calculation report (PDF)"}</button>
+            <button type="button" onClick={() => onReport("xlsx")} disabled={!!dl} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">{dl === "xlsx" ? "Preparing…" : "Excel"}</button>
+            <button type="button" onClick={onEdit} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper">Change answers</button>
+            <button type="button" onClick={onRestart} className="rounded-lg px-4 py-2 text-sm font-medium text-accent hover:bg-paper">New tank</button>
+          </div>
+        </div>
+      </section>
+
+      {/* 3D */}
+      {geom ? <Cutaway3D g={geom} /> : <div className="grid h-[620px] place-items-center rounded-xl border border-line bg-white text-sm text-steel">Building the 3D model…</div>}
+
+      {/* tabs */}
+      <section className="rounded-2xl border border-line bg-white shadow-sm">
+        <nav className="flex flex-wrap gap-1 border-b border-line px-3 pt-3">
+          {([...(pick?.guide ? [["ground", "Ground improvement: what to do"]] : []), ["checks", `Design checks (${checks.length})`], ["options", "All foundation options"], ["values", "Values used"]] as [typeof tab, string][]).map(([k, t]) => (
+            <button key={k} type="button" onClick={() => setTab(k)}
+              className={`rounded-t-lg px-4 py-2 text-sm font-medium ${tab === k ? "border border-b-white border-line bg-white text-accent -mb-px" : "text-steel hover:text-ink"}`}>{t}</button>
+          ))}
+        </nav>
+        <div className="p-6">
+          {tab === "ground" && pick?.guide && (
+            <div className="space-y-6">
+              <div className="rounded-xl border border-review/30 bg-review-bg p-4">
+                <h3 className="font-semibold text-review">What the improved ground must achieve</h3>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{pick.guide.targets.map((t) => <li key={t}>{t}</li>)}</ul>
+              </div>
+              <div>
+                <h3 className="font-semibold">Ways to do it</h3>
+                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                  {pick.guide.methods.map((m) => (
+                    <div key={m.name} className="rounded-xl border border-line p-4">
+                      <div className="flex items-baseline justify-between gap-2"><span className="font-medium">{m.name}</span><span className="shrink-0 rounded bg-paper px-2 py-0.5 text-[11px] text-steel">{m.code}</span></div>
+                      <p className="mt-1.5 text-sm text-steel">{m.what}</p>
+                      <p className="mt-1.5 text-xs text-nc">{m.when}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <h3 className="font-semibold">Step by step</h3>
+                <ol className="mt-3 space-y-3">
+                  {pick.guide.steps.map((s, i) => (
+                    <li key={s.title} className="flex gap-3">
+                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold text-white">{i + 1}</span>
+                      <div><div className="text-sm font-medium">{s.title}</div><div className="text-sm text-steel">{s.text}</div></div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          )}
+          {tab === "checks" && (
+            <div className="grid gap-2 md:grid-cols-2">
+              {checks.map((c) => (
+                <div key={c.check_id} className={`rounded-lg border px-3 py-2.5 ${c.status === "FAIL" ? "border-fail/40 bg-fail-bg/40" : c.status === "NOT_CHECKED" ? "border-line bg-paper" : "border-line"}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-medium">{c.name}</span>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${c.status === "PASS" ? "bg-pass-bg text-pass" : c.status === "FAIL" ? "bg-fail-bg text-fail" : "bg-nc-bg text-nc"}`}>{c.status === "NOT_CHECKED" ? "TO CONFIRM" : c.status}</span>
+                  </div>
+                  {c.demand != null && c.capacity != null
+                    ? <div className="num mt-0.5 text-xs text-steel">{fmt(c.demand)} {c.comparator === ">=" ? "≥ needed" : "vs allowed"} {fmt(c.capacity)} {c.unit !== "-" ? c.unit : ""}</div>
+                    : <div className="mt-0.5 text-xs text-steel">{c.missing_inputs[0] ?? c.explanation?.headline}</div>}
+                  <Bar c={c} />
+                  {c.status === "FAIL" && c.explanation?.actions?.[0] && <div className="mt-1 text-xs text-fail">Fix: {c.explanation.actions[0]}</div>}
+                </div>
+              ))}
+            </div>
+          )}
+          {tab === "options" && (
+            <div className="space-y-2">
+              {adv.options.map((o) => (
+                <div key={o.method} className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 ${o.method === pick?.method ? "border-accent bg-accent/5" : "border-line"}`}>
+                  <span className={`h-2.5 w-2.5 rounded-full ${STATUS_UI[o.status].dot}`} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium">{o.label} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_UI[o.status].cls}`}>{STATUS_UI[o.status].t}</span></div>
+                    <div className="truncate text-xs text-steel">{o.improvement ? `Ground to ${fmt(o.improvement.sbc_net)} kPa` : o.reasons[0] ?? o.headline}</div>
+                  </div>
+                  {o.cost != null && <span className="num text-sm">{fmt(o.cost)} {o.objective === "cost" ? "INR" : "m³"}</span>}
+                  {o.input && o.method !== pick?.method && <button type="button" onClick={() => onPick(o)} className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium hover:bg-paper">View this one</button>}
+                </div>
+              ))}
+            </div>
+          )}
+          {tab === "values" && (
+            <div>
+              <p className="mb-3 text-sm text-steel">Everything you did not enter was filled from the codes. The source is written next to each value.</p>
+              {res.notes && res.notes.length > 0 && <ul className="mb-4 list-disc space-y-1 rounded-lg bg-review-bg py-2 pl-8 pr-3 text-xs text-review">{res.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+              <table className="w-full text-sm">
+                <tbody>
+                  {(res.defaults ?? []).map((d, i, arr) => (
+                    <Fragment key={d.key}>
+                      {(i === 0 || arr[i - 1].group !== d.group) && <tr><td colSpan={3} className="pt-4 text-[11px] font-semibold uppercase tracking-wider text-nc">{d.group}</td></tr>}
+                      <tr className="border-t border-line align-top">
+                        <td className="py-1.5 pr-3">{d.label}</td>
+                        <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{typeof d.value === "number" ? fmt(d.value) : d.value} <span className="text-steel">{d.unit}</span></td>
+                        <td className="py-1.5 text-xs text-steel">{d.basis}</td>
+                      </tr>
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

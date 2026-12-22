@@ -43,10 +43,10 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
         if pcc_t and off is not None:
             rings.append({"name": "PCC", "kind": "pcc", "r_in": 0.0, "r_out": Rr + off, "y0": yb - pcc_t, "y1": yb})
         R = a.v("D") / 2
-        dims = [{"label": f"Raft {2 * Rr:.2f} m", "a": [-Rr, yb - 0.3, 0], "b": [Rr, yb - 0.3, 0]},
-                {"label": f"Raft {t:.2f} m", "a": [Rr + 0.3, yb, 0], "b": [Rr + 0.3, yt, 0]},
+        dims = [{"label": f"Raft dia {2 * Rr:.2f} m", "a": [-Rr, yb - 0.3, 0], "b": [Rr, yb - 0.3, 0]},
+                {"label": f"Raft thk {t:.2f} m", "a": [Rr + 0.3, yb, 0], "b": [Rr + 0.3, yt, 0]},
                 {"label": f"Projection {rf['proj']:.2f} m", "a": [R, yt + 0.2, 0], "b": [Rr, yt + 0.2, 0]},
-                {"label": f"Df {Df:.2f} m", "a": [Rr + 1.0, 0, 0], "b": [Rr + 1.0, yb, 0]}]
+                {"label": f"Founding depth {Df:.2f} m", "a": [Rr + 1.0, 0, 0], "b": [Rr + 1.0, yb, 0]}]
         return {"rings": rings, "pad": None, "levels": {"FGL": 0.0, "underside of raft": yb, "top of raft": yt},
                 "dims": dims, "R": R, "y_wall_top": yt, "y_footing_top": yb, "y_found": yb, "raft_r": Rr,
                 "r_wall": None, "footing": (0.0, Rr), "wall_h": 0.0, "t": t}
@@ -82,13 +82,13 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
         levels = {"FGL": 0.0, "underside of footing": y_fb, "top of footing": y_ft, "top of ringwall": y_wt} \
             if Dft > 0 else {"FGL": 0.0, "underside of ringwall": y_fb, "top of ringwall": y_wt}
         dims = [
-            {"label": f"Wall {t:.2f} m", "a": [R - t / 2, y_wt + 0.15, 0], "b": [R + t / 2, y_wt + 0.15, 0]},
-            {"label": f"Wall {hw:.2f} m", "a": [R + t / 2 + 0.2, y_ft, 0], "b": [R + t / 2 + 0.2, y_wt, 0]},
-            {"label": f"Df {Df:.2f} m", "a": [r_ftg_out + 0.8, 0, 0], "b": [r_ftg_out + 0.8, y_fb, 0]},
+            {"label": f"Wall thk {t:.2f} m", "a": [R - t / 2, y_wt + 0.15, 0], "b": [R + t / 2, y_wt + 0.15, 0]},
+            {"label": f"Wall ht {hw:.2f} m", "a": [R + t / 2 + 0.2, y_ft, 0], "b": [R + t / 2 + 0.2, y_wt, 0]},
+            {"label": f"Founding depth {Df:.2f} m", "a": [r_ftg_out + 0.8, 0, 0], "b": [r_ftg_out + 0.8, y_fb, 0]},
         ]
         if Dft > 0:
-            dims += [{"label": f"Footing {b:.2f} m", "a": [r_ftg_in, y_fb - 0.15, 0], "b": [r_ftg_out, y_fb - 0.15, 0]},
-                     {"label": f"Footing {Dft:.2f} m", "a": [r_ftg_out + 0.2, y_fb, 0], "b": [r_ftg_out + 0.2, y_ft, 0]}]
+            dims += [{"label": f"Footing width {b:.2f} m", "a": [r_ftg_in, y_fb - 0.15, 0], "b": [r_ftg_out, y_fb - 0.15, 0]},
+                     {"label": f"Footing thk {Dft:.2f} m", "a": [r_ftg_out + 0.2, y_fb, 0], "b": [r_ftg_out + 0.2, y_ft, 0]}]
         return {"rings": rings, "pad": pad, "levels": levels, "dims": dims, "R": R, "y_wall_top": y_wt,
                 "y_footing_top": y_ft, "y_found": y_fb, "r_wall": (R - t / 2, R + t / 2), "footing": (r_ftg_in, r_ftg_out),
                 "wall_h": hw, "t": t}
@@ -116,8 +116,8 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
         if not math.isclose(y - y0, H, abs_tol=0.01):
             raise ValueError(f"shell courses sum to {y - y0:.3f} m, shell height is {H} m")
         return {"r": D / 2.0, "courses": courses, "y_top": y,
-                "dims": [{"label": f"D {D:.2f} m", "a": [-D / 2, y + 0.6, 0], "b": [D / 2, y + 0.6, 0]},
-                         {"label": f"H {H:.2f} m", "a": [-D / 2 - 1.0, y0, 0], "b": [-D / 2 - 1.0, y, 0]}]}
+                "dims": [{"label": f"Tank dia {D:.2f} m", "a": [-D / 2, y + 0.6, 0], "b": [D / 2, y + 0.6, 0]},
+                         {"label": f"Shell ht {H:.2f} m", "a": [-D / 2 - 1.0, y0, 0], "b": [-D / 2 - 1.0, y, 0]}]}
 
     tk = part("shell", tank)
     if tk:
@@ -197,14 +197,35 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
 
     # ---------------------------------------------------------- ground
     def ground(a: Acc) -> dict:
-        y = -a.v("pad_Df")
-        layers = []
-        for i, r in enumerate(a.table("soil_layers")):
+        y_f = -a.v("pad_Df")
+        kind = str(a.opt("soil_type") or "")
+        layers = [{"name": "Topsoil / fill to founding level", "y0": y_f, "y1": 0.0, "compressible": False,
+                   "kind": "fill"}] if y_f < 0 else []
+        y = y_f
+        rows = a.inp.soil_layers.rows or []
+        for i, r in enumerate(rows):
             th = float(r["thickness_m"])
             comp = str(r.get("compressible", "0")).strip().lower() in ("1", "true", "yes", "y")
-            layers.append({"name": str(r.get("name") or f"L{i + 1}"), "y0": y - th, "y1": y, "compressible": comp})
+            name = str(r.get("name") or f"L{i + 1}")
+            low = name.lower()
+            k = ("soft clay" if comp else "clay") if "clay" in low else "sand" if "sand" in low else \
+                "gravel" if "gravel" in low else "rock" if "rock" in low else ("soft clay" if comp else kind or "clay")
+            layers.append({"name": name, "y0": y - th, "y1": y, "compressible": comp, "kind": k,
+                           "thickness": th})
             y -= th
-        return {"layers": layers, "gwt_y": -a.v("gwt_depth"), "extent_r": a.v("D") * 0.8}
+        depth = max(a.v("D") * 0.45, 8.0)
+        if y > y_f - depth:
+            layers.append({"name": "Soil below (not split into layers)" if rows else (f"Soil: {kind}" if kind else "Soil (values from the soil report)"),
+                           "y0": y_f - depth, "y1": y, "compressible": False, "kind": "deeper" if (rows or not kind) else kind,
+                           "thickness": y - (y_f - depth)})
+        out_g = {"layers": layers, "gwt_y": -a.v("gwt_depth"), "extent_r": a.v("D") * 0.8,
+                 "sbc_net": a.opt("sbc_net"), "basis": str(a.opt("sbc_basis") or "")}
+        if str(a.opt("sbc_basis") or "") == "improved":
+            comp = [l for l in layers if l["compressible"]]
+            y_bot = min(l["y0"] for l in comp) if comp else y_f - min(depth, a.v("D") / 3)
+            r_out = max((r_["r_out"] for r_ in out["rings"]), default=a.v("D") / 2) + 1.0
+            out_g["improved"] = {"r": r_out, "y0": y_bot, "y1": y_f, "sbc_net": a.opt("sbc_net")}
+        return out_g
 
     out["ground"] = part("ground", ground)
     return out
