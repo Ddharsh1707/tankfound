@@ -1,16 +1,22 @@
 "use client";
 import { useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import type { DesignInput, QuickStartItem, QuickStartResult, Schema } from "@/lib/types";
+import type { DesignInput, QuickStartItem, QuickStartResult, QuickStartSchema, Schema } from "@/lib/types";
 import { AdvisorResults } from "./Advisor";
 import { Button, Card, fmt } from "./ui";
 
-const OTHER = "Other (not listed)";
+type City = QuickStartSchema["cities"][number];
+const norm = (x: string) => x.toLowerCase().replace(/[^a-z]/g, "");
+function findCity(cities: City[], name: string): City | undefined {
+  const n = norm(name);
+  return n ? cities.find((c) => norm(c.name) === n || (c.aliases ?? []).some((x) => norm(x) === n)) : undefined;
+}
 
 /** Which questions show, given the answers so far. */
-function visible(it: QuickStartItem, a: Record<string, string>): boolean {
+function visible(it: QuickStartItem, a: Record<string, string>, city?: City): boolean {
   switch (it.key) {
-    case "zone": case "vb": return a.city === OTHER;
+    case "zone": return !!a.city && !city?.zone;
+    case "vb": return !!a.city && !city?.vb;
     case "rho": return a.product === "Other (enter density)";
     case "soil": return a.report !== "Yes";
     case "sbc": case "es": case "site": return a.report === "Yes";
@@ -30,13 +36,14 @@ export function QuickStart({ schema, onUse, labelOf }: {
   const [res, setRes] = useState<QuickStartResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const set = (k: string, v: string) => setA((x) => ({ ...x, [k]: v }));
+  const city = findCity(qs.cities, a.city ?? "");
   const missing = REQUIRED.filter((k) => !a[k]);
 
   const go = async () => {
     setBusy(true); setErr(null); setRes(null);
     const answers: Record<string, string> = {};
-    qs.items.forEach((it) => { if (visible(it, a) && a[it.key]) answers[it.key] = a[it.key]; });
-    if (answers.city === OTHER) answers.city = "";
+    qs.items.forEach((it) => { if (visible(it, a, city) && a[it.key]) answers[it.key] = a[it.key]; });
+    if (city) answers.city = city.name;
     try {
       const r = await api.quickstart(answers);
       if (!r.ok) setErr(r.message ?? "Could not build the defaults"); else setRes(r);
@@ -60,22 +67,17 @@ export function QuickStart({ schema, onUse, labelOf }: {
         <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
           <span className="text-steel">Fill the answers from a project:</span>
           {Object.entries(qs.examples).map(([name, ex]) => (
-            <Button key={name} kind="secondary" onClick={() => { setRes(null); setA({ ...init, ...ex, city: ex.city ? ex.city : OTHER }); }}>{name}</Button>
+            <Button key={name} kind="secondary" onClick={() => { setRes(null); setA({ ...init, ...ex, city: ex.city ? ex.city : "Dahej (Bharuch)" }); }}>{name}</Button>
           ))}
         </div>
       )}
       <div className="grid gap-x-6 gap-y-2 md:grid-cols-2">
-        {qs.items.filter((it) => visible(it, a)).map((it) => (
+        {qs.items.filter((it) => visible(it, a, city)).map((it) => (
           <label key={it.key} className="flex items-center justify-between gap-3 border-t border-line pt-2 text-sm">
             <span>{it.q}{REQUIRED.includes(it.key) && <span className="text-fail"> *</span>}</span>
             <span className="flex items-center gap-1.5">
               {it.kind === "city" ? (
-                <select value={a.city ?? ""} onChange={(e) => set("city", e.target.value)}
-                  className="w-52 rounded border border-line bg-white px-2 py-1 text-sm">
-                  <option value="">—</option>
-                  {qs.cities.map((c) => <option key={c}>{c}</option>)}
-                  <option>{OTHER}</option>
-                </select>
+                <CitySearch cities={qs.cities} value={a.city ?? ""} onChange={(v) => set("city", v)} />
               ) : it.kind === "choice" ? (
                 <select value={a[it.key] ?? ""} onChange={(e) => set(it.key, e.target.value)}
                   className="w-52 rounded border border-line bg-white px-2 py-1 text-sm">
@@ -91,8 +93,12 @@ export function QuickStart({ schema, onUse, labelOf }: {
           </label>
         ))}
       </div>
-      {a.city && a.city !== OTHER && (
-        <p className="mt-2 text-xs text-steel">The seismic zone and basic wind speed are taken from the code lists for {a.city}.</p>
+      {a.city && (
+        <p className="mt-2 text-xs text-steel">
+          {city ? <>{city.name}, {city.state}: seismic zone {city.zone ? <b>{city.zone}</b> : "not in the IS 1893 list (pick it from the zone map)"} ·
+            basic wind speed {city.vb ? <b>{city.vb} m/s</b> : "not in the IS 875 list (pick it from the wind map)"}.</>
+            : <>"{a.city}" is not in the code lists of towns: pick its seismic zone and basic wind speed from the IS 1893 and IS 875 maps.</>}
+        </p>
       )}
       <div className="mt-4 flex items-center gap-3">
         <Button onClick={go} disabled={busy || missing.length > 0}>
@@ -136,5 +142,32 @@ export function QuickStart({ schema, onUse, labelOf }: {
         </>
       )}
     </Card>
+  );
+}
+
+/** Type to search the towns listed in IS 1893 and IS 875 (names, old names and states); any other name is allowed. */
+function CitySearch({ cities, value, onChange }: { cities: City[]; value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const n = norm(value);
+  const hits = useMemo(() => cities.filter((c) => !n || [c.name, c.state, ...(c.aliases ?? [])].some((x) => norm(x).includes(n))), [cities, n]);
+  return (
+    <div className="relative w-52">
+      <input value={value} placeholder="Search town or state…" onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { onChange(e.target.value); setOpen(true); }}
+        className={`w-full rounded border px-2 py-1 text-sm ${value ? "border-line" : "border-dashed border-fail bg-fail-bg"}`} />
+      {open && (
+        <div className="absolute right-0 z-20 mt-1 max-h-72 w-80 overflow-auto rounded border border-line bg-white shadow-lg">
+          {hits.slice(0, 60).map((c) => (
+            <button key={c.name} type="button" onMouseDown={(e) => { e.preventDefault(); onChange(c.name); setOpen(false); }}
+              className="flex w-full items-baseline justify-between gap-2 px-2 py-1 text-left text-sm hover:bg-nc-bg">
+              <span>{c.name} <span className="text-xs text-steel">{c.state}</span></span>
+              <span className="num shrink-0 text-[11px] text-steel">{c.zone ? `Z ${c.zone}` : "Z map"} · {c.vb ? `${c.vb} m/s` : "Vb map"}</span>
+            </button>
+          ))}
+          {hits.length === 0 && <div className="px-2 py-1.5 text-xs text-steel">Not in the code lists: keep the name and pick zone and wind speed from the maps.</div>}
+          <div className="border-t border-line px-2 py-1 text-[10px] text-nc">{cities.length} towns listed in IS 1893 (Part 1):2016 and IS 875 (Part 3):2015 Amd 2</div>
+        </div>
+      )}
+    </div>
   );
 }

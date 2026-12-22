@@ -9,6 +9,7 @@ const ANSWER = "Advisor answer";
 const STATUS: Record<AdvisorOption["status"], { label: string; cls: string }> = {
   safe: { label: "SAFE", cls: "bg-pass-bg text-pass" },
   tank: { label: "FOUNDATION SAFE", cls: "bg-review-bg text-review" },
+  improve: { label: "SAFE WITH GROUND IMPROVEMENT", cls: "bg-review-bg text-review" },
   ground: { label: "GROUND FAILS", cls: "bg-fail-bg text-fail" },
   inputs: { label: "NEEDS INPUT", cls: "bg-nc-bg text-nc" },
   no: { label: "NOT SAFE", cls: "bg-fail-bg text-fail" },
@@ -131,7 +132,7 @@ export function AdvisorResults({ res, onUse, labelOf }: { res: AdvisorResult; on
   const unit = res.options.find((o) => o.objective)?.objective === "cost" ? "INR" : "m³ concrete";
   return (
     <div className="mt-4 space-y-3">
-      <p className={`rounded-md border px-4 py-3 text-sm ${res.options.some((o) => o.status === "safe") ? "border-pass bg-pass-bg" : res.options.some((o) => o.status === "tank") ? "border-review bg-review-bg" : "border-fail bg-fail-bg"}`}>
+      <p className={`rounded-md border px-4 py-3 text-sm ${res.options.some((o) => o.status === "safe") ? "border-pass bg-pass-bg" : res.options.some((o) => o.status === "tank" || o.status === "improve") ? "border-review bg-review-bg" : "border-fail bg-fail-bg"}`}>
         <b>{res.recommendation}</b> <span className="text-steel">{res.note} ({res.seconds} s)</span>
       </p>
       {res.options.map((o) => (
@@ -147,7 +148,7 @@ export function AdvisorResults({ res, onUse, labelOf }: { res: AdvisorResult; on
             <p className="mt-1.5 text-xs text-steel">Sized: {Object.entries(o.dims).map(([k, v]) => `${labelOf(k)} ${fmt(v)}`).join(" · ")}</p>
           )}
           {o.reasons.length > 0 && <ul className="mt-1.5 list-disc pl-5 text-xs text-fail">{o.reasons.filter(Boolean).map((r) => <li key={r}>{r}</li>)}</ul>}
-          {(o.conditions ?? []).length > 0 && <ul className="mt-1.5 list-disc pl-5 text-xs text-steel">{o.conditions!.map((r) => <li key={r}>{r}</li>)}</ul>}
+          {(o.conditions ?? []).length > 0 && <ul className={`mt-1.5 list-disc pl-5 text-xs ${o.status === "improve" ? "font-medium text-review" : "text-steel"}`}>{o.conditions!.map((r) => <li key={r}>{r}</li>)}</ul>}
           {(o.fixes ?? []).length > 0 && (
             <details className="mt-2 text-xs" open={o.status !== "inputs"}>
               <summary className="cursor-pointer font-medium">Fixes and suggested values ({o.fixes!.length})</summary>

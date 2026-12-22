@@ -29,43 +29,114 @@ G_ACC = 9.80665
 # Zone: IS 1893 (Part 1):2016 list of important towns (as published by BIS / MoES).
 # Vb: IS 875 (Part 3):2015 Annex A, substituted by Amendment No. 2 (June 2020).
 CITIES: dict[str, dict[str, Any]] = {
-    "Agra": {"zone": "III", "vb": 47}, "Ahmedabad": {"zone": "III", "vb": 39}, "Ajmer": {"zone": "II", "vb": 47},
-    "Allahabad (Prayagraj)": {"zone": "II"}, "Almora": {"zone": "IV", "vb": 39}, "Ambala": {"zone": "IV"},
-    "Amritsar": {"zone": "IV", "vb": 50}, "Asansol": {"zone": "III", "vb": 47}, "Aurangabad": {"zone": "II", "vb": 39},
-    "Bahraich": {"zone": "IV", "vb": 50}, "Bengaluru": {"zone": "II", "vb": 33}, "Barauni": {"zone": "IV", "vb": 47},
-    "Bareilly": {"zone": "III", "vb": 50}, "Belagavi": {"zone": "III"}, "Bhatinda": {"zone": "III", "vb": 47},
-    "Bhilai": {"zone": "II", "vb": 44}, "Bhopal": {"zone": "II", "vb": 47}, "Bhubaneswar": {"zone": "III", "vb": 50},
-    "Bhuj": {"zone": "V", "vb": 50}, "Bijapur": {"zone": "III"}, "Bikaner": {"zone": "III", "vb": 47},
-    "Bokaro": {"zone": "III", "vb": 39}, "Bulandshahr": {"zone": "IV"}, "Burdwan": {"zone": "III"},
-    "Chandigarh": {"zone": "IV", "vb": 50}, "Chennai": {"zone": "III", "vb": 50}, "Chitradurga": {"zone": "II"},
-    "Coimbatore": {"zone": "III", "vb": 39}, "Cuddalore": {"zone": "III"}, "Cuttack": {"zone": "III", "vb": 50},
-    "Darbhanga": {"zone": "V", "vb": 47}, "Darjeeling": {"zone": "IV", "vb": 47}, "Dehradun": {"zone": "IV", "vb": 39},
-    "Delhi": {"zone": "IV", "vb": 50}, "Dharmapuri": {"zone": "III"}, "Dharwad": {"zone": "III"},
-    "Durgapur": {"zone": "III", "vb": 47}, "Gangtok": {"zone": "IV", "vb": 47}, "Gaya": {"zone": "III", "vb": 39},
-    "Goa (Panaji)": {"zone": "III", "vb": 39}, "Gorakhpur": {"zone": "IV", "vb": 47}, "Gulbarga": {"zone": "II"},
-    "Guwahati": {"zone": "V", "vb": 50}, "Hyderabad": {"zone": "II", "vb": 44}, "Imphal": {"zone": "V", "vb": 44},
-    "Jabalpur": {"zone": "III", "vb": 39}, "Jaipur": {"zone": "II", "vb": 47}, "Jamshedpur": {"zone": "II", "vb": 47},
-    "Jhansi": {"zone": "II", "vb": 47}, "Jodhpur": {"zone": "II", "vb": 47}, "Jorhat": {"zone": "V"},
-    "Kakrapar": {"zone": "III"}, "Kalpakkam": {"zone": "III"}, "Kanchipuram": {"zone": "III"},
-    "Kanpur": {"zone": "III", "vb": 47}, "Karwar": {"zone": "III"}, "Kochi": {"zone": "III"},
-    "Kohima": {"zone": "V", "vb": 44}, "Kolkata": {"zone": "III", "vb": 50}, "Kota": {"zone": "II"},
-    "Kozhikode (Calicut)": {"zone": "III", "vb": 39}, "Kurnool": {"zone": "II", "vb": 39}, "Lucknow": {"zone": "III", "vb": 50},
-    "Ludhiana": {"zone": "IV", "vb": 50}, "Madurai": {"zone": "II", "vb": 39}, "Mandi": {"zone": "V", "vb": 39},
-    "Mangaluru": {"zone": "III", "vb": 39}, "Monghyr": {"zone": "IV"}, "Moradabad": {"zone": "IV", "vb": 50},
-    "Mumbai": {"zone": "III", "vb": 44}, "Mysuru": {"zone": "II", "vb": 33}, "Nagarjunasagar": {"zone": "II"},
-    "Nagpur": {"zone": "II", "vb": 44}, "Nainital": {"zone": "IV", "vb": 47}, "Nashik": {"zone": "III", "vb": 39},
-    "Nellore": {"zone": "III", "vb": 50}, "Osmanabad": {"zone": "III"}, "Patiala": {"zone": "III", "vb": 50},
-    "Patna": {"zone": "IV", "vb": 47}, "Pilibhit": {"zone": "IV"}, "Puducherry": {"zone": "II", "vb": 50},
-    "Port Blair": {"zone": "V", "vb": 44}, "Pune": {"zone": "III", "vb": 39}, "Raipur": {"zone": "II", "vb": 44},
-    "Rajkot": {"zone": "III", "vb": 39}, "Ranchi": {"zone": "II", "vb": 39}, "Roorkee": {"zone": "IV", "vb": 50},
-    "Rourkela": {"zone": "II", "vb": 39}, "Sadiya": {"zone": "V"}, "Salem": {"zone": "III"},
-    "Shimla": {"zone": "IV", "vb": 39}, "Sironj": {"zone": "II"}, "Solapur": {"zone": "III"},
-    "Srinagar": {"zone": "V", "vb": 39}, "Surat": {"zone": "III", "vb": 44}, "Tarapur": {"zone": "III"},
-    "Tezpur": {"zone": "V"}, "Thane": {"zone": "III"}, "Thanjavur": {"zone": "II"},
-    "Thiruvananthapuram": {"zone": "III", "vb": 39}, "Tiruchirappalli": {"zone": "II", "vb": 47},
-    "Tiruvannamalai": {"zone": "III"}, "Udaipur": {"zone": "II", "vb": 47}, "Vadodara": {"zone": "III", "vb": 39},
-    "Varanasi": {"zone": "III", "vb": 47}, "Vellore": {"zone": "III"}, "Vijayawada": {"zone": "III", "vb": 50},
-    "Visakhapatnam": {"zone": "II", "vb": 50},
+    'Agra': {'state': 'Uttar Pradesh', 'zone': 'III', 'vb': 47},
+    'Ahmedabad': {'state': 'Gujarat', 'zone': 'III', 'vb': 39},
+    'Ajmer': {'state': 'Rajasthan', 'zone': 'II', 'vb': 47},
+    'Allahabad (Prayagraj)': {'state': 'Uttar Pradesh', 'zone': 'II', 'aliases': ['Prayagraj', 'Allahabad']},
+    'Almora': {'state': 'Uttarakhand', 'zone': 'IV', 'vb': 39},
+    'Ambala': {'state': 'Haryana', 'zone': 'IV'},
+    'Amritsar': {'state': 'Punjab', 'zone': 'IV', 'vb': 50},
+    'Asansol': {'state': 'West Bengal', 'zone': 'III', 'vb': 47},
+    'Aurangabad': {'state': 'Maharashtra', 'zone': 'II', 'vb': 39, 'aliases': ['Chhatrapati Sambhajinagar']},
+    'Bahraich': {'state': 'Uttar Pradesh', 'zone': 'IV', 'vb': 50, 'aliases': ['Baharich']},
+    'Barauni': {'state': 'Bihar', 'zone': 'IV', 'vb': 47},
+    'Bareilly': {'state': 'Uttar Pradesh', 'zone': 'III', 'vb': 50},
+    'Belagavi': {'state': 'Karnataka', 'zone': 'III', 'aliases': ['Belgaum']},
+    'Bengaluru': {'state': 'Karnataka', 'zone': 'II', 'vb': 33, 'aliases': ['Bangalore']},
+    'Bhatinda': {'state': 'Punjab', 'zone': 'III', 'vb': 47, 'aliases': ['Bathinda']},
+    'Bhilai': {'state': 'Chhattisgarh', 'zone': 'II', 'vb': 44},
+    'Bhopal': {'state': 'Madhya Pradesh', 'zone': 'II', 'vb': 47},
+    'Bhubaneswar': {'state': 'Odisha', 'zone': 'III', 'vb': 50, 'aliases': ['Bhubaneshwar']},
+    'Bhuj': {'state': 'Gujarat', 'zone': 'V', 'vb': 50},
+    'Bijapur': {'state': 'Karnataka', 'zone': 'III', 'aliases': ['Vijayapura']},
+    'Bikaner': {'state': 'Rajasthan', 'zone': 'III', 'vb': 47},
+    'Bokaro': {'state': 'Jharkhand', 'zone': 'III', 'vb': 39},
+    'Bulandshahr': {'state': 'Uttar Pradesh', 'zone': 'IV'},
+    'Burdwan': {'state': 'West Bengal', 'zone': 'III', 'aliases': ['Bardhaman']},
+    'Chandigarh': {'state': 'Chandigarh', 'zone': 'IV', 'vb': 50},
+    'Chennai': {'state': 'Tamil Nadu', 'zone': 'III', 'vb': 50},
+    'Chitradurga': {'state': 'Karnataka', 'zone': 'II'},
+    'Coimbatore': {'state': 'Tamil Nadu', 'zone': 'III', 'vb': 39},
+    'Cuddalore': {'state': 'Tamil Nadu', 'zone': 'III'},
+    'Cuttack': {'state': 'Odisha', 'zone': 'III', 'vb': 50},
+    'Darbhanga': {'state': 'Bihar', 'zone': 'V', 'vb': 47},
+    'Darjeeling': {'state': 'West Bengal', 'zone': 'IV', 'vb': 47},
+    'Dehradun': {'state': 'Uttarakhand', 'zone': 'IV', 'vb': 39, 'aliases': ['Dehra Dun']},
+    'Delhi': {'state': 'Delhi', 'zone': 'IV', 'vb': 50, 'aliases': ['New Delhi']},
+    'Dharmapuri': {'state': 'Tamil Nadu', 'zone': 'III'},
+    'Dharwad': {'state': 'Karnataka', 'zone': 'III'},
+    'Durgapur': {'state': 'West Bengal', 'zone': 'III', 'vb': 47},
+    'Gangtok': {'state': 'Sikkim', 'zone': 'IV', 'vb': 47},
+    'Gaya': {'state': 'Bihar', 'zone': 'III', 'vb': 39},
+    'Goa (Panaji)': {'state': 'Goa', 'zone': 'III', 'vb': 39, 'aliases': ['Panjim', 'Panaji', 'Goa']},
+    'Gorakhpur': {'state': 'Uttar Pradesh', 'zone': 'IV', 'vb': 47},
+    'Gulbarga': {'state': 'Karnataka', 'zone': 'II', 'aliases': ['Kalaburagi']},
+    'Guwahati': {'state': 'Assam', 'zone': 'V', 'vb': 50},
+    'Hyderabad': {'state': 'Telangana', 'zone': 'II', 'vb': 44},
+    'Imphal': {'state': 'Manipur', 'zone': 'V', 'vb': 44},
+    'Jabalpur': {'state': 'Madhya Pradesh', 'zone': 'III', 'vb': 39},
+    'Jaipur': {'state': 'Rajasthan', 'zone': 'II', 'vb': 47},
+    'Jamshedpur': {'state': 'Jharkhand', 'zone': 'II', 'vb': 47},
+    'Jhansi': {'state': 'Uttar Pradesh', 'zone': 'II', 'vb': 47},
+    'Jodhpur': {'state': 'Rajasthan', 'zone': 'II', 'vb': 47},
+    'Jorhat': {'state': 'Assam', 'zone': 'V'},
+    'Kakrapar': {'state': 'Gujarat', 'zone': 'III', 'aliases': ['Kakrapara']},
+    'Kalpakkam': {'state': 'Tamil Nadu', 'zone': 'III', 'aliases': ['Kalapakkam']},
+    'Kanchipuram': {'state': 'Tamil Nadu', 'zone': 'III'},
+    'Kanpur': {'state': 'Uttar Pradesh', 'zone': 'III', 'vb': 47},
+    'Karwar': {'state': 'Karnataka', 'zone': 'III'},
+    'Kohima': {'state': 'Nagaland', 'zone': 'V', 'vb': 44},
+    'Kolkata': {'state': 'West Bengal', 'zone': 'III', 'vb': 50},
+    'Kota': {'state': 'Rajasthan', 'zone': 'II'},
+    'Kozhikode (Calicut)': {'state': 'Kerala', 'zone': 'III', 'vb': 39, 'aliases': ['Calicut', 'Kozhikode']},
+    'Kurnool': {'state': 'Andhra Pradesh', 'zone': 'II', 'vb': 39},
+    'Lakshadweep (Kavaratti)': {'state': 'Lakshadweep', 'vb': 39},
+    'Lucknow': {'state': 'Uttar Pradesh', 'zone': 'III', 'vb': 50},
+    'Ludhiana': {'state': 'Punjab', 'zone': 'IV', 'vb': 50, 'aliases': ['Ludhiyana']},
+    'Madurai': {'state': 'Tamil Nadu', 'zone': 'II', 'vb': 39},
+    'Mandi': {'state': 'Himachal Pradesh', 'zone': 'V', 'vb': 39},
+    'Mangaluru': {'state': 'Karnataka', 'zone': 'III', 'vb': 39, 'aliases': ['Mangalore']},
+    'Monghyr': {'state': 'Bihar', 'zone': 'IV', 'aliases': ['Munger']},
+    'Moradabad': {'state': 'Uttar Pradesh', 'zone': 'IV', 'vb': 50},
+    'Mumbai': {'state': 'Maharashtra', 'zone': 'III', 'vb': 44},
+    'Mysuru': {'state': 'Karnataka', 'zone': 'II', 'vb': 33, 'aliases': ['Mysore']},
+    'Nagarjunasagar': {'state': 'Telangana', 'zone': 'II'},
+    'Nagpur': {'state': 'Maharashtra', 'zone': 'II', 'vb': 44},
+    'Nainital': {'state': 'Uttarakhand', 'zone': 'IV', 'vb': 47},
+    'Nashik': {'state': 'Maharashtra', 'zone': 'III', 'vb': 39, 'aliases': ['Nasik']},
+    'Nellore': {'state': 'Andhra Pradesh', 'zone': 'III', 'vb': 50},
+    'Osmanabad': {'state': 'Maharashtra', 'zone': 'III', 'aliases': ['Dharashiv']},
+    'Patiala': {'state': 'Punjab', 'zone': 'III', 'vb': 50},
+    'Patna': {'state': 'Bihar', 'zone': 'IV', 'vb': 47},
+    'Pilibhit': {'state': 'Uttar Pradesh', 'zone': 'IV'},
+    'Port Blair': {'state': 'Andaman and Nicobar Islands', 'zone': 'V', 'vb': 44, 'zone_basis': 'IS 1893 Fig. 1 map: all of Andaman and Nicobar Islands is zone V'},
+    'Puducherry': {'state': 'Puducherry', 'zone': 'II', 'vb': 50, 'aliases': ['Pondicherry']},
+    'Pune': {'state': 'Maharashtra', 'zone': 'III', 'vb': 39},
+    'Raipur': {'state': 'Chhattisgarh', 'zone': 'II', 'vb': 44},
+    'Rajkot': {'state': 'Gujarat', 'zone': 'III', 'vb': 39},
+    'Ranchi': {'state': 'Jharkhand', 'zone': 'II', 'vb': 39},
+    'Roorkee': {'state': 'Uttarakhand', 'zone': 'IV', 'vb': 50},
+    'Rourkela': {'state': 'Odisha', 'zone': 'II', 'vb': 39},
+    'Sadiya': {'state': 'Assam', 'zone': 'V'},
+    'Salem': {'state': 'Tamil Nadu', 'zone': 'III'},
+    'Shimla': {'state': 'Himachal Pradesh', 'zone': 'IV', 'vb': 39, 'aliases': ['Simla']},
+    'Sironj': {'state': 'Madhya Pradesh', 'zone': 'II'},
+    'Solapur': {'state': 'Maharashtra', 'zone': 'III'},
+    'Srinagar': {'state': 'Jammu and Kashmir', 'zone': 'V', 'vb': 39},
+    'Surat': {'state': 'Gujarat', 'zone': 'III', 'vb': 44},
+    'Tarapur': {'state': 'Maharashtra', 'zone': 'III'},
+    'Tezpur': {'state': 'Assam', 'zone': 'V'},
+    'Thane': {'state': 'Maharashtra', 'zone': 'III'},
+    'Thanjavur': {'state': 'Tamil Nadu', 'zone': 'II'},
+    'Thiruvananthapuram': {'state': 'Kerala', 'zone': 'III', 'vb': 39, 'aliases': ['Trivandrum']},
+    'Tiruchirappalli': {'state': 'Tamil Nadu', 'zone': 'II', 'vb': 47, 'aliases': ['Trichy', 'Tiruchirapalli']},
+    'Tiruvannamalai': {'state': 'Tamil Nadu', 'zone': 'III', 'aliases': ['Tiruvennamalai']},
+    'Udaipur': {'state': 'Rajasthan', 'zone': 'II', 'vb': 47},
+    'Vadodara': {'state': 'Gujarat', 'zone': 'III', 'vb': 39},
+    'Varanasi': {'state': 'Uttar Pradesh', 'zone': 'III', 'vb': 47},
+    'Vellore': {'state': 'Tamil Nadu', 'zone': 'III'},
+    'Vijayawada': {'state': 'Andhra Pradesh', 'zone': 'III', 'vb': 50, 'aliases': ['Vijaywada', 'Bezawada']},
+    'Visakhapatnam': {'state': 'Andhra Pradesh', 'zone': 'II', 'vb': 50, 'aliases': ['Vizag', 'Vishakhapatnam']},
 }
 ZONE_Z = {"II": 0.10, "III": 0.16, "IV": 0.24, "V": 0.36}         # IS 1893 (Part 1):2016 Table 3
 WIND_SPEEDS = [33, 39, 44, 47, 50, 55]                            # IS 875-3 Fig. 1 zones
@@ -162,18 +233,19 @@ def anchor_tensile_area(d_mm: float) -> float:
 
 
 # Answers read from workbook MISPL-9003-C215-112-STR-CAL-003 rev 00 (18-12-2026), tank 112-TT-CR-019C&D at Dahej.
-EXAMPLES = {"112-TT-CR-019C&D (workbook CAL-003 rev 00)": {"city": "", "zone": "III", "vb": "44", "coast": "No", "terrain": "Sea coast / flat open land (category 1)", "D": "27", "H": "20", "HL": "18", "product": "Other (enter density)", "rho": "1020", "roof": "cone", "pressure": "1.0", "uplift": "6747", "hazard": "Essential / toxic (SUG III)", "life": "100 years", "report": "Yes", "sbc": "150", "es": "20000", "site": "Stiff soil (N 15-50)", "gwt": "Shallow (at ground level)", "pad": "1.7", "Df": "1.0", "material": "IS 2062 E250", "empty_t": "262", "operating_t": "11974", "hydrotest_t": "11713.1", "piles": "No"}}
+EXAMPLES = {"112-TT-CR-019C&D (workbook CAL-003 rev 00)": {"city": "Dahej (Bharuch)", "zone": "III", "vb": "44", "coast": "No", "terrain": "Sea coast / flat open land (category 1)", "D": "27", "H": "20", "HL": "18", "product": "Other (enter density)", "rho": "1020", "roof": "cone", "pressure": "1.0", "uplift": "6747", "hazard": "Essential / toxic (SUG III)", "life": "100 years", "report": "Yes", "sbc": "150", "es": "20000", "site": "Stiff soil (N 15-50)", "gwt": "Shallow (at ground level)", "pad": "1.7", "Df": "1.0", "material": "IS 2062 E250", "empty_t": "262", "operating_t": "11974", "hydrotest_t": "11713.1", "piles": "No"}}
 
 # ------------------------------------------------------------------ questions
 def questions() -> dict:
     return {
-        "cities": sorted(CITIES), "zones": list(ZONE_Z), "wind_speeds": WIND_SPEEDS,
+        "cities": [{"name": k, **{x: v[x] for x in ("state", "zone", "vb", "aliases") if x in v}} for k, v in sorted(CITIES.items())],
+        "zones": list(ZONE_Z), "wind_speeds": WIND_SPEEDS,
         "products": list(PRODUCTS), "soils": list(SOILS), "site_classes": list(SITE_FOR_REPORT),
         "materials": list(MATERIALS), "examples": EXAMPLES,
         "items": [
             {"key": "city", "q": "City / nearest town", "kind": "city"},
-            {"key": "zone", "q": "Seismic zone (only if the city is not listed)", "kind": "choice", "choices": list(ZONE_Z)},
-            {"key": "vb", "q": "Basic wind speed, m/s (only if the city is not listed)", "kind": "choice",
+            {"key": "zone", "q": "Seismic zone (IS 1893 Fig. 1 map)", "kind": "choice", "choices": list(ZONE_Z)},
+            {"key": "vb", "q": "Basic wind speed, m/s (IS 875-3 Fig. 1 map)", "kind": "choice",
              "choices": [str(v) for v in WIND_SPEEDS]},
             {"key": "coast", "q": "Within 60 km of a cyclone-prone coast?", "kind": "choice", "choices": ["No", "Yes"],
              "default": "No"},
@@ -243,12 +315,13 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
         table.append({"group": group, "key": k, "label": label or k, "value": v, "unit": unit, "basis": basis})
 
     # ---- site
-    city = a.get("city") or ""
-    c = CITIES.get(city, {})
+    city = (a.get("city") or "").strip()
+    c = CITIES.get(city) or next((v for k, v in CITIES.items()
+                                  if city.lower() in [k.lower()] + [x.lower() for x in v.get("aliases", [])]), {})
     zone = c.get("zone") or a.get("zone")
     vb = c.get("vb") or _num(a, "vb")
     if not zone:
-        raise ValueError("Pick a listed city or give the seismic zone")
+        raise ValueError(f"{city or 'This site'} is not in the IS 1893 list of towns: pick the seismic zone from the zone map")
     if not vb:
         raise ValueError(f"{city or 'This site'} is not in the IS 875 Annex A list: pick the basic wind speed from Fig. 1")
     Z = ZONE_Z[zone]
@@ -461,7 +534,7 @@ def quickstart(answers: dict, objective: str = "cost") -> dict:
         return {"ok": False, "message": str(e)}
     top = _num(answers, "pad")
     adv = advise(inp, 1.0 if top is None else top, objective)
-    safe = [o for o in adv.get("options", []) if o["status"] in ("safe", "tank")]
+    safe = [o for o in adv.get("options", []) if o["status"] in ("safe", "tank", "improve")]
     chosen = safe[0]["input"] if safe else inp.model_dump()
     return {"ok": True, "input": inp.model_dump(), "chosen_input": chosen, "defaults": table, "notes": notes,
             "advice": adv}

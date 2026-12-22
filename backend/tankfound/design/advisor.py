@@ -13,6 +13,7 @@ SBC is reported as a condition, not a blocker).
 """
 from __future__ import annotations
 
+import math
 import time
 from typing import Optional
 
@@ -246,6 +247,98 @@ def _fixes(inp: DesignInput) -> list[dict]:
     return out
 
 
+def _improved(trial: DesignInput, objective: str) -> Optional[dict]:
+    """Smallest improved-ground net SBC (10 kPa steps) at which this method can be sized.
+
+    The structure keeps its type; the ground under the tank is improved. Settlement after improvement cannot be
+    computed from the untreated soil data, so it becomes a performance target for the improvement.
+    Bisection with a coarse search grid, then one full search at the target found."""
+    checks = run_checks(trial)
+    sbc = _num(trial, "sbc_net") or 0.0
+    start = sbc + 10
+    for c in checks:
+        if c.check_id.startswith("BRG-PAD") and c.status.value == "FAIL" and c.capacity:
+            start = max(start, sbc + (c.demand - c.capacity))     # capacity = SBC + overburden allowance
+    lo, hi = int(math.ceil(start / 10.0)), 50                    # in units of 10 kPa, up to 500 kPa
+    strip = trial.meta.method == "ringwall_strip"
+
+    def at(t10: int, coarse: bool):
+        d = trial.model_dump()
+        d["values"]["sbc_net"] = {"value": float(t10 * 10), "verified": False,
+                                  "source": "Advisor: ground-improvement target (net SBC after improvement)"}
+        d["values"]["sbc_basis"] = {"value": "improved", "verified": False,
+                                    "source": "Advisor: ground improvement under the tank and ringwall"}
+        t2 = DesignInput.model_validate(d)
+        r = optimise(t2, objective, t_step=0.2, d_step=0.2, b_step=0.25) if (coarse and strip) else optimise(t2, objective)
+        if not r.get("feasible"):
+            return None
+        final = run_checks(DesignInput.model_validate(r["input"]))
+        fails = [c for c in final if c.status.value == "FAIL"]
+        ok = all(c.check_id.startswith("SET-") or c.check_id in ("WIND-SLIDE", "SEIS-SLIDE") for c in fails)
+        return {"sbc": float(t10 * 10), "result": r, "final": final, "fails": fails} if ok else None
+
+    if lo > hi or at(hi, True) is None:
+        return None
+    while lo < hi:                                               # smallest feasible target
+        mid = (lo + hi) // 2
+        if at(mid, True) is not None:
+            hi = mid
+        else:
+            lo = mid + 1
+    coarse = at(hi, True)
+    if not strip:
+        return coarse
+    # full-resolution sizing at the target, searched around the coarse result
+    best = coarse["result"]["input"]["values"]
+    d = trial.model_dump()
+    lim = d["meta"].setdefault("limits", {})
+    for k, step in (("wall_t", 0.2), ("footing_D", 0.2), ("footing_b", 0.25)):
+        v = best[k]["value"]
+        cur = dict(lim.get(k) or {})
+        top = float(cur.get("max") or 1e9)
+        cur.update(allowed=True, min=round(max(v - step, 0.0), 3), max=round(min(v + step, top), 3))
+        lim[k] = cur
+    trial = DesignInput.model_validate(d)
+    fine = at(hi, False)
+    if fine and fine["result"].get("best_value", 1e30) <= coarse["result"].get("best_value", 1e30):
+        return fine
+    return coarse
+
+
+IMPROVABLE = ("ringwall_strip", "ringwall", "raft")
+
+
+def _apply_improved(opt: dict, trial: DesignInput, objective: str) -> None:
+    """Keep this foundation type: size it on improved ground and state the improvement targets."""
+    imp = _improved(trial, objective)
+    if not imp:
+        return
+    r = imp["result"]
+    best = DesignInput.model_validate(r["input"])
+    lim = {k: _num(best, k) for k in ("limit_centre", "limit_edge", "limit_diff")}
+    sliding = [c for c in imp["fails"] if c.check_id in ("WIND-SLIDE", "SEIS-SLIDE")]
+    opt.update(
+        status="improve", headline="Works with ground improvement under the tank (same foundation type)",
+        cost=r.get("best_value"), objective=r.get("objective"), input=r["input"],
+        dims={k: v["to"] for k, v in (r.get("changes") or {}).items() if k in FIELD_BY_KEY
+              and FIELD_BY_KEY[k].design_variable},
+        counts={s: sum(1 for c in imp["final"] if c.status.value == s) for s in ("PASS", "FAIL", "NOT_CHECKED")},
+        improvement={"sbc_net": imp["sbc"], "settlement_centre": lim["limit_centre"],
+                     "settlement_edge": lim["limit_edge"], "settlement_diff": lim["limit_diff"]},
+        conditions=[f"Improve the ground under the tank and ringwall to a net SBC of at least {imp['sbc']:.0f} kPa "
+                    f"(now {(_num(trial, 'sbc_net') or 0):.0f} kPa), proven by plate load tests (IS 1888)",
+                    f"Settlement after improvement must stay within {lim['limit_centre']:.0f} mm at the centre, "
+                    f"{lim['limit_edge']:.0f} mm at the edge and {lim['limit_diff']:.0f} mm differential "
+                    + (" (untreated soil gives " + ", ".join(f"{c.demand:.0f} mm" for c in imp["final"]
+                                                             if c.check_id.startswith("SET-") and c.demand is not None)
+                       + ")" if any(c.check_id.startswith("SET-") and c.demand is not None for c in imp["final"]) else "")]
+        + ([f"{c.name}: {c.demand:.3g} vs {c.capacity:.3g}: design the anchors for shear or add a shear key"
+            for c in sliding]),
+    )
+    opt["reasons"] = [f"On the present ground: {x}" for x in opt.get("reasons", []) if x][:4]
+    opt["fixes"] = [f for f in _fixes(best) if not f["check_id"].startswith("SET-")]   # what is left on improved ground
+
+
 def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: str = "cost") -> dict:
     t0 = time.time()
     top = top_above_fgl if top_above_fgl is not None else default_top(inp)
@@ -282,6 +375,8 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
                            headline="Not possible on this ground" if soil else "No safe design within your search limits",
                            reasons=[f"{c.name}: {c.demand:.4g} vs limit {c.capacity:.4g} {c.unit}" for c in fails[:6]]
                            + [r.get("message", "")])
+                if soil and m in IMPROVABLE:
+                    _apply_improved(opt, trial, objective)
             options.append(opt)
             continue
         best = DesignInput.model_validate(r["input"])
@@ -316,11 +411,13 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
                        reasons=[f"{c.name}: {c.demand:.4g} vs limit {c.capacity:.4g} {c.unit}" for c in fails[:6]])
         if fails:
             opt["fixes"] = _fixes(best)
+        if opt["status"] == "ground" and m in IMPROVABLE:
+            _apply_improved(opt, trial, objective)
         if any(c.check_id in ("WIND-SLIDE", "SEIS-SLIDE") for c in fails):
             opt["reasons"].append("Tank sliding on its foundation by friction alone is not enough: the anchor bolts "
                                   "in shear or a shear key must be checked (not part of these checks)")
         options.append(opt)
-    order = {"safe": 0, "tank": 1, "ground": 2, "inputs": 3, "no": 4}
+    order = {"safe": 0, "tank": 1, "improve": 2, "ground": 3, "inputs": 4, "no": 5}
     options.sort(key=lambda o: (order[o["status"]], o.get("cost") if o.get("cost") is not None else 1e30))
     safe = [o for o in options if o["status"] == "safe"]
     if safe:
@@ -331,12 +428,17 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
         b = next(o for o in options if o["status"] == "tank")
         rec = (f"{b['label']} works for every foundation check. Friction alone does not hold the empty tank against "
                "sliding: design the anchor bolts for shear or add a shear key, or use the vendor's empty weight.")
+    elif any(o["status"] == "improve" for o in options):
+        b = next(o for o in options if o["status"] == "improve")
+        rec = (f"Keep the {b['label']}: it works once the ground under the tank is improved to a net SBC of "
+               f"{b['improvement']['sbc_net']:.0f} kPa with settlement within the limits. The present soil cannot carry "
+               "the tank itself, whatever the ringwall size.")
     elif any(o["status"] == "ground" for o in options):
         rec = ("No option is safe on the present ground: bearing capacity or settlement fails. Improve the ground "
                "and re-enter the improved soil values, or enter pile data so the piled options can carry the load.")
     else:
         rec = "No option is safe yet. See the reasons under each method."
-    if not safe and not any(o["status"] == "tank" for o in options):
+    if not safe and not any(o["status"] in ("tank", "improve") for o in options):
         sized = [o for o in options if o.get("counts")]
         if sized:
             c = min(sized, key=lambda o: o["counts"]["FAIL"])

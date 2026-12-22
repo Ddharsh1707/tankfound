@@ -5,10 +5,11 @@ from tankfound.design.quickstart import CITIES, build, k2_at, quickstart, seismi
 
 
 def test_city_tables():
-    assert CITIES["Mumbai"] == {"zone": "III", "vb": 44}         # IS 1893-1:2016 list; IS 875-3 Annex A (Amd 2)
-    assert CITIES["Delhi"] == {"zone": "IV", "vb": 50}
-    assert CITIES["Bhuj"] == {"zone": "V", "vb": 50}
-    assert CITIES["Bengaluru"] == {"zone": "II", "vb": 33}
+    pick = lambda k: (CITIES[k]["zone"], CITIES[k]["vb"])
+    assert pick("Mumbai") == ("III", 44)                         # IS 1893-1:2016 list; IS 875-3 Annex A (Amd 2)
+    assert pick("Delhi") == ("IV", 50) and pick("Bhuj") == ("V", 50) and pick("Bengaluru") == ("II", 33)
+    assert pick("Vadodara") == ("III", 39) and pick("Bhopal") == ("II", 47)
+    assert all(v.get("state") for v in CITIES.values())
 
 
 def test_seismic_matches_project_workbook():
@@ -55,3 +56,25 @@ def test_quickstart_finds_a_foundation():
     assert r["ok"]
     assert any(o["status"] in ("safe", "tank") for o in r["advice"]["options"])
     assert r["chosen_input"]["meta"]["method"] in ("ringwall", "ringwall_strip")
+
+
+def test_old_names_and_unlisted_towns():
+    inp, _, _ = build({"city": "Bangalore", "D": 12, "H": 10, "soil": "Medium sand"})
+    assert inp.values["Vb"].value == 33.0                         # alias of Bengaluru
+    with pytest.raises(ValueError):                              # Ambala: IS 1893 lists it, IS 875 Annex A does not
+        build({"city": "Ambala", "D": 12, "H": 10, "soil": "Medium sand"})
+    inp, _, _ = build({"city": "Ambala", "vb": "47", "D": 12, "H": 10, "soil": "Medium sand"})
+    assert inp.values["Vb"].value == 47.0
+
+
+def test_ringwall_kept_with_ground_improvement_on_workbook_ground():
+    import json
+    from pathlib import Path
+    from tankfound.design.advisor import advise
+    from tankfound.design.run import DesignInput
+    p = Path(__file__).parents[1] / "tankfound/design/presets/112_TT_CR_019CD_workbook_rev00_filled.json"
+    a = advise(DesignInput.model_validate(json.loads(p.read_text())), None, "concrete")
+    rw = next(o for o in a["options"] if o["method"] == "ringwall_strip")
+    assert rw["status"] == "improve" and rw["improvement"]["sbc_net"] > 150
+    assert rw["input"]["meta"]["method"] == "ringwall_strip"
+    assert a["recommendation"].startswith("Keep the")

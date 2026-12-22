@@ -29,7 +29,7 @@ export interface Schema {
 }
 
 export interface QuickStartItem { key: string; q: string; kind: string; unit?: string; choices?: string[]; default?: string | number }
-export interface QuickStartSchema { cities: string[]; zones: string[]; wind_speeds: number[]; items: QuickStartItem[]; examples?: Record<string, Record<string, string>> }
+export interface QuickStartSchema { cities: { name: string; state: string; zone?: string; vb?: number; aliases?: string[] }[]; zones: string[]; wind_speeds: number[]; items: QuickStartItem[]; examples?: Record<string, Record<string, string>> }
 export interface QuickStartDefault { group: string; key: string; label: string; value: number | string; unit: string; basis: string }
 export interface QuickStartResult {
   ok: boolean; message?: string; input?: DesignInput; chosen_input?: DesignInput;
@@ -39,9 +39,10 @@ export interface QuickStartResult {
 export interface AdvisorItem { key: string; question: string; needed_for: string | string[]; unit: string; kind: string; choices: string[] }
 export interface AdvisorGroup { key: string; title: string; intro: string; items: AdvisorItem[] }
 export interface AdvisorOption {
-  method: string; label: string; status: "safe" | "tank" | "ground" | "inputs" | "no"; headline: string; reasons: string[];
+  method: string; label: string; status: "safe" | "tank" | "improve" | "ground" | "inputs" | "no"; headline: string; reasons: string[];
   missing?: string[]; cost?: number | null; objective?: string; dims?: Record<string, number>;
-  counts?: Record<string, number>; conditions?: string[]; input?: DesignInput; fixes?: AdvisorFix[];
+  counts?: Record<string, number>; conditions?: string[];
+  improvement?: { sbc_net: number; settlement_centre: number; settlement_edge: number; settlement_diff: number }; input?: DesignInput; fixes?: AdvisorFix[];
 }
 export interface AdvisorFix {
   check_id: string; name: string; targets: string[];

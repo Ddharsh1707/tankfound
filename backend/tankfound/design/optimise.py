@@ -425,7 +425,7 @@ def optimise(inp: DesignInput, objective: str = "cost", t_step: float = 0.1, d_s
             return [cur]
         fd = FIELD_BY_KEY[var]
         hi = min(fd.bounds[1], _limit(inp, var, "max", fd.bounds[1]))
-        lo = max(lo, fd.bounds[0])
+        lo = max(lo, fd.bounds[0], _limit(inp, var, "min", lo))
         return _grid(lo, hi, step) if hi >= lo else [cur]
 
     t_vals = rng("wall_t", t0, 0.3, t_step)

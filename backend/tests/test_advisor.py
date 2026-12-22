@@ -50,7 +50,7 @@ def test_weak_ground_reports_ground_and_lists_fixes_with_values():
     r = advise(i)
     assert not any(o["status"] == "safe" for o in r["options"])
     strip = next(o for o in r["options"] if o["method"] == "ringwall_strip")
-    assert strip["status"] == "ground"
-    fixes = {f["check_id"]: f for f in strip["fixes"]}
-    assert any(v["to"] for f in fixes.values() for v in f["values"])           # design values suggested
-    assert any("190 kPa" in t for t in fixes["BRG-PAD-OPERATING"]["targets"])   # ground target stated
+    assert strip["status"] == "improve"                                         # same foundation, improved ground
+    assert strip["improvement"]["sbc_net"] >= 190
+    assert any("net SBC of at least" in c for c in strip["conditions"])         # ground target stated
+    assert not [f for f in strip["fixes"] if f["check_id"].startswith(("BRG-", "FTG-", "RW-"))]  # sized structure passes
