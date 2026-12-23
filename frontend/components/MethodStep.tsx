@@ -6,7 +6,7 @@ export function MethodStep({ schema, input, setInput }: {
   schema: Schema; input: DesignInput; setInput: (f: (d: DesignInput) => DesignInput) => void;
 }) {
   const meta = input.meta;
-  type TextKey = Exclude<keyof DesignInput["meta"], "limits">;
+  type TextKey = Exclude<keyof DesignInput["meta"], "limits" | "confirmations">;
   const setMeta = (k: TextKey, v: string) => setInput((d) => ({ ...d, meta: { ...d.meta, [k]: v } }));
   const metaFields: [TextKey, string][] = [
     ["project_name", "Project name"], ["project_number", "Project number"], ["tank_id", "Tank ID"], ["revision", "Revision"],

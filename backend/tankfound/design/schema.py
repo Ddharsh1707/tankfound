@@ -98,6 +98,9 @@ FIELDS: list[FieldDef] = [
     F("Cf", "wind", "Force coefficient Cf (circular shell)", "-"),
     # geotech
     F("sbc_net", "geotech", "Net allowable SBC (design)", "kPa"),
+    F("plt_sbc", "geotech", "Net SBC proven by plate load tests on the improved ground (IS 1888)", "kPa"),
+    F("liq_fs", "geotech", "Lowest factor of safety against liquefaction from the site study (IS 1893 Annex F)", "-"),
+    F("liq_fs_req", "geotech", "Required factor of safety against liquefaction", "-"),
     F("seismic_zone", "seismic", "Seismic zone (IS 1893)", "-", kind="choice", choices=("II", "III", "IV", "V")),
     F("soil_type", "geotech", "Soil type at founding level (for the drawing)", "-", kind="choice",
       choices=("clay", "soft clay", "sand", "gravel", "rock", "fill")),

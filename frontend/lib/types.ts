@@ -11,6 +11,7 @@ export interface FieldDef {
   design_variable: boolean;
   needs_source_if_not: number | null;
   methods: string[];          // foundation methods that use this field (empty = all)
+  bounds?: [number, number] | null;
 }
 
 /** True if a field (or search limit) applies to the selected foundation method. */
@@ -68,6 +69,7 @@ export interface Meta {
   method: string;
   method_notes: string;
   limits: Record<string, { allowed?: boolean; min?: number | string | null; max?: number | string | null }>;
+  confirmations?: Record<string, boolean>;
 }
 
 export interface DesignInput {
@@ -110,6 +112,8 @@ export interface RunResult {
   warnings: string[];
   method_supported: boolean;
   screening?: { id: string; item: string; needed: boolean; reason: string }[];
+  readiness?: { level: "ready" | "confirm" | "open" | "estimate" | "fail"; badge: string; note: string; open: number;
+    items: { key: string; ok: boolean; item: string; detail: string; user?: boolean }[] };
   scope?: { item: string; ref: string; by: string; note: string }[];
   quantities?: { lines: { item: string; quantity: number; unit: string; basis: string }[]; missing: string[]; unverified_inputs?: string[] };
   summary: {

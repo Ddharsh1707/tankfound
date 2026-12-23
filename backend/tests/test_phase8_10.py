@@ -149,7 +149,7 @@ def test_every_fail_appears_in_pdf():
 
 def test_excel_workbook(completed):
     wb = load_workbook(io.BytesIO(build_workbook(completed)))
-    assert wb.sheetnames == ["Inputs", "Checks", "Calculation steps", "Quantities"]
+    assert wb.sheetnames == ["Readiness", "Inputs", "Checks", "Calculation steps", "Bar schedule", "Quantities"]
     assert wb["Checks"].max_row - 1 == len(run_design(completed)["checks"])
 
 

@@ -297,6 +297,134 @@ function CheckCard({ c }: { c: Check }) {
   );
 }
 
+const READY_UI: Record<string, string> = {
+  ready: "bg-[#1f7a4d] text-white ring-[#1f7a4d]/30", confirm: "bg-white text-accent ring-accent/40",
+  open: "bg-[#fff4dc] text-[#8a5a00] ring-[#8a5a00]/30", estimate: "bg-[#fff4dc] text-[#8a5a00] ring-[#8a5a00]/30",
+  fail: "bg-fail-bg text-fail ring-fail/30",
+};
+
+const setVal = (inp: DesignInput, k: string, v: number | string, source: string): DesignInput => ({
+  ...inp, values: { ...inp.values, [k]: { value: v, verified: false, source } },
+});
+
+function Readiness({ rd, inp, onRecheck }: { rd: NonNullable<RunResult["readiness"]>; inp: DesignInput; onRecheck: (i: DesignInput, g?: boolean) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [plt, setPlt] = useState(String(inp.values.plt_sbc?.value ?? ""));
+  const [liq, setLiq] = useState(String(inp.values.liq_fs?.value ?? ""));
+  const go = async (next: DesignInput) => { setBusy(true); try { await onRecheck(next, false); } finally { setBusy(false); } };
+  const conf = inp.meta.confirmations ?? {};
+  const improved = String(inp.values.sbc_basis?.value ?? "") === "improved";
+  const liqOpen = inp.values.liq_fs !== undefined || rd.items.some((i) => i.key === "confirm" && /liquefaction/i.test(i.detail));
+  return (
+    <div className="space-y-5">
+      <div className={`rounded-xl px-5 py-4 ${rd.level === "ready" ? "bg-pass-bg" : rd.level === "fail" ? "bg-fail-bg" : "bg-review-bg"}`}>
+        <div className={`text-xl font-bold ${rd.level === "ready" ? "text-pass" : rd.level === "fail" ? "text-fail" : "text-review"}`}>{rd.level === "ready" ? "✔ " : ""}{rd.badge}</div>
+        <p className="mt-1 text-sm">{rd.note}</p>
+      </div>
+      <table className="w-full text-sm">
+        <tbody>
+          {rd.items.map((it) => (
+            <tr key={it.key} className="border-t border-line align-top">
+              <td className="w-8 py-2">{it.user
+                ? <input type="checkbox" checked={!!conf[it.key]} disabled={busy} className="h-4 w-4 accent-[#1f7a4d]"
+                    onChange={(e) => go({ ...inp, meta: { ...inp.meta, confirmations: { ...conf, [it.key]: e.target.checked } } })} />
+                : <span className={`font-bold ${it.ok ? "text-pass" : "text-fail"}`}>{it.ok ? "✓" : "✗"}</span>}</td>
+              <td className="py-2 pr-3 font-medium">{it.item}{it.user && <span className="ml-1 text-xs font-normal text-steel">(tick when true)</span>}</td>
+              <td className="py-2 text-xs text-steel">{it.detail}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {(improved || liqOpen) && (
+        <div className="rounded-xl border border-line p-4">
+          <h4 className="font-semibold">Enter site results to close open items</h4>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            {improved && (
+              <Field label="Plate load test result on the improved ground" hint={`lowest net SBC proven (IS 1888); needs ≥ ${inp.values.sbc_net?.value} kPa`}>
+                <div className="flex gap-2"><Num v={plt} set={setPlt} unit="kPa" />
+                  <button type="button" disabled={busy || !plt} onClick={() => go(setVal(inp, "plt_sbc", Number(plt), "Plate load test result entered by the user"))}
+                    className="rounded-lg bg-accent px-3 text-sm font-semibold text-white disabled:opacity-40">Check</button></div></Field>
+            )}
+            {liqOpen && (
+              <Field label="Liquefaction study: lowest factor of safety" hint="IS 1893 Annex F, from SPT data; needs ≥ 1.0">
+                <div className="flex gap-2"><Num v={liq} set={setLiq} />
+                  <button type="button" disabled={busy || !liq} onClick={() => go(setVal(inp, "liq_fs", Number(liq), "Liquefaction study result entered by the user"))}
+                    className="rounded-lg bg-accent px-3 text-sm font-semibold text-white disabled:opacity-40">Check</button></div></Field>
+            )}
+          </div>
+        </div>
+      )}
+      <p className="text-xs text-steel">Estimated or presumptive inputs (soil without a report, estimated wind speed, estimated tank weights) keep the badge at
+        ESTIMATE ONLY: use “Change answers” to enter the soil report and vendor values, or upload the documents. The badge follows the data and your
+        confirmations; it is also printed on the PDF report.</p>
+    </div>
+  );
+}
+
+const ADV_EXTRA = ["fck", "cover", "Df", "pad_Df", "anchor_embedment", "anchor_abrg", "inner_proj", "soil_over_footing", "pcc_offset"];
+
+function Advanced({ inp, schema, onRecheck, checks }: { inp: DesignInput; schema: Schema; onRecheck: (i: DesignInput, g?: boolean) => Promise<void>; checks: Check[] }) {
+  const m = inp.meta.method;
+  const fields = useMemo(() => schema.fields.filter((f) => (f.design_variable || ADV_EXTRA.includes(f.key))
+    && (!f.methods?.length || f.methods.includes(m)) && inp.values[f.key] !== undefined && f.kind !== "choice"), [schema, m, inp]);
+  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, String(inp.values[f.key]?.value ?? "")])));
+  const [busy, setBusy] = useState(false);
+  const [before, setBefore] = useState<{ PASS: number; FAIL: number; NC: number } | null>(null);
+  const cnt = (st: string) => checks.filter((c) => c.status === st).length;
+  const changed = fields.filter((f) => vals[f.key] !== String(inp.values[f.key]?.value ?? ""));
+  const apply = async () => {
+    setBusy(true);
+    setBefore({ PASS: cnt("PASS"), FAIL: cnt("FAIL"), NC: cnt("NOT_CHECKED") });
+    let next = inp;
+    for (const f of changed) next = setVal(next, f.key, Number(vals[f.key]), "Changed by the user (Advanced measurements)");
+    try { await onRecheck(next, true); } finally { setBusy(false); }
+  };
+  const fails = checks.filter((c) => c.status === "FAIL");
+  const errs = [...new Set(checks.filter((c) => c.status === "NOT_CHECKED" && /error:/.test(c.explanation?.headline ?? ""))
+    .map((c) => (c.explanation?.headline ?? "").replace(/^.*error:\s*/, "")))];
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-steel">Change any measurement of this design and re-check it. Every check, the 3D model, the readiness badge and the
+        downloaded report use the changed values. Changed values are marked as yours in the report.</p>
+      <div className="grid gap-x-6 gap-y-3 md:grid-cols-3">
+        {fields.map((f) => {
+          const ch = vals[f.key] !== String(inp.values[f.key]?.value ?? "");
+          return (
+            <label key={f.key} className="block">
+              <span className="text-xs font-medium">{f.label}{ch && <span className="ml-1 text-review">● changed</span>}</span>
+              <div className={`mt-1 flex items-center overflow-hidden rounded-lg border ${ch ? "border-review" : "border-line"} bg-white`}>
+                <input inputMode="decimal" value={vals[f.key] ?? ""} onChange={(e) => setVals((x) => ({ ...x, [f.key]: e.target.value.replace(",", ".") }))}
+                  className="num w-full px-3 py-2 text-sm" />
+                {f.unit && f.unit !== "-" && <span className="border-l border-line bg-paper px-2 py-2 text-xs text-steel">{f.unit}</span>}
+              </div>
+              {f.bounds && <span className="text-[10px] text-nc">range {f.bounds[0]}–{f.bounds[1]}</span>}
+            </label>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={apply} disabled={busy || changed.length === 0}
+          className="rounded-lg bg-accent px-5 py-2 text-sm font-semibold text-white disabled:opacity-40">{busy ? "Re-checking…" : `Re-check with ${changed.length} change${changed.length === 1 ? "" : "s"}`}</button>
+        <button type="button" onClick={() => setVals(Object.fromEntries(fields.map((f) => [f.key, String(inp.values[f.key]?.value ?? "")])))}
+          className="text-sm text-steel hover:underline">Undo unsaved changes</button>
+        {before && !busy && <span className="text-sm">Before: {before.PASS} pass, {before.FAIL} fail, {before.NC} not checked → now: <b>{cnt("PASS")} pass, {fails.length} fail, {cnt("NOT_CHECKED")} not checked</b></span>}
+      </div>
+      {errs.length > 0 && (
+        <div className="rounded-lg border border-review/40 bg-review-bg p-3 text-sm">
+          <div className="font-medium text-review">These measurements do not fit together, so the checks below could not run</div>
+          <ul className="ml-5 mt-1 list-disc text-xs">{errs.map((e) => <li key={e}>{e}</li>)}</ul>
+        </div>
+      )}
+      {fails.length > 0 && (
+        <div className="rounded-lg border border-fail/30 bg-fail-bg/40 p-3 text-sm">
+          <div className="font-medium text-fail">Failing checks with these measurements</div>
+          <ul className="ml-5 mt-1 list-disc text-xs">{fails.map((c) => <li key={c.check_id}>{c.name}: {fmt(c.demand)} vs {fmt(c.capacity)} {c.unit}{c.explanation?.actions?.[0] ? ` · fix: ${c.explanation.actions[0]}` : ""}</li>)}</ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* --------------------------------------------------------------- the wizard */
 export default function Wizard() {
   const [schema, setSchema] = useState<Schema | null>(null);
@@ -312,6 +440,7 @@ export default function Wizard() {
   const [run, setRun] = useState<RunResult | null>(null);
   const [geom, setGeom] = useState<Geometry | null>(null);
   const [dl, setDl] = useState<string | null>(null);
+  const [cur, setCur] = useState<DesignInput | null>(null);
 
   useEffect(() => (HOSTED ? onEngineProgress(setEngineMsg) : undefined), []);
   useEffect(() => { api.schema().then(setSchema).catch((e) => setErr(String(e?.message ?? e))); }, []);
@@ -357,11 +486,18 @@ export default function Wizard() {
     setPick(o);
     const inp = (o?.input ?? r?.input) as DesignInput | undefined;
     if (!inp) return;
+    setCur(inp);
     const [rr, gg] = await Promise.all([api.run(inp), api.geometry(inp)]);
     setRun(rr); setGeom(gg);
   };
+  /** Re-check a changed design (Advanced measurements, results entered, confirmations). */
+  const recheck = async (inp: DesignInput, geometryToo = true) => {
+    setCur(inp);
+    const [rr, gg] = await Promise.all([api.run(inp), geometryToo ? api.geometry(inp) : Promise.resolve(null)]);
+    setRun(rr); if (gg) setGeom(gg);
+  };
   const report = async (kind: "pdf" | "xlsx") => {
-    const inp = (pick?.input ?? res?.input) as DesignInput | undefined;
+    const inp = (cur ?? pick?.input ?? res?.input) as DesignInput | undefined;
     if (!inp) return;
     setDl(kind);
     try {
@@ -560,6 +696,7 @@ export default function Wizard() {
 
       {stepKey === "result" && res?.advice && !busy && (
         <Result res={res} pick={pick} run={run} geom={geom} onPick={(o) => choose(o)} onReport={report} dl={dl}
+          cur={cur} onRecheck={recheck} schema={schema}
           onRestart={() => { setRes(null); setStep(0); }} onEdit={() => go(2)} />
       )}
     </Shell>
@@ -587,19 +724,21 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit }: {
+function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit, cur, onRecheck, schema }: {
   res: QuickStartResult; pick: AdvisorOption | null; run: RunResult | null; geom: Geometry | null;
   onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
+  cur: DesignInput | null; onRecheck: (inp: DesignInput, geometryToo?: boolean) => Promise<void>; schema: Schema;
 }) {
   const adv = res.advice!;
-  const inp = (pick?.input ?? res.input) as DesignInput | undefined;
+  const inp = (cur ?? pick?.input ?? res.input) as DesignInput | undefined;
+  const rd = run?.readiness;
   const st = STATUS_UI[pick?.status ?? "no"];
   const checks = run?.checks ?? [];
   const counts = { PASS: checks.filter((c) => c.status === "PASS").length, FAIL: checks.filter((c) => c.status === "FAIL").length, NOT_CHECKED: checks.filter((c) => c.status === "NOT_CHECKED").length };
   const qlines = run?.quantities?.lines ?? [];
   const concrete = (qlines.find((l) => /^RCC total/i.test(l.item)) ?? qlines.find((l) => /^RCC/i.test(l.item)))?.quantity;
   const steel = qlines.find((l) => /^Reinforcement total/i.test(l.item))?.quantity;
-  const [tab, setTab] = useState<"checks" | "ground" | "options" | "values" | "other">(pick?.guide ? "ground" : "checks");
+  const [tab, setTab] = useState<"checks" | "ground" | "options" | "values" | "other" | "ready" | "advanced">(pick?.guide ? "ground" : "checks");
   useEffect(() => { setTab(pick?.guide ? "ground" : "checks"); }, [pick]);
 
   return (
@@ -612,7 +751,11 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit 
             <h2 className="mt-1 text-2xl font-semibold">{pick?.label ?? "No foundation found"}</h2>
             <p className="mt-1 max-w-3xl text-sm text-white/85">{adv.recommendation}</p>
           </div>
-          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${st.cls}`}>{st.t}</span>
+          <div className="flex flex-col items-end gap-2">
+            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${st.cls}`}>{st.t}</span>
+            {rd && <button type="button" onClick={() => setTab("ready")}
+              className={`rounded-lg px-4 py-2 text-sm font-bold tracking-wide shadow ring-2 ${READY_UI[rd.level]}`}>{rd.level === "ready" ? "✔ " : ""}{rd.badge}{rd.open ? ` · ${rd.open} open` : ""}</button>}
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-4 lg:grid-cols-6">
           {KEY_DIMS.filter(([k]) => val(inp, k) != null && (inp?.meta.method !== "ringwall" || k !== "footing_b") && !(k.startsWith("raft") && !inp?.meta.method.includes("raft")) && !(k.startsWith("pile") && !inp?.meta.method.includes("piled")) && !(k.startsWith("footing") && inp?.meta.method !== "ringwall_strip" && inp?.meta.method !== "piled_ringwall")).slice(0, 6).map(([k, l, u]) => (
@@ -644,7 +787,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit 
       {/* tabs */}
       <section className="rounded-2xl border border-line bg-white shadow-sm">
         <nav className="flex flex-wrap gap-1 border-b border-line px-3 pt-3">
-          {([...(pick?.guide ? [["ground", "Ground improvement: what to do"]] : []), ["checks", `Design checks (${checks.length})`], ["other", "Site screening & other checks"], ["options", "All foundation options"], ["values", "Values used"]] as [typeof tab, string][]).map(([k, t]) => (
+          {([...(pick?.guide ? [["ground", "Ground improvement: what to do"]] : []), ["ready", "Readiness"], ["advanced", "Advanced: change measurements"], ["checks", `Design checks (${checks.length})`], ["other", "Site screening & other checks"], ["options", "All foundation options"], ["values", "Values used"]] as [typeof tab, string][]).map(([k, t]) => (
             <button key={k} type="button" onClick={() => setTab(k)}
               className={`rounded-t-lg px-4 py-2 text-sm font-medium ${tab === k ? "border border-b-white border-line bg-white text-accent -mb-px" : "text-steel hover:text-ink"}`}>{t}</button>
           ))}
@@ -681,6 +824,8 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit 
               </div>
             </div>
           )}
+          {tab === "ready" && rd && inp && <Readiness rd={rd} inp={inp} onRecheck={onRecheck} />}
+          {tab === "advanced" && inp && <Advanced inp={inp} schema={schema} onRecheck={onRecheck} checks={checks} />}
           {tab === "checks" && (
             <div className="space-y-5">
               <p className="text-sm text-steel">Each card shows what is checked and the result. Open a card to see the formula, the numbers put into it,

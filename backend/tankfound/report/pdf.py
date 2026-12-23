@@ -27,6 +27,7 @@ from ..core import clauses as C
 from ..design.geometry import geometry
 from ..design.run import DesignInput, run_design
 from ..design.schema import FIELDS, GROUPS, METHODS, TABLES
+from . import drawings as DW
 
 INK = colors.HexColor("#14181f")
 STEEL = colors.HexColor("#3b4656")
@@ -316,9 +317,60 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
                   ["Input snapshot SHA-256", P(h, MONO)],
                   ["Result", P(f"PASS {counts['PASS']} · FAIL {counts['FAIL']} · NOT CHECKED {counts['NOT_CHECKED']}")]],
                  [45 * mm, 130 * mm], header=False, zebra=False))
-    s += [Spacer(1, 10), P("<b>Status of this document.</b> This calculation is produced by a deterministic engine from the "
+    rd = res.get("readiness") or {}
+    BADGE = {"ready": ("#1f7a4d", "#e3f3ea"), "confirm": ("#1d4e89", "#e6eef8"), "open": ("#8a5a00", "#fff4dc"),
+             "estimate": ("#8a5a00", "#fff4dc"), "fail": ("#b42318", "#fdecea")}
+    fg, bg = BADGE.get(rd.get("level", "estimate"))
+    badge = Table([[Paragraph(f"<font color='{fg}' size='16'><b>{esc(rd.get('badge', ''))}</b></font>", BODY)],
+                   [Paragraph(esc(rd.get("note", "")), NOTE)]], colWidths=[175 * mm])
+    badge.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(bg)), ("BOX", (0, 0), (-1, -1), 1.2, colors.HexColor(fg)),
+                               ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+    s += [Spacer(1, 8), badge,
+          Spacer(1, 10), P("<b>Status of this document.</b> This calculation is produced by a deterministic engine from the "
                            "inputs listed in sections 4–7. PASS and FAIL follow the numbers; values marked ASSUMED in the "
-                           "source column are placeholders to be replaced with project data.", NOTE), PageBreak()]
+                           "source column are placeholders to be replaced with project data. The readiness badge follows "
+                           "the criteria on the next page.", NOTE), PageBreak()]
+
+    # ---------------- readiness
+    s.append(Paragraph("Design readiness", H1))
+    rows = [["", "Criterion", "Status"]]
+    extra = []
+    for i, it in enumerate(rd.get("items", []), start=1):
+        rows.append(["✓" if it["ok"] else "✗", P(esc(it["item"]) + (" <font color='#3b4656'>(confirmed by the user)</font>" if it.get("user") else "")),
+                     P(esc(it["detail"]), SMALL)])
+        extra += [("TEXTCOLOR", (0, i), (0, i), STATUS_COL["PASS" if it["ok"] else "FAIL"]), ("FONT", (0, i), (0, i), "Helvetica-Bold", 9)]
+    s.append(tbl(rows, [8 * mm, 85 * mm, 82 * mm], extra=extra))
+    s.append(P("READY TO BUILD requires every row above. It states that the calculation is complete on project data; "
+               "construction also follows the approved drawings, the specifications and site inspection.", NOTE))
+    s.append(PageBreak())
+
+    # ---------------- drawings
+    s.append(Paragraph("Drawings", H1))
+    s.append(P("Drawn to scale from the same geometry the checks use. Colours match the 3D model in the app. "
+               "Dimensions in m unless noted; levels relative to finished ground level (FGL).", NOTE))
+    d1 = DW.section(g)
+    if d1:
+        s.append(KeepTogether([Paragraph("D1. Cross-section at the tank shell, with reinforcement", H2), d1]))
+    d2 = DW.plan(g)
+    if d2:
+        s.append(KeepTogether([Paragraph("D2. Plan", H2), d2]))
+    d3, d4 = DW.anchor_detail(g), DW.soil_profile(g)
+    cells = [[x for x in (d3, d4) if x]]
+    if cells[0]:
+        heads = [[Paragraph(t, H2) for t, x in (("D3. Anchor bolt detail", d3), ("D4. Soil profile", d4)) if x]]
+        t = Table(heads + cells, colWidths=[87 * mm] * len(cells[0]))
+        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        s.append(t)
+    sched = DW.rebar_schedule(g)
+    if sched:
+        s.append(Paragraph("D5. Reinforcement schedule", H2))
+        rows = [["Mark", "Location", "Bar", "Number", "Total length (m)", "Weight (kg)"]] + [
+            [r[0], P(esc(r[1])), r[2], P(esc(r[3]), SMALL), f"{r[4]:,.0f}", f"{r[5]:,.0f}"] for r in sched]
+        rows.append(["", P("<b>Total</b>"), "", "", f"{sum(r[4] for r in sched):,.0f}", f"{sum(r[5] for r in sched):,.0f}"])
+        s.append(tbl(rows, [12 * mm, 55 * mm, 14 * mm, 44 * mm, 25 * mm, 25 * mm]))
+        s.append(P("Lengths exclude laps, development lengths, hooks and bends; the bending schedule is part of the "
+                   "bar detailing. Weight at 0.00617 d² kg/m.", SMALL))
+    s.append(PageBreak())
 
     # ---------------- 1 project
     s.append(Paragraph("1. Project information", H1))
@@ -369,12 +421,11 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
             s.append(tbl(rows, [175 * mm / len(cols)] * len(cols)))
             s.append(P(f"Source: {esc(inp.soil_layers.source)}", SMALL))
         if num == 7:
-            dr = section_drawing(g)
+            dr = DW.section(g)
             if dr:
                 s.append(KeepTogether([Paragraph("Foundation cross-section at the shell (drawn from the engine geometry, "
                                                  "to scale)", H2),
-                                       dr, P("Red dots: hoop bars. Black: anchor bolt with head. Blue: tank shell line. "
-                                             "Piles drawn to the first 2 m only. Levels in m relative to FGL.", SMALL)]))
+                                       dr, P("See the legend under the drawing. Levels in m relative to FGL.", SMALL)]))
         s.append(PageBreak())
     # ---------------- 8 load combinations
     s.append(Paragraph("8. Load cases and combinations", H1))

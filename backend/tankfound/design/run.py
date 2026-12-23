@@ -54,6 +54,8 @@ class Meta(BaseModel):
     method_notes: str = ""
     # Engineer's limits for the design search: {variable: {"allowed": bool, "min": x, "max": x}}
     limits: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    # Confirmations ticked by the user for the readiness badge: {key: True}
+    confirmations: dict[str, bool] = Field(default_factory=dict)
 
 
 class DesignInput(BaseModel):
@@ -449,6 +451,14 @@ def presumptive_sbc_check(a: Acc) -> CheckResult:
 def c_sbc_support(a: Acc) -> CheckResult:
     if str(a.opt("sbc_basis") or "").startswith("presumptive"):
         return presumptive_sbc_check(a)
+    if a.opt("sbc_basis") == "improved" and a.opt("plt_sbc") is not None:
+        return _chk("BRG-SBC-SUPPORT", "Improved-ground SBC proven by plate load tests (IS 1888)", a.v("sbc_net"),
+                    a.v("plt_sbc"), "<=", "kPa", C.IS6403_BC, "Soil parameters",
+                    [CalcStep("Net SBC used in the design", "q_design", "design input", "", a.v("sbc_net"), "kPa", C.IS6403_BC),
+                     CalcStep("Net SBC proven by plate load tests", "q_test", "lowest test result, IS 1888", "",
+                              a.v("plt_sbc"), "kPa", C.IS6403_BC)],
+                    ["Further improvement and re-test", "Lower the design SBC and resize the foundation"]
+                    if a.v("sbc_net") > a.v("plt_sbc") else [])
     if a.opt("sbc_basis") == "improved":
         return CheckResult("BRG-SBC-SUPPORT", "Improved-ground SBC confirmed by plate load tests", None, None, "<=",
                            "kPa", C.IS6403_BC, "Soil parameters",
@@ -1051,6 +1061,8 @@ def run_design(inp: DesignInput, explain: bool = True) -> dict:
     from .explain import SCOPE
     result["screening"] = screening(inp)
     result["scope"] = SCOPE
+    from .readiness import readiness
+    result["readiness"] = readiness(inp, result["checks"])
     return result
 
 
@@ -1108,6 +1120,16 @@ def screening(inp: DesignInput) -> list[dict]:
 
 def c_site(item_id: str) -> Callable[[Acc], CheckResult]:
     def fn(a: Acc) -> CheckResult:
+        if item_id == "SITE-LIQ" and a.opt("liq_fs") is not None:
+            req = a.opt("liq_fs_req") or 1.0
+            return _chk("SITE-LIQ", "Liquefaction: lowest factor of safety from the site study (IS 1893 Annex F)",
+                        a.v("liq_fs"), req, ">=", "-", C.IS1893_LIQ, "Site",
+                        [CalcStep("Lowest factor of safety against liquefaction", "FS_liq", "CRR / CSR, from the study",
+                                  "", a.v("liq_fs"), "-", C.IS1893_LIQ),
+                         CalcStep("Required factor of safety", "FS_req", "study / project requirement", "", req, "-",
+                                  C.IS1893_LIQ)],
+                        ["Ground improvement to densify the liquefiable layers", "Piles through the liquefiable layers"]
+                        if a.v("liq_fs") < req else [])
         it = next(x for x in screening(a.inp) if x["id"] == item_id)
         return CheckResult(item_id, it["item"] + " (site screening)", None, None, "<=", "-",
                            C.IS1893_LIQ if item_id == "SITE-LIQ" else C.IS875_VB if item_id == "SITE-WIND"

@@ -34,6 +34,13 @@ def build_workbook(inp: DesignInput) -> bytes:
     wb = Workbook()
     wb.remove(wb.active)
     gl = dict(GROUPS)
+    rd = res.get("readiness") or {}
+    ws = _sheet(wb, "Readiness", ["Criterion", "Met", "Detail"],
+                [[rd.get("badge", ""), "", rd.get("note", "")]] +
+                [[i["item"], "Yes" if i["ok"] else "No", i["detail"]] for i in rd.get("items", [])], [46, 8, 90])
+    ws["A2"].font = Font(bold=True, size=14, color="1F7A4D" if rd.get("level") == "ready" else "8A5A00")
+    for row in ws.iter_rows(min_row=3):
+        row[1].fill = PatternFill("solid", fgColor=FILL["PASS"] if row[1].value == "Yes" else FILL["FAIL"])
     _sheet(wb, "Inputs", ["Group", "Parameter", "Key", "Value", "Unit", "Source"],
            [[gl[f.group], f.label, f.key, (inp.values[f.key].value if f.key in inp.values else None), f.unit,
              (inp.values[f.key].source if f.key in inp.values else "")] for f in FIELDS
@@ -56,6 +63,11 @@ def build_workbook(inp: DesignInput) -> bytes:
            [["(derived)", d["symbol"], d["name"], d["formula"], d["substitution"], d["value"], d["unit"]]
             for d in res["derived"]],
            [16, 12, 36, 44, 52, 14, 9])
+    from .drawings import rebar_schedule
+    from ..design.geometry import geometry
+    sch = rebar_schedule(geometry(inp))
+    _sheet(wb, "Bar schedule", ["Mark", "Location", "Bar", "Number", "Total length (m)", "Weight (kg)"],
+           [[r[0], r[1], r[2], r[3], round(r[4], 1), round(r[5], 1)] for r in sch], [8, 40, 8, 26, 16, 14])
     q = res.get("quantities") or {}
     _sheet(wb, "Quantities", ["Item", "Quantity", "Unit", "Basis"],
            [[l["item"], l["quantity"], l["unit"], l["basis"]] for l in q.get("lines", [])], [30, 14, 8, 60])
