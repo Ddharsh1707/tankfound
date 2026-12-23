@@ -70,9 +70,10 @@ def max_anchor_tension(M_kNm: float, n_anchors: int, bolt_circle_m: float,
     if n_anchors < 4 or bolt_circle_m <= 0:
         raise ValueError("Need >= 4 anchors and a positive bolt circle")
     T = 4.0 * M_kNm / (n_anchors * bolt_circle_m) - resisting_weight_kN / n_anchors
-    return CalcStep("Peak anchor tension", "Tb", "4 M / (N d_bc) - W / N",
-                    f"4 x {M_kNm:.0f} / ({n_anchors} x {bolt_circle_m}) - {resisting_weight_kN:.0f} / {n_anchors}",
-                    max(T, 0.0), "kN", C.STATICS)
+    return CalcStep("Peak anchor tension", "Tb", "max(0, 4 M / (N d_bc) - W / N)",
+                    f"max(0, 4 x {M_kNm:.0f} / ({n_anchors} x {bolt_circle_m}) - {resisting_weight_kN:.0f} / {n_anchors})",
+                    max(T, 0.0), "kN", C.STATICS,
+                    note="weight exceeds the overturning pull: no anchor tension" if T <= 0 else "")
 
 
 def anchorage_requirement_check(J: JResult, anchors_provided: int) -> CheckResult:

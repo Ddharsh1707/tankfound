@@ -1,4 +1,4 @@
-import type { AdvisorResult, QuickStartResult, AutoResult, DesignInput, ExtractResult, Geometry, OptimiseResult, RunListItem, RunResult, Schema, Suggestion } from "./types";
+import type { AdvisorResult, QuickStartResult, DocRead, AutoResult, DesignInput, ExtractResult, Geometry, OptimiseResult, RunListItem, RunResult, Schema, Suggestion } from "./types";
 
 import { capability, engineCall } from "./engine-browser";
 
@@ -94,6 +94,12 @@ const hosted = {
   optimise: (inp: DesignInput, objective: string) => engineCall<OptimiseResult>("optimise", inp, { objective }),
   advise: (inp: DesignInput, top: number | null) => engineCall<AdvisorResult>("advise", inp, { top_above_fgl: top }),
   quickstart: (answers: Record<string, string>) => engineCall<QuickStartResult>("quickstart", answers as unknown as DesignInput),
+  readDocument: async (file: File): Promise<DocRead> => {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    return engineCall<DocRead>("read_document", { name: file.name, b64: btoa(bin) } as unknown as DesignInput);
+  },
   reportPdf: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("pdf", inp)], { type: "application/pdf" }),
   reportXlsx: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("xlsx", inp)]),
   saveRun: async (inp: DesignInput, note: string) => {
@@ -131,6 +137,12 @@ const server = {
   advise: (inp: DesignInput, top: number | null) =>
     call<AdvisorResult>(`/design/advise${top === null ? "" : `?top_above_fgl=${top}`}`, inp),
   quickstart: (answers: Record<string, string>) => call<QuickStartResult>("/design/quickstart", answers),
+  readDocument: async (file: File): Promise<DocRead> => {
+    const fd = new FormData(); fd.append("file", file);
+    const res = await fetch(`${BASE}/documents/read`, { method: "POST", body: fd });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
   reportPdf: (inp: DesignInput) => blob("/design/report.pdf", inp),
   reportXlsx: (inp: DesignInput) => blob("/design/report.xlsx", inp),
   saveRun: (inp: DesignInput, note: string) => call<{ id: string; input_snapshot_sha256: string }>(`/runs?note=${encodeURIComponent(note)}`, inp),

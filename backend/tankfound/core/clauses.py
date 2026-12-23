@@ -61,6 +61,7 @@ API650_E_SLIDE = _reg(Clause("API650.E.7.6", "API 650", "13th ed. (2020)", "E.7.
                             "Sliding resistance"))
 IS456_LOADS = _reg(Clause("IS456.T18", "IS 456", "2000", "Table 18",
                           "Partial safety factors for loads (1.5 DL+LL, 1.2 DL+LL+EL)"))
+IS875_VB = _reg(Clause("IS875-3.6.2", "IS 875 Part 3", "2015", "6.2, Fig. 1 and Annex A", "Basic wind speed Vb"))
 IS875_VZ = _reg(Clause("IS875-3.6.3", "IS 875 Part 3", "2015", "6.3", "Design wind speed Vz"))
 IS875_PZ = _reg(Clause("IS875-3.7.2", "IS 875 Part 3", "2015", "7.2", "Design wind pressure pz, pd"))
 IS875_F = _reg(Clause("IS875-3.7.4", "IS 875 Part 3", "2015", "7.4 / Table 25",

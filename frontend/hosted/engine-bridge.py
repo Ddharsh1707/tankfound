@@ -25,7 +25,7 @@ def presets():
     return out
 
 def call(op, payload, extra):
-    inp = DesignInput(**json.loads(payload)) if payload and op != "quickstart" else None
+    inp = DesignInput(**json.loads(payload)) if payload and op not in ("quickstart", "read_document") else None
     ex = json.loads(extra) if extra else {}
     if op == "schema": r = _schema.schema_dict()
     elif op == "presets": r = presets()
@@ -37,6 +37,10 @@ def call(op, payload, extra):
     elif op == "site":
         from tankfound.design.site import site_defaults
         r = site_defaults(ex["params"], ex.get("D"), ex.get("HL"), ex.get("H"))
+    elif op == "read_document":
+        from tankfound.docread import read_document_b64
+        d = json.loads(payload)
+        r = read_document_b64(d["name"], d["b64"])
     elif op == "quickstart":
         from tankfound.design.quickstart import quickstart
         r = quickstart(json.loads(payload), ex.get("objective", "cost"))

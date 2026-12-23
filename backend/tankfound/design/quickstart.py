@@ -138,6 +138,36 @@ CITIES: dict[str, dict[str, Any]] = {
     'Vijayawada': {'state': 'Andhra Pradesh', 'zone': 'III', 'vb': 50, 'aliases': ['Vijaywada', 'Bezawada']},
     'Visakhapatnam': {'state': 'Andhra Pradesh', 'zone': 'II', 'vb': 50, 'aliases': ['Vizag', 'Vishakhapatnam']},
 }
+_TOWNS: Optional[list] = None
+
+
+def towns() -> list[dict]:
+    """Every Indian town in GeoNames (population 500 and over), built by scripts/build_towns.py: state, coordinates,
+    seismic zone (code list, else the digitised IS 1893 zone map, conservative near boundaries) and basic wind speed
+    (code list, else an estimate from listed towns within 300 km that must be confirmed on IS 875 Fig. 1)."""
+    global _TOWNS
+    if _TOWNS is None:
+        import json
+        from pathlib import Path
+        _TOWNS = json.loads((Path(__file__).parent / "data" / "towns.json").read_text(encoding="utf-8"))
+    return _TOWNS
+
+
+def _norm(x: str) -> str:
+    import unicodedata
+    return "".join(ch for ch in unicodedata.normalize("NFKD", x).encode("ascii", "ignore").decode().lower() if ch.isalpha())
+
+
+def find_town(name: str) -> Optional[dict]:
+    """'Bharuch' or 'Bharuch, Gujarat'. Largest town of that name wins when no state is given."""
+    if not name:
+        return None
+    nm, _, st = name.partition(",")
+    k, st = _norm(nm), st.strip().lower()
+    hits = [t for t in towns() if (_norm(t["a"]) == k or _norm(t["n"]) == k) and (not st or t["s"].lower() == st)]
+    return max(hits, key=lambda t: t.get("p", 0)) if hits else None
+
+
 ZONE_Z = {"II": 0.10, "III": 0.16, "IV": 0.24, "V": 0.36}         # IS 1893 (Part 1):2016 Table 3
 WIND_SPEEDS = [33, 39, 44, 47, 50, 55]                            # IS 875-3 Fig. 1 zones
 
@@ -239,6 +269,7 @@ EXAMPLES = {"112-TT-CR-019C&D (workbook CAL-003 rev 00)": {"city": "Dahej (Bharu
 def questions() -> dict:
     return {
         "cities": [{"name": k, **{x: v[x] for x in ("state", "zone", "vb", "aliases") if x in v}} for k, v in sorted(CITIES.items())],
+        "towns": [[t["n"], t["a"], t["s"], t.get("z"), t.get("zb"), t.get("v"), t.get("vb"), t.get("h", [])] for t in towns()],
         "zones": list(ZONE_Z), "wind_speeds": WIND_SPEEDS,
         "products": list(PRODUCTS), "soils": list(SOILS), "site_classes": list(SITE_FOR_REPORT),
         "materials": list(MATERIALS), "examples": EXAMPLES,
@@ -319,13 +350,37 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     # ---- site
     city = (a.get("city") or "").strip()
     c = CITIES.get(city) or next((v for k, v in CITIES.items()
-                                  if city.lower() in [k.lower()] + [x.lower() for x in v.get("aliases", [])]), {})
-    zone = c.get("zone") or a.get("zone")
-    vb = c.get("vb") or _num(a, "vb")
+                                  if city.split(",")[0].strip().lower() in [k.lower()] + [x.lower() for x in v.get("aliases", [])]
+                                  and ("," not in city or city.split(",")[1].strip().lower() == v["state"].lower())), {})
+    t = None if c else find_town(city)
+    zone_basis = vb_basis = ""
+    if a.get("zone"):
+        zone, zone_basis = a["zone"], "your answer (IS 1893 zone map)"
+    elif c.get("zone"):
+        zone, zone_basis = c["zone"], "IS 1893 (Part 1):2016 town list"
+    elif t and t.get("z"):
+        zone = t["z"]
+        zone_basis = ("IS 1893 (Part 1):2016 town list" if t["zb"] == "list" else
+                      "IS 1893 zone map at the town's location (higher zone taken within 30 km of a zone boundary)"
+                      if t["zb"] == "map" else "higher zone of a listed IS 1893 town within 50 km")
+    else:
+        zone = None
+    if _num(a, "vb"):
+        vb, vb_basis = _num(a, "vb"), "your answer (IS 875-3 Fig. 1)"
+    elif c.get("vb"):
+        vb, vb_basis = c["vb"], f"IS 875-3 Annex A (Amd. 2, 2020): {city}"
+    elif t and t.get("v") and t.get("vb") == "list":
+        vb, vb_basis = t["v"], f"IS 875-3 Annex A (Amd. 2, 2020): {t['a']}"
+    elif t and t.get("v"):
+        hints = ", ".join(f"{h[0]} {h[1]} m/s at {h[2]} km" for h in t.get("h", []))
+        vb, vb_basis = t["v"], (f"ESTIMATE, to be confirmed on IS 875-3 Fig. 1: highest Annex A value within 300 km "
+                                f"({hints})")
+    else:
+        vb = None
     if not zone:
-        raise ValueError(f"{city or 'This site'} is not in the IS 1893 list of towns: pick the seismic zone from the zone map")
+        raise ValueError(f"{city or 'This site'} is not found: pick the seismic zone from the IS 1893 zone map")
     if not vb:
-        raise ValueError(f"{city or 'This site'} is not in the IS 875 Annex A list: pick the basic wind speed from Fig. 1")
+        raise ValueError(f"{city or 'This site'} has no wind speed: pick the basic wind speed from IS 875-3 Fig. 1")
     Z = ZONE_Z[zone]
     D, H = _num(a, "D"), _num(a, "H")
     if not D or not H:
@@ -400,8 +455,7 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     S = "Seismic and wind"
     site = SITE_FOR_REPORT.get(a.get("site") or "", "D") if report else SOILS.get(a.get("soil") or "", {}).get("site", "D")
     s = seismic(Z, site, I, D, HL, anchored=True)
-    put("seismic_zone", zone, "IS 1893 (Part 1):2016 town list" if c.get("zone") else "your answer (zone map)", S,
-        "Seismic zone")
+    put("seismic_zone", zone, zone_basis, S, "Seismic zone")
     put("Ai", round(s["Ai"], 4), f"API 650 E.4.6.1: 2.5 Q Fa So I/Rwi; zone {zone} Z = {Z} (IS 1893-1:2016) as Sp, "
         f"Ss = 2.5 Sp, S1 = 1.25 Sp (E.4.3), site class {site} Fa = {s['Fa']:.2f}, SUG {sug} I = {I}, Rwi = {s['Rwi']} "
         f"(anchored, Table E-4), Q = 1", S, "Impulsive acceleration Ai")
@@ -414,8 +468,9 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     k1 = K1_100[int(vb)] if life100 else 1.0
     cat = {"1": 1, "2": 2, "3": 3, "4": 4}[next(ch for ch in (a.get("terrain") or "category 2") if ch.isdigit())] \
         if a.get("terrain") else 2
-    put("Vb", float(vb), f"IS 875-3 Annex A (Amd. 2, 2020): {city}" if c.get("vb") else "your answer (IS 875-3 Fig. 1)",
-        S, "Basic wind speed", "m/s")
+    put("Vb", float(vb), vb_basis, S, "Basic wind speed", "m/s")
+    if vb_basis.startswith("ESTIMATE"):
+        notes.append(f"Basic wind speed {vb:g} m/s is an estimate for {city}: confirm it on the IS 875-3 Fig. 1 map.")
     put("k1", k1, f"IS 875-3 Table 1, {'100' if life100 else '50'}-year design life", S, "Risk coefficient k1")
     put("k2", round(k2_at(cat, H), 3), f"IS 875-3 Table 2, terrain category {cat} at {H:g} m", S, "Terrain factor k2")
     put("k3", 1.0, "flat site (IS 875-3 6.3.3, slope < 3 deg)", S, "Topography factor k3")
@@ -429,9 +484,13 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
 
     # ---- soil
     O = "Soil"
-    gwt = 0.0 if (a.get("gwt") or "Shallow").startswith("Shallow") else 10.0
-    put("gwt_depth", gwt, "your answer" + (" (water at ground level)" if gwt == 0 else " (deep)"), O,
-        "Groundwater depth", "m")
+    if _num(a, "gwt_depth") is not None:
+        gwt = _num(a, "gwt_depth")
+        put("gwt_depth", gwt, "your answer (from your document)", O, "Groundwater depth", "m")
+    else:
+        gwt = 0.0 if (a.get("gwt") or "Shallow").startswith("Shallow") else 10.0
+        put("gwt_depth", gwt, "your answer" + (" (water at ground level)" if gwt == 0 else " (deep)"), O,
+            "Groundwater depth", "m")
     if report:
         sbc, es = _num(a, "sbc"), _num(a, "es")
         if not sbc or not es:

@@ -79,6 +79,12 @@ def design_advise_ep(inp: design_run.DesignInput, top_above_fgl: Optional[float]
     return advise(inp, top_above_fgl, objective)
 
 
+@app.post("/documents/read")
+async def read_document_ep(file: UploadFile = File(...)) -> dict:
+    from ..docread import read_document
+    return read_document(file.filename or "document", await file.read())
+
+
 @app.post("/design/quickstart")
 def design_quickstart_ep(answers: dict, objective: str = "cost") -> dict:
     from ..design.quickstart import quickstart

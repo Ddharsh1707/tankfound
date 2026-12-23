@@ -198,7 +198,7 @@ def c_raft_flex(face: str) -> Callable[[Acc], CheckResult]:
             steps = an["steps"] + [CalcStep(f"Design moment ({'sagging' if face == 'bottom' else 'hogging'})", "M",
                                             f"max(|Mr|, |Mt|), {an['model']}", f"at r = {r_at:.2f} m", M, "kNm/m",
                                             C.PLATE_AXI),
-                                   CalcStep("Factored moment", "Mu", "lf M", f"{lf} x {M:.1f}", lf * M, "kNm/m",
+                                   CalcStep("Factored moment", "Mu", "lf M", f"{lf} x {M:.4g}", lf * M, "kNm/m",
                                             C.IS456_LOADS)]
             dk, sk = ("raft_bot_dia", "raft_bot_spacing") if face == "bottom" else ("raft_top_dia", "raft_top_spacing")
             out.append(slab_flex(f"RAFT-FLEX-{'BOT' if face == 'bottom' else 'TOP'}",
@@ -414,7 +414,7 @@ def c_beam_flex(where: str) -> Callable[[Acc], CheckResult]:
         steps += [CalcStep("Span between piles (arc)", "L", "pi D / n", f"pi x {a.v('D')} / {lay.n}", L, "m", C.STATICS),
                   CalcStep("Design moment " + ("over piles (top)" if where == "support" else "mid-span (bottom)"), "Mu",
                            "wu L^2 / 12" if where == "support" else "wu L^2 / 24",
-                           f"{wu:.1f} x {L:.3f}^2", M, "kNm", C.STATICS,
+                           f"{wu:.1f} x {L:.3f}^2 / {12 if where == 'support' else 24}", M, "kNm", C.STATICS,
                            note="closed ring of equal spans: each span fixed-ended by symmetry; curvature torsion neglected")]
         if L * 1000 / sec["h"] < 2.5:
             steps.append(CalcStep("Span / depth", "L/D", "deep beam if < 2.5 (continuous)", "", L * 1000 / sec["h"], "-",

@@ -29,7 +29,10 @@ export interface Schema {
 }
 
 export interface QuickStartItem { key: string; q: string; kind: string; unit?: string; choices?: string[]; default?: string | number }
-export interface QuickStartSchema { cities: { name: string; state: string; zone?: string; vb?: number; aliases?: string[] }[]; zones: string[]; wind_speeds: number[]; items: QuickStartItem[]; examples?: Record<string, Record<string, string>> }
+export interface DocFound { key: string; label: string; value: number | string; unit: string; where: string; text: string; note: string; raw?: string; others: (number | string)[] }
+export interface DocRead { ok: boolean; message?: string; name?: string; lines?: number; found: DocFound[] }
+export type TownRow = [string, string, string, string | null, string | null, number | null, string | null, [string, number, number][]];
+export interface QuickStartSchema { towns?: TownRow[]; cities: { name: string; state: string; zone?: string; vb?: number; aliases?: string[] }[]; zones: string[]; wind_speeds: number[]; items: QuickStartItem[]; examples?: Record<string, Record<string, string>> }
 export interface QuickStartDefault { group: string; key: string; label: string; value: number | string; unit: string; basis: string }
 export interface QuickStartResult {
   ok: boolean; message?: string; input?: DesignInput; chosen_input?: DesignInput;

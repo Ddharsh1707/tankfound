@@ -11,7 +11,7 @@ const PY = process.env.PYTHON || "python3";   // e.g. PYTHON=python3.11 on AWS A
 
 // 1. Inputs, fetched fresh so the build is reproducible from the repository alone.
 //    Pyodide core: npm package (pinned in package.json). Python: the engine wheel + pinned pure-Python wheels.
-const PY_WHEELS = ["reportlab==5.0.1", "openpyxl==3.1.5", "et-xmlfile==2.0.0", "charset-normalizer==3.5.3"];
+const PY_WHEELS = ["reportlab==5.0.1", "openpyxl==3.1.5", "et-xmlfile==2.0.0", "charset-normalizer==3.5.3", "pypdf==7.4.2"];
 const pyDir = path.join(here, "py");
 rmSync(pyDir, { recursive: true, force: true });
 mkdirSync(pyDir, { recursive: true });

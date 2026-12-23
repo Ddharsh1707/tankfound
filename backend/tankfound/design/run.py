@@ -776,7 +776,7 @@ def anchor_concrete(a: Acc, case: str) -> tuple[float, aci.AnchorConcrete, list[
     Nua = a.v("lf_anchor") * tb
     cap = aci.capacity(hef, ca_in, ca_out, s_mm, a.v("fck"), a.v("anchor_abrg"),
                        a.v("concrete_condition") == "cracked", case == "seismic", As_r, a.v("fy"))
-    pre = [CalcStep("Factored anchor tension", "Nua", "lf x peak anchor tension", f"{a.v('lf_anchor')} x {tb:.1f}",
+    pre = [CalcStep("Factored anchor tension", "Nua", "lf x peak anchor tension", f"{a.v('lf_anchor')} x {tb:.4g}",
                     Nua, "kN", C.STATICS),
            CalcStep("Edge distances", "ca", "bolt circle vs wall faces", f"inner {ca_in:.0f} mm, outer {ca_out:.0f} mm",
                     min(ca_in, ca_out), "mm", C.STATICS),
@@ -1087,6 +1087,11 @@ def screening(inp: DesignInput) -> list[dict]:
         why = (f"zone {zone} (low seismicity)" if zone == "II" else "no sand or silt layers" if not sandy
                else "groundwater deeper than 10 m")
         out.append({"id": "SITE-LIQ", "item": "Liquefaction", "needed": False, "reason": f"Not needed: {why}."})
+    vb = inp.values.get("Vb")
+    if vb is not None and "ESTIMATE" in (vb.source or ""):
+        out.append({"id": "SITE-WIND", "item": "Basic wind speed", "needed": True,
+                    "reason": f"The site is not in the IS 875-3 Annex A list, so {vb.value:g} m/s is an estimate from the "
+                              "nearest listed towns. Read the zone on IS 875-3 Fig. 1 for the exact site and enter it."})
     clay = "clay" in words
     has_consol = any(str(r.get("compressible", "0")).strip().lower() in ("1", "true", "yes", "y")
                      and str(r.get("Cc") or "").strip() not in ("", "0") for r in (inp.soil_layers.rows or []))
@@ -1105,7 +1110,8 @@ def c_site(item_id: str) -> Callable[[Acc], CheckResult]:
     def fn(a: Acc) -> CheckResult:
         it = next(x for x in screening(a.inp) if x["id"] == item_id)
         return CheckResult(item_id, it["item"] + " (site screening)", None, None, "<=", "-",
-                           C.IS1893_LIQ if item_id == "SITE-LIQ" else C.IS8009_CONSOL, "Site",
+                           C.IS1893_LIQ if item_id == "SITE-LIQ" else C.IS875_VB if item_id == "SITE-WIND"
+                           else C.IS8009_CONSOL, "Site",
                            missing_inputs=[it["reason"]])
     return fn
 

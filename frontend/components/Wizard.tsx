@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { api, download, HOSTED } from "@/lib/api";
 import { onEngineProgress } from "@/lib/engine-browser";
-import type { AdvisorOption, Check, DesignInput, Geometry, QuickStartResult, QuickStartSchema, RunResult, Schema } from "@/lib/types";
+import type { AdvisorOption, Check, DesignInput, DocFound, Geometry, QuickStartResult, QuickStartSchema, RunResult, Schema, TownRow } from "@/lib/types";
 import { fmt } from "./ui";
 
 const Cutaway3D = dynamic(() => import("./Cutaway3D"), {
@@ -75,28 +75,134 @@ function Choice({ options, v, set, cols = 2 }: { options: { key: string; title: 
 }
 const yesNo = (yes: string, no: string) => [{ key: "Yes", title: "Yes", hint: yes }, { key: "No", title: "No", hint: no }];
 
-function CitySearch({ cities, value, onChange }: { cities: City[]; value: string; onChange: (v: string) => void }) {
+type Town = { n: string; a: string; s: string; z: string | null; zb: string | null; v: number | null; vb: string | null; h: [string, number, number][] };
+const toTown = (r: TownRow): Town => ({ n: r[0], a: r[1], s: r[2], z: r[3], zb: r[4], v: r[5], vb: r[6], h: r[7] });
+const townLabel = (t: Town) => `${t.a}, ${t.s}`;
+
+function CitySearch({ towns, value, onChange }: { towns: Town[]; value: string; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false);
-  const n = norm(value);
-  const hits = useMemo(() => cities.filter((c) => !n || [c.name, c.state, ...(c.aliases ?? [])].some((x) => norm(x).includes(n))), [cities, n]);
+  const n = norm(value.split(",")[0]);
+  const hits = useMemo(() => {
+    if (!n) return towns.slice(0, 60);
+    const starts: Town[] = [], inside: Town[] = [];
+    for (const t of towns) {
+      const k = norm(t.a);
+      if (k.startsWith(n)) starts.push(t); else if (k.includes(n) || norm(t.s).startsWith(n)) inside.push(t);
+      if (starts.length > 80) break;
+    }
+    return [...starts, ...inside].slice(0, 80);
+  }, [towns, n]);
   return (
     <div className="relative">
       <div className="flex items-center overflow-hidden rounded-lg border border-line bg-white focus-within:ring-2 focus-within:ring-accent/30">
         <svg viewBox="0 0 20 20" className="ml-3 h-4 w-4 text-steel" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="9" r="6" /><path d="m14 14 4 4" /></svg>
-        <input value={value} placeholder="Search a town, old name or state…" onFocus={() => setOpen(true)}
+        <input value={value} placeholder={`Search ${towns.length.toLocaleString()} Indian towns and cities…`} onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { onChange(e.target.value); setOpen(true); }}
           className="w-full px-3 py-2.5 text-base" />
       </div>
       {open && (
         <div className="absolute z-30 mt-1 max-h-80 w-full overflow-auto rounded-lg border border-line bg-white shadow-xl">
-          {hits.slice(0, 80).map((c) => (
-            <button key={c.name} type="button" onMouseDown={(e) => { e.preventDefault(); onChange(c.name); setOpen(false); }}
+          {hits.map((t) => (
+            <button key={`${t.n}|${t.s}`} type="button" onMouseDown={(e) => { e.preventDefault(); onChange(townLabel(t)); setOpen(false); }}
               className="flex w-full items-baseline justify-between gap-2 px-3 py-2 text-left hover:bg-paper">
-              <span className="text-sm">{c.name} <span className="text-xs text-steel">{c.state}</span></span>
-              <span className="num shrink-0 text-[11px] text-steel">{c.zone ? `Zone ${c.zone}` : "zone from map"} · {c.vb ? `${c.vb} m/s` : "wind from map"}</span>
+              <span className="text-sm">{t.a} <span className="text-xs text-steel">{t.s}</span></span>
+              <span className="num shrink-0 text-[11px] text-steel">
+                {t.z ? `Zone ${t.z}` : "zone ?"}{t.zb === "list" ? " ✓" : ""} · {t.v ? `${t.vb === "list" ? "" : "≈"}${t.v} m/s` : "wind ?"}{t.vb === "list" ? " ✓" : ""}
+              </span>
             </button>
           ))}
-          {hits.length === 0 && <div className="px-3 py-2 text-sm text-steel">Not in the code lists. Keep the name: you will pick its zone and wind speed below.</div>}
+          {hits.length === 0 && <div className="px-3 py-2 text-sm text-steel">Not found. Type the nearest town instead, or keep this name and pick the zone and wind speed from the code maps.</div>}
+          <div className="sticky bottom-0 border-t border-line bg-white px-3 py-1 text-[10px] text-nc">✓ = value printed in the code list (IS 1893 / IS 875 Annex A). ≈ = wind speed estimated, confirm on IS 875 Fig. 1.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+/* --------------------------------------------------------------- upload */
+const PRODUCT_RHO: Record<string, number> = { Water: 1000, "Diesel / HSD": 850, "Petrol / gasoline": 740, "Crude oil": 870, "Acetic acid (glacial)": 1049 };
+
+/** Turn accepted document values into wizard answers. */
+function applyFound(f: DocFound[], a: A): A {
+  const x: A = { ...a };
+  const v = (k: string) => f.find((q) => q.key === k)?.value;
+  const num = (k: string) => { const y = v(k); return y === undefined ? undefined : String(Math.round(Number(y) * 1000) / 1000); };
+  for (const k of ["D", "H", "HL", "pressure", "uplift", "empty_t", "operating_t", "hydrotest_t", "Df", "pad",
+    "pile_dia", "pile_length", "pile_comp", "pile_tension", "pile_lateral"]) { const y = num(k); if (y !== undefined) x[k] = y; }
+  const rho = v("rho");
+  if (rho !== undefined) {
+    const match = Object.entries(PRODUCT_RHO).find(([, r]) => r === Number(rho));
+    if (match) x.product = match[0]; else { x.product = "Other (enter density)"; x.rho = String(rho); }
+  }
+  if (v("sbc") !== undefined || v("es") !== undefined) { x.report = "Yes"; if (v("sbc") !== undefined) x.sbc = num("sbc")!; if (v("es") !== undefined) x.es = num("es")!; }
+  const g = v("gwt");
+  if (g !== undefined) { x.gwt_depth = String(g); x.gwt = Number(g) <= 5 ? "Shallow (at ground level)" : "Deep (more than 5 m down)"; }
+  if (v("vb") !== undefined) { x.vb = String(v("vb")); x.vb_override = "1"; }
+  if (v("zone") !== undefined) { x.zone = String(v("zone")); x.zone_override = "1"; }
+  if (["pile_dia", "pile_comp"].every((k) => v(k) !== undefined)) x.piles = "Yes";
+  return x;
+}
+
+function Upload({ onUse }: { onUse: (f: DocFound[]) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<(DocFound & { file: string; use: boolean })[]>([]);
+  const [msgs, setMsgs] = useState<string[]>([]);
+  const [done, setDone] = useState(false);
+  const read = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setBusy(true); setDone(false);
+    const all: (DocFound & { file: string; use: boolean })[] = [...found]; const m: string[] = [];
+    for (const file of Array.from(files)) {
+      try {
+        const r = await api.readDocument(file);
+        if (!r.ok) { m.push(r.message ?? `${file.name}: nothing read`); continue; }
+        let n = 0;
+        for (const f of r.found) {
+          const i = all.findIndex((q) => q.key === f.key);
+          const row = { ...f, file: file.name, use: true };
+          if (i < 0) { all.push(row); n++; } else if (all[i].value !== f.value) { all[i].others = [...new Set([...all[i].others, f.value])]; }
+        }
+        m.push(`${file.name}: ${r.found.length} value${r.found.length === 1 ? "" : "s"} found${n < r.found.length ? ` (${r.found.length - n} already found in an earlier file)` : ""}${r.found.length === 0 ? " (no labelled values recognised)" : ""}`);
+      } catch (e) { m.push(`${file.name}: ${(e as Error).message}`); }
+    }
+    setFound(all); setMsgs(m); setBusy(false);
+  };
+  return (
+    <div className="rounded-xl border border-dashed border-accent/40 bg-[#f4f8fd] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-sm font-semibold">Have documents? Upload them and we fill in what we find</div>
+          <div className="text-xs text-steel">Soil report, tank vendor data sheet or design workbook: Excel, CSV or PDF with text (scanned PDFs cannot be read). Files stay in your browser.</div>
+        </div>
+        <label className="cursor-pointer rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-[#163d6c]">
+          {busy ? "Reading…" : "Upload files"}
+          <input type="file" multiple accept=".xlsx,.xlsm,.csv,.txt,.pdf" className="hidden" disabled={busy} onChange={(e) => { read(e.target.files); e.target.value = ""; }} />
+        </label>
+      </div>
+      {msgs.length > 0 && <ul className="mt-2 text-xs text-steel">{msgs.map((x) => <li key={x}>• {x}</li>)}</ul>}
+      {found.length > 0 && (
+        <div className="mt-3">
+          <table className="w-full text-xs">
+            <thead><tr className="text-left text-steel"><th className="pb-1">Use</th><th className="pb-1">Value</th><th className="pb-1 text-right">Found</th><th className="pb-1 pl-3">Where (check it)</th></tr></thead>
+            <tbody>
+              {found.map((f, i) => (
+                <tr key={f.key} className="border-t border-line align-top">
+                  <td className="py-1.5"><input type="checkbox" checked={f.use} onChange={(e) => setFound((x) => x.map((q, j) => j === i ? { ...q, use: e.target.checked } : q))} className="accent-[#1d4e89]" /></td>
+                  <td className="py-1.5 font-medium">{f.label}</td>
+                  <td className="num whitespace-nowrap py-1.5 text-right">{typeof f.value === "number" ? fmt(f.value) : f.value} {f.unit}
+                    {f.note && <div className="text-[10px] text-nc">{f.raw} · {f.note}</div>}
+                    {f.others.length > 0 && <div className="text-[10px] text-review">also seen: {f.others.join(", ")}</div>}</td>
+                  <td className="py-1.5 pl-3 text-steel"><span className="font-mono text-[10px]" title={f.file}>{f.file.length > 40 ? f.file.slice(0, 18) + "…" + f.file.slice(-18) : f.file} · {f.where}</span><div className="text-[11px]">“{f.text}”</div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mt-2 flex items-center gap-3">
+            <button type="button" onClick={() => { onUse(found.filter((f) => f.use)); setDone(true); }}
+              className="rounded-lg bg-accent px-4 py-1.5 text-xs font-semibold text-white">Use the ticked values</button>
+            {done && <span className="text-xs text-pass">Filled in. Check each step; you can still change anything.</span>}
+          </div>
         </div>
       )}
     </div>
@@ -212,11 +318,21 @@ export default function Wizard() {
 
   const set = (k: string, v: string) => setA((x) => ({ ...x, [k]: v }));
   const cities = schema?.quickstart.cities ?? [];
-  const city = findCity(cities, a.city ?? "");
+  const townList = useMemo(() => (schema?.quickstart.towns ?? []).map(toTown), [schema]);
+  const town = useMemo(() => {
+    const [nm, st] = (a.city ?? "").split(",").map((x) => x.trim());
+    if (!nm) return undefined;
+    const k = norm(nm);
+    const hits = townList.filter((t) => (norm(t.a) === k || norm(t.n) === k) && (!st || t.s.toLowerCase() === st.toLowerCase()));
+    return hits[0];
+  }, [townList, a.city]);
+  const city = findCity(cities, (a.city ?? "").split(",")[0]);
+  const zoneKnown = !!(city?.zone || town?.z);
+  const vbKnown = !!(city?.vb || town?.v);
   const examples = schema?.quickstart.examples ?? {};
 
   const need: Record<string, string[]> = {
-    site: ["city", ...(a.city && !city?.zone ? ["zone"] : []), ...(a.city && !city?.vb ? ["vb"] : [])],
+    site: ["city", ...(a.city && !zoneKnown ? ["zone"] : []), ...(a.city && !vbKnown ? ["vb"] : [])],
     tank: ["D", "H", ...(a.product === "Other (enter density)" ? ["rho"] : [])],
     soil: a.report === "Yes" ? ["sbc", "es", "site"] : ["soil"],
     ground: [], result: [],
@@ -228,10 +344,8 @@ export default function Wizard() {
     setBusy(true); setErr(null); setRes(null); setRun(null); setGeom(null); setPick(null); setStep(4);
     try {
       const send: A = { ...answers };
-      const c = findCity(cities, send.city ?? "");
-      if (c) send.city = c.name;
-      if (c?.zone) delete send.zone;
-      if (c?.vb) delete send.vb;
+      if (!answers.zone_override) delete send.zone;
+      if (!answers.vb_override) delete send.vb;
       const r = await api.quickstart(send);
       if (!r.ok) { setErr(r.message ?? "Could not design"); setStep(r.message?.includes("zone") || r.message?.includes("wind") ? 0 : 1); return; }
       setRes(r);
@@ -296,22 +410,42 @@ export default function Wizard() {
                   <span className="text-steel">Try an example: </span>
                   {Object.entries(examples).map(([n, ex]) => (
                     <button key={n} type="button" className="font-medium text-accent hover:underline"
-                      onClick={() => { setA((x) => ({ ...x, ...ex, city: ex.city || "Dahej (Bharuch)" })); }}>{n}</button>
+                      onClick={() => { setA((x) => ({ ...x, ...ex, city: ex.city || "Dahej (Bharuch)", zone_override: ex.zone ? "1" : "", vb_override: ex.vb ? "1" : "" })); }}>{n}</button>
                   ))}
                 </div>
               )}
-              <Field label="Town or city" required><CitySearch cities={cities} value={a.city ?? ""} onChange={(v) => set("city", v)} /></Field>
-              {a.city && (
-                <div className={`rounded-lg px-4 py-3 text-sm ${city ? "bg-pass-bg text-pass" : "bg-review-bg text-review"}`}>
-                  {city ? <>{city.name}, {city.state}: earthquake zone <b>{city.zone ?? "?"}</b> · basic wind speed <b>{city.vb ? `${city.vb} m/s` : "?"}</b>
-                    {(!city.zone || !city.vb) && " (the missing value is not in the code list: pick it from the map below)"}</>
-                    : <>“{a.city}” is not in the code lists of towns. Pick its earthquake zone and wind speed from the code maps.</>}
+              <Upload onUse={(f) => setA((x) => applyFound(f, x))} />
+              <Field label="Town or city" required><CitySearch towns={townList} value={a.city ?? ""}
+                onChange={(v) => setA((x) => ({ ...x, city: v, ...(x.zone_override ? {} : { zone: "" }), ...(x.vb_override ? {} : { vb: "" }) }))} /></Field>
+              {a.city && (town || city) && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg border border-line px-4 py-3">
+                    <div className="text-xs text-steel">Earthquake zone (IS 1893)</div>
+                    <div className="mt-0.5 text-lg font-semibold">Zone {a.zone_override ? a.zone : (city?.zone ?? town?.z)}</div>
+                    <div className="text-xs text-steel">{a.zone_override ? "your choice" : (city?.zone || town?.zb === "list") ? "✓ printed in the IS 1893 town list" : "from the IS 1893 zone map at this town (higher zone taken near a boundary)"}</div>
+                  </div>
+                  <div className={`rounded-lg border px-4 py-3 ${!a.vb_override && !(city?.vb || town?.vb === "list") ? "border-review/50 bg-review-bg" : "border-line"}`}>
+                    <div className="text-xs text-steel">Basic wind speed (IS 875)</div>
+                    <div className="mt-0.5 text-lg font-semibold">{a.vb_override ? a.vb : (city?.vb ?? town?.v ?? "?")} m/s</div>
+                    <div className="text-xs text-steel">{a.vb_override ? "your choice from the IS 875 map" : (city?.vb || town?.vb === "list") ? "✓ printed in IS 875 Annex A"
+                      : <>Estimate: highest listed value within 300 km ({(town?.h ?? []).map((h) => `${h[0]} ${h[1]} m/s, ${h[2]} km`).join("; ")}). Confirm it on IS 875 Fig. 1.</>}</div>
+                  </div>
                 </div>
               )}
-              {a.city && !city?.zone && <Field label="Earthquake zone" hint="IS 1893 map" required>
-                <Choice cols={3} v={a.zone} set={(x) => set("zone", x)} options={["II", "III", "IV", "V"].map((z) => ({ key: z, title: `Zone ${z}`, hint: { II: "Low", III: "Moderate", IV: "High", V: "Very high" }[z] }))} /></Field>}
-              {a.city && !city?.vb && <Field label="Basic wind speed" hint="IS 875 map" required>
-                <Choice cols={3} v={a.vb} set={(x) => set("vb", x)} options={["33", "39", "44", "47", "50", "55"].map((z) => ({ key: z, title: `${z} m/s` }))} /></Field>}
+              {a.city && !(town || city) && (
+                <div className="rounded-lg bg-review-bg px-4 py-3 text-sm text-review">“{a.city}” is not in the town list. Pick the nearest town from the list, or choose the zone and wind speed below from the code maps.</div>
+              )}
+              {a.city && (
+                <details className="rounded-lg border border-line px-4 py-3" open={!zoneKnown || !vbKnown}>
+                  <summary className="cursor-pointer text-sm font-medium">{zoneKnown && vbKnown ? "Change the zone or wind speed (read from the code maps)" : "Pick the zone and wind speed from the code maps"}</summary>
+                  <div className="mt-3 space-y-4">
+                    <Field label="Earthquake zone" hint="IS 1893 map">
+                      <Choice cols={3} v={a.zone_override ? a.zone : ""} set={(x) => setA((y) => ({ ...y, zone: x, zone_override: "1" }))} options={["II", "III", "IV", "V"].map((z) => ({ key: z, title: `Zone ${z}`, hint: { II: "Low", III: "Moderate", IV: "High", V: "Very high" }[z] }))} /></Field>
+                    <Field label="Basic wind speed" hint="IS 875 Fig. 1">
+                      <Choice cols={3} v={a.vb_override ? a.vb : ""} set={(x) => setA((y) => ({ ...y, vb: x, vb_override: "1" }))} options={["33", "39", "44", "47", "50", "55"].map((z) => ({ key: z, title: `${z} m/s` }))} /></Field>
+                  </div>
+                </details>
+              )}
               <Field label="Is the site within 60 km of a cyclone-prone coast?"><Choice v={a.coast} set={(x) => set("coast", x)} options={yesNo("East coast and Gujarat coast mainly", "Inland or calm coast")} /></Field>
               <Field label="What is around the site?">
                 <Choice v={a.terrain} set={(x) => set("terrain", x)} options={[

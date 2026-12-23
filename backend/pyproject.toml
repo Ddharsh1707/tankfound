@@ -14,7 +14,7 @@ dev = ["pytest>=8"]
 include = ["tankfound*"]
 
 [tool.setuptools.package-data]
-tankfound = ["design/presets/*.json"]
+tankfound = ["design/presets/*.json", "design/data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
