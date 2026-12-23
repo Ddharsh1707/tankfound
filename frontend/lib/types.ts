@@ -155,8 +155,14 @@ export interface Geometry {
   liquid?: { r: number; y0: number; y1: number } | null;
   bottom_plate?: { r: number; t: number; y: number } | null;
   roof?: { type: string; y_base: number; rise: number; r: number } | null;
-  anchors?: { n: number; radius?: number; dia?: number; positions: number[][]; y_bottom?: number; y_top?: number; note?: string } | null;
-  rebar?: { hoops: { r: number; y: number; dia: number }[]; vertical: { faces: { r: number; count: number }[]; dia: number; y0: number; y1: number } } | null;
+  anchors?: { n: number; radius?: number; dia?: number; positions: number[][]; y_bottom?: number; y_top?: number; note?: string; plate?: number | null; label?: string } | null;
+  rebar?: {
+    hoops?: { r: number; y: number; dia: number }[]; hoop_label?: string;
+    vertical?: { faces: { r: number; count: number }[]; dia: number; y0: number; y1: number; label?: string };
+    footing_radial?: { r0: number; r1: number; y: number; dia: number; count: number; label: string };
+    raft_bottom?: { y: number; dia: number; bars: [number, number][]; y_second: number; label: string };
+    raft_top?: { y: number; dia: number; bars: [number, number][]; y_second: number; label: string };
+  } | null;
   ground?: {
     layers: { name: string; y0: number; y1: number; compressible: boolean; kind?: string; thickness?: number }[];
     gwt_y: number; extent_r: number; sbc_net?: number | null; basis?: string;

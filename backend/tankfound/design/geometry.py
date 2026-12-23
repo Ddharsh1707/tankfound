@@ -154,32 +154,68 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
         emb = a.v("anchor_embedment")
         d = a.v("anchor_dia") / 1000.0
         pos = [[rb * math.cos(2 * math.pi * i / n), rb * math.sin(2 * math.pi * i / n)] for i in range(n)]
+        ab = a.opt("anchor_abrg")
         return {"n": n, "radius": rb, "dia": d, "positions": pos, "y_bottom": y0 - emb,
-                "y_top": y0 + 0.3, "note": "projection above concrete drawn at 0.3 m (display only)"}
+                "y_top": y0 + 0.3, "plate": math.sqrt(ab) / 1000.0 if ab else None,
+                "label": f"{n} M{a.v('anchor_dia'):.0f} bolts, embedment {emb * 1000:.0f} mm",
+                "note": "projection above concrete drawn at 0.3 m (display only)"}
 
     out["anchors"] = part("anchors", anchors)
 
     # ---------------------------------------------------------- reinforcement
     def rebar(a: Acc) -> dict:
+        """Bars as designed: ringwall hoops and verticals, footing bottom bars (radial), raft top and bottom meshes."""
         if not f:
             raise Missing(["foundation geometry"])
-        if f["r_wall"] is None:
-            raise Missing(["reinforcement drawing is shown for ringwalls only"])
         c = a.v("cover") / 1000.0
-        ri, ro = f["r_wall"]
-        yb, yt = f["y_footing_top"], f["y_wall_top"]
-        n = int(a.v("hoop_bar_count"))
-        per_face = max(1, n // 2)
-        hd = a.v("hoop_bar_dia") / 1000.0
-        ys = [yb + c] if per_face == 1 else [yb + c + i * (yt - yb - 2 * c) / (per_face - 1) for i in range(per_face)]
-        hoops = [{"r": r, "y": y, "dia": hd} for r in (ri + c, ro - c) for y in ys]
-        vs = a.v("vert_spacing") / 1000.0
-        vd = a.v("vert_bar_dia") / 1000.0
-        verts = []
-        for r in (ri + c + hd, ro - c - hd):
-            m = max(1, math.floor(2 * math.pi * r / vs))
-            verts.append({"r": r, "count": m})
-        return {"hoops": hoops, "vertical": {"faces": verts, "dia": vd, "y0": f["rings"][0]["y0"] + c, "y1": yt - c}}
+        out_r: dict[str, Any] = {}
+        if f["r_wall"] is not None:
+            ri, ro = f["r_wall"]
+            yb, yt = f["y_footing_top"], f["y_wall_top"]
+            if method in ("ringwall", "piled_ringwall"):
+                yb = f["y_found"]
+            n = int(a.v("hoop_bar_count"))
+            per_face = max(1, n // 2)
+            hd = a.v("hoop_bar_dia") / 1000.0
+            ys = [yb + c] if per_face == 1 else [yb + c + i * (yt - yb - 2 * c) / (per_face - 1) for i in range(per_face)]
+            out_r["hoops"] = [{"r": r, "y": y, "dia": hd} for r in (ri + c, ro - c) for y in ys]
+            vs = a.v("vert_spacing") / 1000.0
+            vd = a.v("vert_bar_dia") / 1000.0
+            faces = [{"r": r, "count": max(1, math.floor(2 * math.pi * r / vs))} for r in (ri + c + hd, ro - c - hd)]
+            out_r["vertical"] = {"faces": faces, "dia": vd, "y0": f["y_found"] + c, "y1": yt - c,
+                                 "label": f"T{a.v('vert_bar_dia'):.0f} @ {a.v('vert_spacing'):.0f} each face"}
+            out_r["hoop_label"] = f"{n} T{a.v('hoop_bar_dia'):.0f} hoops ({per_face} each face)"
+        if method in ("ringwall_strip", "piled_ringwall") and a.opt("bar_dia") and a.opt("spacing") \
+                and f.get("footing") and method == "ringwall_strip":
+            r0, r1 = f["footing"]
+            bd = a.v("bar_dia") / 1000.0
+            sp = a.v("spacing") / 1000.0
+            rm = (r0 + r1) / 2
+            out_r["footing_radial"] = {"r0": r0 + c, "r1": r1 - c, "y": f["y_found"] + c + bd / 2, "dia": bd,
+                                       "count": max(4, math.floor(2 * math.pi * rm / sp)),
+                                       "label": f"T{a.v('bar_dia'):.0f} @ {a.v('spacing'):.0f} bottom, radial"}
+        if method in ("raft", "piled_raft"):
+            Rr = f["raft_r"]
+            yb, yt = f["y_found"], f["y_wall_top"]
+            for face, dk, sk, y in (("bottom", "raft_bot_dia", "raft_bot_spacing", yb + c),
+                                    ("top", "raft_top_dia", "raft_top_spacing", yt - c)):
+                if not (a.opt(dk) and a.opt(sk)):
+                    continue
+                d = a.v(dk) / 1000.0
+                sp = a.v(sk) / 1000.0
+                R = Rr - c
+                bars = []
+                k = math.floor(R / sp)
+                for i in range(-k, k + 1):
+                    off = i * sp
+                    half = math.sqrt(max(R * R - off * off, 0.0))
+                    if half > 0.05:
+                        bars.append([off, half])
+                out_r[f"raft_{face}"] = {"y": y, "dia": d, "bars": bars, "y_second": y + (d if face == "bottom" else -d),
+                                         "label": f"T{a.v(dk):.0f} @ {a.v(sk):.0f} {face}, each way"}
+        if not out_r:
+            raise Missing(["bar sizes and spacings"])
+        return out_r
 
     out["rebar"] = part("reinforcement", rebar)
 

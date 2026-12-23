@@ -221,19 +221,19 @@ export default function TankModel({ g, status, statusNote }: { g: Geometry; stat
           )}
           {show.Reinforcement && g.rebar && (
             <>
-              {g.rebar.hoops.map((h, i) => (
+              {(g.rebar.hoops ?? []).map((h, i) => (
                 <mesh key={i} position={[0, h.y, 0]} rotation={[Math.PI / 2, 0, 0]}>
                   <torusGeometry args={[h.r, Math.max(h.dia / 2, 0.006), 6, 160]} />
                   <meshStandardMaterial color={COL.hoop} clippingPlanes={section ? [CUT] : []} />
                 </mesh>
               ))}
-              {section && g.rebar.hoops.flatMap((h, i) => [1, -1].map((sg) => (
+              {section && (g.rebar.hoops ?? []).flatMap((h, i) => [1, -1].map((sg) => (
                 <mesh key={`d${i}${sg}`} position={[sg * h.r, h.y, 0.006]}>
                   <circleGeometry args={[Math.max(h.dia / 2, 0.012), 16]} />
                   <meshBasicMaterial color="#7a1d0c" side={THREE.DoubleSide} />
                 </mesh>
               )))}
-              <Instanced items={vertItems} dia={Math.max(g.rebar.vertical.dia, 0.008)} y0={g.rebar.vertical.y0} y1={g.rebar.vertical.y1} color={COL.vert} section={section} />
+              {g.rebar.vertical && <Instanced items={vertItems} dia={Math.max(g.rebar.vertical.dia, 0.008)} y0={g.rebar.vertical.y0} y1={g.rebar.vertical.y1} color={COL.vert} section={section} />}
             </>
           )}
           {show["Soil & water table"] && g.ground && (
