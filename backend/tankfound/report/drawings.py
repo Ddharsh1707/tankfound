@@ -28,6 +28,13 @@ def _txt(d, x, y, s, size=6.0, col=STEEL, anchor="start", bold=False):
                  textAnchor=anchor))
 
 
+def _btxt(d, x, y, s, size=6.0, col=STEEL):
+    """Text on a white backing, for labels that sit on coloured areas."""
+    d.add(Rect(x - 1, y - 1.5, len(s) * size * 0.5 + 2, size + 1.5, fillColor=colors.Color(1, 1, 1, alpha=0.85),
+               strokeColor=None))
+    _txt(d, x, y, s, size, col)
+
+
 def _vtxt(d, x, y, s, size=6.0, col=ACCENT):
     g = Group(String(0, 0, s, fontSize=size, fontName="Helvetica", fillColor=col, textAnchor="middle"))
     g.transform = (0, 1, -1, 0, x, y)
@@ -100,11 +107,15 @@ def section(g: dict, width: float = 174 * mm, height: float = 120 * mm) -> Optio
             box(r["r_in"], r["r_out"], r["y0"], r["y1"], COL[nm], sw=0.8)
     # ground line and groundwater
     d.add(Line(0, Y(0), X(x1), Y(0), strokeColor=H("#5c4b33"), strokeWidth=0.9))
-    _txt(d, X(x1) - 2, Y(0) + 2, "FGL +0.000", 6, STEEL, "end")
+    at0 = [n for n, lv in (g.get("levels") or {}).items() if n != "FGL" and abs(lv) < 1e-6]
+    _txt(d, X(x0) + 8, Y(0) + 2, " / ".join(["FGL"] + at0) + " +0.000", 6, STEEL)
     gw = ground.get("gwt_y")
     if gw is not None and y0 < gw <= 0.01:
         d.add(Line(0, Y(gw) - 0.6, X(x1), Y(gw) - 0.6, strokeColor=COL["gwt"], strokeWidth=0.9, strokeDashArray=[4, 2]))
-        _txt(d, X(x1) - 2, Y(gw) - 8, f"groundwater {gw:+.2f}", 6, COL["gwt"], "end")
+        if raft:
+            _txt(d, X(x1) - 2, Y(gw) - 8, f"groundwater {gw:+.2f}", 6, COL["gwt"], "end")
+        else:
+            _btxt(d, X(x0) + 8, Y(gw) - 8, f"groundwater {gw:+.2f}", 6, COL["gwt"])
     # piles
     piles = g.get("piles") or {}
     if piles.get("positions"):
@@ -146,25 +157,78 @@ def section(g: dict, width: float = 174 * mm, height: float = 120 * mm) -> Optio
     if sh:
         d.add(Line(X(R), Y(w["y1"]), X(R), Y(y1), strokeColor=COL["shell"], strokeWidth=2.0))
         _txt(d, X(R) + 3, Y(y1) - 8, "tank shell", 6, COL["shell"], bold=True)
-    # dimensions
-    for dim in g.get("dims", []):
-        a, b = dim["a"], dim["b"]
-        if not (x0 <= a[0] <= x1 and x0 <= b[0] <= x1 and y0 <= min(a[1], b[1]) and max(a[1], b[1]) <= y1):
-            continue
-        d.add(Line(X(a[0]), Y(a[1]), X(b[0]), Y(b[1]), strokeColor=ACCENT, strokeWidth=0.5))
-        for p in (a, b):
-            d.add(Circle(X(p[0]), Y(p[1]), 0.9, fillColor=ACCENT, strokeColor=None))
-        mx, my = (X(a[0]) + X(b[0])) / 2, (Y(a[1]) + Y(b[1])) / 2
-        if abs(a[0] - b[0]) < 1e-6:
-            _vtxt(d, mx - 2.5, my, dim["label"])
+    # dimensions: own tidy layout (vertical chains in columns right of the foundation, horizontal chains in rows
+    # below it); the 3D model's full measurement list is too dense for a 1:50-ish section
+    def hdim(xa, xb, y, label):
+        if xb - xa < 1e-3 or not (y0 <= y <= y1):
+            return
+        xa, xb = max(xa, x0), min(xb, x1)
+        d.add(Line(X(xa), Y(y), X(xb), Y(y), strokeColor=ACCENT, strokeWidth=0.5))
+        for x in (xa, xb):
+            d.add(Line(X(x), Y(y) - 2.2, X(x), Y(y) + 2.2, strokeColor=ACCENT, strokeWidth=0.5))
+        _txt(d, (X(xa) + X(xb)) / 2, Y(y) + 2.2, label, 5.8, ACCENT, "middle")
+
+    def vdim(x, ya, yb, label):
+        if yb - ya < 1e-3 or not (x0 <= x <= x1):
+            return
+        d.add(Line(X(x), Y(ya), X(x), Y(yb), strokeColor=ACCENT, strokeWidth=0.5))
+        for y in (ya, yb):
+            d.add(Line(X(x) - 2.2, Y(y), X(x) + 2.2, Y(y), strokeColor=ACCENT, strokeWidth=0.5))
+        if (yb - ya) * sc < len(label) * 3.1 + 6:          # too short to write along: write it beside
+            _txt(d, X(x) + 3, (Y(ya) + Y(yb)) / 2 - 2, label, 5.8, ACCENT)
         else:
-            below = a[1] <= y_found + 0.05
-            _txt(d, mx, my - 8 if below else my + 2.5, dim["label"], 6, ACCENT, "middle")
+            _vtxt(d, X(x) - 2.4, (Y(ya) + Y(yb)) / 2, label, 5.8)
+
+    edge = max(r["r_out"] for r in g["rings"])
+    cols = [edge + 0.3 + 0.38 * i for i in range(4)]
+    rows = [y_found - (pcc["y1"] - pcc["y0"] if pcc else 0) - 0.3 - 0.38 * i for i in range(2)]
+    if raft:
+        vdim(cols[0], w["y0"], w["y1"], f"raft {w['y1'] - w['y0']:.2f}")
+        vdim(cols[1], w["y0"], 0.0, f"founding depth {-w['y0']:.2f}")
+        if sh:
+            hdim(R, w["r_out"], rows[0], f"projection {w['r_out'] - R:.2f}")
+    else:
+        ftg = rings.get("footing")
+        if ftg:
+            vdim(cols[0], ftg["y0"], ftg["y1"], f"footing {ftg['y1'] - ftg['y0']:.2f}")
+        vdim(cols[1], w["y0"], w["y1"], f"wall ht {w['y1'] - w['y0']:.2f}")
+        yf = (rings.get("footing") or w)["y0"]                 # founding level (the PCC is below it)
+        vdim(cols[2], yf, 0.0, f"founding depth {-yf:.2f}")
+        if w["y1"] > 0:
+            vdim(cols[3], 0.0, w["y1"], f"above FGL {w['y1']:.2f}")
+        if ftg:
+            hdim(ftg["r_in"], w["r_in"], rows[0], f"inner {w['r_in'] - ftg['r_in']:.3f}")
+            hdim(w["r_in"], w["r_out"], rows[0], f"wall {w['r_out'] - w['r_in']:.3f}")
+            hdim(w["r_out"], ftg["r_out"], rows[0], f"outer {ftg['r_out'] - w['r_out']:.3f}")
+            hdim(ftg["r_in"], ftg["r_out"], rows[1], f"footing width {ftg['r_out'] - ftg['r_in']:.3f}")
+        else:
+            hdim(w["r_in"], w["r_out"], rows[0], f"wall {w['r_out'] - w['r_in']:.3f}")
+    # notes for the small items, written in the clear space above the pad
+    notes = []
+    if an.get("n"):
+        emb = w["y1"] - an["y_bottom"]
+        if raft:
+            notes.append(f"Anchor bolts: {an['n']} x M{an['dia'] * 1000:.0f}, embedment {emb * 1000:.0f} mm, "
+                         f"{(w['r_out'] - an['radius']) * 1000:.0f} mm from the raft edge")
+        else:
+            notes.append(f"Anchor bolts: {an['n']} x M{an['dia'] * 1000:.0f}, embedment {emb * 1000:.0f} mm, "
+                         f"{(an['radius'] - w['r_in']) * 1000:.0f} mm from inner face / "
+                         f"{(w['r_out'] - an['radius']) * 1000:.0f} mm from outer face")
+    if v and rb.get("hoops"):
+        notes.append(f"Ringwall: {rb.get('hoop_label', '')}; vertical {v.get('label', '')}")
+    if fr:
+        notes.append(f"Footing: {fr['label']}")
+    for key, nm in (("raft_bottom", "Raft bottom"), ("raft_top", "Raft top")):
+        if rb.get(key):
+            notes.append(f"{nm}: {rb[key]['label']}")
+    if pcc:
+        notes.append(f"PCC: {(pcc['y1'] - pcc['y0']) * 1000:.0f} mm thick, "
+                     f"{(pcc['r_out'] - (rings.get('footing') or w)['r_out']) * 1000:.0f} mm beyond the concrete")
+    note_h = 7.5 * len(notes) + (4 if notes else 0)
     for name, lv in (g.get("levels") or {}).items():
-        if name != "FGL" and y0 <= lv <= y1:
+        if name != "FGL" and abs(lv) > 1e-6 and y0 <= lv <= y1:
             d.add(Line(X(x0), Y(lv), X(x0) + 6, Y(lv), strokeColor=STEEL, strokeWidth=0.4))
-            _txt(d, X(x0) + 8, Y(lv) + 1.5, f"{name} {lv:+.3f}", 5.6, STEEL)
-    d.add(Rect(0, 0, (x1 - x0) * sc, leg_h, fillColor=colors.white, strokeColor=None))
+            _btxt(d, X(x0) + 8, Y(lv) + 1.5, f"{name} {lv:+.3f}", 5.6, STEEL)
     kinds = []
     for L in ground.get("layers", []):
         k = L.get("kind") or "deeper"
@@ -179,7 +243,21 @@ def section(g: dict, width: float = 174 * mm, height: float = 120 * mm) -> Optio
     if imp:
         items.append((H("#7fd1a3"), "improved ground"))
     items += [(SOIL.get(k, SOIL["deeper"]), {"fill": "fill above founding level", "deeper": "soil (from soil data)"}.get(k, k)) for k in kinds]
-    _legend(d, 2, leg_h - 9, items, (x1 - x0) * sc - 4)
+    rows = int(round(-_legend(Drawing(1, 1), 0, 0, items, (x1 - x0) * sc - 4) / 9)) + 1
+    bottom = rows * 9 + 6 + note_h                 # legend rows, then the notes
+    extra = max(0.0, bottom - leg_h)
+    if extra:
+        grp = Group(*d.contents)
+        grp.transform = (1, 0, 0, 1, 0, extra)
+        d.contents = [grp]
+        d.height += extra
+    d.add(Rect(0, 0, (x1 - x0) * sc, leg_h + extra, fillColor=colors.white, strokeColor=None))
+    ny = leg_h + extra - 9 - rows * 9 - 2
+    for t in notes:
+        _txt(d, 2, ny, t, 5.8, INK)
+        ny -= 7.5
+    note_h = extra
+    _legend(d, 2, leg_h + note_h - 9, items, (x1 - x0) * sc - 4)
     return d
 
 
@@ -265,6 +343,10 @@ def anchor_detail(g: dict, width: float = 80 * mm, height: float = 80 * mm) -> O
         d.add(Line(X(rb), Y(y_top) + 6, X(w["r_out"]), Y(y_top) + 6, strokeColor=ACCENT, strokeWidth=0.5))
         _txt(d, (X(w["r_out"]) + X(rb)) / 2, Y(y_top) + 8, f"{ca_out * 1000:.0f} mm", 6, ACCENT, "middle")
     _txt(d, 2, Y(y1) - 8, f"M{an['dia'] * 1000:.0f} anchor, head plate {pl * 2000:.0f} mm square", 6.2, INK, bold=True)
+    d.height += 12                                   # caption below the drawing, clear of the concrete
+    grp = Group(*d.contents)
+    grp.transform = (1, 0, 0, 1, 0, 12)
+    d.contents = [grp]
     _txt(d, 2, 3, "Bolt projection above concrete and chair: tank vendor", 5.6, STEEL)
     return d
 
