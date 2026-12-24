@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { api, download, HOSTED } from "@/lib/api";
 import { onEngineProgress } from "@/lib/engine-browser";
-import type { AdvisorOption, AdvisorResult, Check, DesignInput, DocFound, Geometry, Price, QuickStartItem, QuickStartResult, QuickStartSchema, RunResult, Schema, TownRow } from "@/lib/types";
+import type { ImprovementGuide, AdvisorOption, AdvisorResult, Check, DesignInput, DocFound, Geometry, Price, QuickStartItem, QuickStartResult, QuickStartSchema, RunResult, Schema, TownRow } from "@/lib/types";
 import { fmt } from "./ui";
 
 const Cutaway3D = dynamic(() => import("./Cutaway3D"), {
@@ -492,6 +492,144 @@ function CostTab({ adv, pick, inp, schema, onPick, onRecheck }: {
         <button type="button" onClick={research} disabled={!!busy} className="mt-4 rounded-lg bg-accent px-5 py-2 text-sm font-semibold text-white disabled:opacity-40">{busy === "opt" ? "Searching… (up to a minute)" : "Find the lowest-cost sizes"}</button>
       </div>
       {msg && <p className="rounded-lg bg-pass-bg px-4 py-2 text-sm text-pass">{msg}</p>}
+    </div>
+  );
+}
+
+function ZoneSketch({ z }: { z: NonNullable<ImprovementGuide["zone"]> }) {
+  const W = 640, H = 250, pad = 40;
+  const sx = (W - 2 * pad) / z.diameter;
+  const depthAll = Math.max(z.thickness - z.top_level + 3, 4);
+  const sy = Math.min((H - 70) / depthAll, sx * 3);
+  const X = (r: number) => W / 2 + r * sx, Y = (y: number) => 40 + (2.5 - y) * sy;
+  const rt = z.tank_diameter / 2, rf = z.outer_foundation_diameter / 2;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-lg border border-line bg-[#f7f9fc]">
+      <rect x={0} y={Y(0)} width={W} height={H - Y(0)} fill="#e9d8bf" />
+      <rect x={X(-z.radius)} y={Y(z.top_level)} width={z.diameter * sx} height={z.thickness * sy} fill="#7fd1a3" fillOpacity={0.75} stroke="#14733f" strokeDasharray="5 3" />
+      <rect x={X(-rf)} y={Y(z.top_level) - 8} width={2 * rf * sx} height={8} fill="#8a96a8" />
+      <rect x={X(-rt)} y={Y(2.4)} width={2 * rt * sx} height={Y(z.top_level) - 8 - Y(2.4)} fill="#3b82c4" fillOpacity={0.25} stroke="#1f5fa0" />
+      <line x1={0} x2={W} y1={Y(0)} y2={Y(0)} stroke="#6b4f2a" />
+      <text x={6} y={Y(0) - 4} fontSize={10} fill="#6b4f2a">Ground level ±0.000</text>
+      <text x={W / 2} y={Y(1.2)} fontSize={11} textAnchor="middle" fill="#1f5fa0">Tank Ø {z.tank_diameter.toFixed(2)} m</text>
+      <text x={W / 2} y={Y(z.top_level) + (z.thickness * sy) / 2 + 4} fontSize={12} fontWeight={700} textAnchor="middle" fill="#14733f">Treated zone Ø {z.diameter.toFixed(2)} m × {z.thickness.toFixed(2)} m deep = {Math.round(z.volume).toLocaleString("en-IN")} m³</text>
+      <line x1={X(-z.radius)} x2={X(z.radius)} y1={H - 14} y2={H - 14} stroke="#b45309" markerEnd="url(#a)" markerStart="url(#a)" />
+      <text x={W / 2} y={H - 18} fontSize={10} textAnchor="middle" fill="#b45309">{z.diameter.toFixed(2)} m (foundation Ø {z.outer_foundation_diameter.toFixed(2)} m + {z.beyond_edge.toFixed(2)} m each side)</text>
+      <line x1={X(z.radius) + 12} x2={X(z.radius) + 12} y1={Y(z.top_level)} y2={Y(z.bottom_level)} stroke="#b45309" markerEnd="url(#a)" markerStart="url(#a)" />
+      <text x={X(z.radius) + 16} y={Y(z.top_level) + 10} fontSize={10} fill="#b45309">{z.top_level >= 0 ? "+" : ""}{z.top_level.toFixed(3)} m</text>
+      <text x={X(z.radius) + 16} y={Y(z.bottom_level)} fontSize={10} fill="#b45309">{z.bottom_level.toFixed(3)} m</text>
+      <defs><marker id="a" viewBox="0 0 10 10" refX={5} refY={5} markerWidth={5} markerHeight={5} orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b45309" /></marker></defs>
+    </svg>
+  );
+}
+
+function GroundGuide({ base, inp, improvement }: { base: ImprovementGuide; inp: DesignInput; improvement?: AdvisorOption["improvement"] }) {
+  const [g, setG] = useState<ImprovementGuide>(base);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true; setBusy(true);
+    api.improvementGuide(inp, improvement).then((x) => { if (live) setG(x); }).catch(() => {}).finally(() => live && setBusy(false));
+    return () => { live = false; };
+  }, [inp, improvement]);
+  const z = g.zone;
+  return (
+    <div className="space-y-7">
+      {busy && <p className="text-xs text-steel">Working out the exact numbers for the current design…</p>}
+      <div className="rounded-xl border border-review/30 bg-review-bg p-4">
+        <h3 className="font-semibold text-review">What the improved ground must achieve</h3>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{g.targets.map((t) => <li key={t}>{t}</li>)}</ul>
+      </div>
+
+      {g.compare && g.compare.length > 0 && (
+        <div>
+          <h3 className="font-semibold">How much is missing on the present ground</h3>
+          <p className="mt-1 text-sm text-steel">The same foundation checked twice: on the ground as it is now, and on the improved ground. The pressures stay the same; what changes is what the ground can take and how much it settles.</p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead><tr className="text-left text-xs text-steel">
+                <th className="pb-2 pr-3">Item</th><th className="pb-2 pr-3 text-right">Present ground</th><th className="pb-2 pr-3 text-right">Limit now</th>
+                <th className="pb-2 pr-3 text-right">Short by</th><th className="pb-2 pr-3 text-right">Improved ground</th><th className="pb-2 text-right">Limit after</th></tr></thead>
+              <tbody>{g.compare.map((r) => (
+                <tr key={r.item} className="border-t border-line">
+                  <td className="py-2 pr-3">{r.item}</td>
+                  <td className={`num py-2 pr-3 text-right ${r.ok_now ? "" : "font-semibold text-fail"}`}>{fmt(r.now)} {r.unit}</td>
+                  <td className="num py-2 pr-3 text-right text-steel">{r.limit_now != null ? `${fmt(r.limit_now)} ${r.unit}` : r.item.startsWith("Net") ? "–" : ""}</td>
+                  <td className="num py-2 pr-3 text-right">{r.short > 0 ? <span className="rounded bg-fail-bg px-1.5 py-0.5 text-fail">{fmt(r.short)} {r.unit}{r.limit_now ? ` (${Math.round((r.short / r.limit_now) * 100)}%)` : ""}</span> : <span className="text-pass">none</span>}</td>
+                  <td className="num py-2 pr-3 text-right font-semibold text-pass">{fmt(r.after)} {r.unit}</td>
+                  <td className="num py-2 text-right text-steel">{fmt(r.needed)} {r.unit}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {g.soil && g.soil.length > 0 && (
+        <div>
+          <h3 className="font-semibold">Soil properties the treatment must reach</h3>
+          <table className="mt-3 w-full max-w-3xl text-sm">
+            <thead><tr className="text-left text-xs text-steel"><th className="pb-2 pr-3">Layer</th><th className="pb-2 pr-3">Property</th><th className="pb-2 pr-3 text-right">Now</th><th className="pb-2 pr-3 text-right">Needed</th><th className="pb-2">Change</th></tr></thead>
+            <tbody>{g.soil.map((r) => (
+              <tr key={r.layer + r.item} className="border-t border-line">
+                <td className="py-2 pr-3">{r.layer}</td><td className="py-2 pr-3">{r.item}</td>
+                <td className="num py-2 pr-3 text-right">{fmt(r.now)} {r.unit === "-" ? "" : r.unit}</td>
+                <td className="num py-2 pr-3 text-right font-semibold text-pass">{fmt(r.needed)} {r.unit === "-" ? "" : r.unit}</td>
+                <td className="py-2 text-xs text-steel">{r.change} (settlement improvement factor)</td>
+              </tr>))}</tbody>
+          </table>
+        </div>
+      )}
+
+      {z && (
+        <div>
+          <h3 className="font-semibold">Zone to treat (exact measurements)</h3>
+          <div className="mt-3 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+            <ZoneSketch z={z} />
+            <table className="text-sm">
+              <tbody>
+                {([["Diameter of treated zone", `${z.diameter.toFixed(2)} m`], ["Plan area", `${z.area.toFixed(1)} m²`],
+                  ["Tank diameter", `${z.tank_diameter.toFixed(2)} m`], ["Outer diameter of the foundation", `${z.outer_foundation_diameter.toFixed(2)} m`],
+                  ["Extends beyond the foundation edge", `${z.beyond_edge.toFixed(2)} m each side`],
+                  ["Top of treated zone", `${z.top_level >= 0 ? "+" : ""}${z.top_level.toFixed(3)} m (founding level)`],
+                  ["Bottom of treated zone", `${z.bottom_level.toFixed(3)} m`], ["Treated thickness", `${z.thickness.toFixed(2)} m`],
+                  ["Treated volume", `${Math.round(z.volume).toLocaleString("en-IN")} m³`]] as [string, string][]).map(([k, v]) => (
+                  <tr key={k} className="border-t border-line"><td className="py-1.5 pr-3 text-steel">{k}</td><td className="num py-1.5 text-right font-medium">{v}</td></tr>
+                ))}
+                <tr className="border-t border-line"><td colSpan={2} className="py-1.5 text-xs text-steel">Depth: {z.depth_basis}. {z.note} Levels from ground level (FGL ±0.000).</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div>
+        <h3 className="font-semibold">Ways to do it, with the quantities for this tank</h3>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          {g.methods.map((m) => (
+            <div key={m.name} className="rounded-xl border border-line p-4">
+              <div className="flex items-baseline justify-between gap-2"><span className="font-medium">{m.name}</span><span className="shrink-0 rounded bg-paper px-2 py-0.5 text-[11px] text-steel">{m.code}</span></div>
+              <p className="mt-1.5 text-sm text-steel">{m.what}</p>
+              <p className="mt-1.5 text-xs text-nc">{m.when}</p>
+              {m.quantities && m.quantities.length > 0 && (
+                <table className="mt-3 w-full text-xs"><tbody>{m.quantities.map((q) => (
+                  <tr key={q.label} className="border-t border-line align-top"><td className="py-1.5 pr-2 font-medium">{q.label}</td><td className="py-1.5 text-steel">{q.value}</td></tr>
+                ))}</tbody></table>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <h3 className="font-semibold">Step by step</h3>
+        <ol className="mt-3 space-y-3">
+          {g.steps.map((s, i) => (
+            <li key={s.title} className="flex gap-3">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold text-white">{i + 1}</span>
+              <div><div className="text-sm font-medium">{s.title}</div><div className="text-sm text-steel">{s.text}</div></div>
+            </li>
+          ))}
+        </ol>
+      </div>
     </div>
   );
 }
@@ -991,37 +1129,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
           ))}
         </nav>
         <div className="p-6">
-          {tab === "ground" && pick?.guide && (
-            <div className="space-y-6">
-              <div className="rounded-xl border border-review/30 bg-review-bg p-4">
-                <h3 className="font-semibold text-review">What the improved ground must achieve</h3>
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{pick.guide.targets.map((t) => <li key={t}>{t}</li>)}</ul>
-              </div>
-              <div>
-                <h3 className="font-semibold">Ways to do it</h3>
-                <div className="mt-3 grid gap-3 md:grid-cols-2">
-                  {pick.guide.methods.map((m) => (
-                    <div key={m.name} className="rounded-xl border border-line p-4">
-                      <div className="flex items-baseline justify-between gap-2"><span className="font-medium">{m.name}</span><span className="shrink-0 rounded bg-paper px-2 py-0.5 text-[11px] text-steel">{m.code}</span></div>
-                      <p className="mt-1.5 text-sm text-steel">{m.what}</p>
-                      <p className="mt-1.5 text-xs text-nc">{m.when}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <h3 className="font-semibold">Step by step</h3>
-                <ol className="mt-3 space-y-3">
-                  {pick.guide.steps.map((s, i) => (
-                    <li key={s.title} className="flex gap-3">
-                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold text-white">{i + 1}</span>
-                      <div><div className="text-sm font-medium">{s.title}</div><div className="text-sm text-steel">{s.text}</div></div>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            </div>
-          )}
+          {tab === "ground" && pick?.guide && inp && <GroundGuide base={pick.guide} inp={inp} improvement={pick.improvement} />}
           {tab === "cost" && inp && <CostTab adv={adv} pick={pick} inp={inp} schema={schema} onPick={onPick} onRecheck={onRecheck} />}
           {tab === "ready" && rd && inp && <Readiness rd={rd} inp={inp} onRecheck={onRecheck} />}
           {tab === "advanced" && inp && <Advanced inp={inp} schema={schema} onRecheck={onRecheck} checks={checks} />}

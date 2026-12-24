@@ -70,6 +70,12 @@ def design_price(inp: DesignInput) -> dict:
     return price(inp)
 
 
+@app.post("/design/improvement-guide")
+def design_improvement_guide(body: dict) -> dict:
+    from ..design.improvement import guide
+    return guide(DesignInput.model_validate(body["input"]), body.get("improvement") or {})
+
+
 @app.post("/design/site")
 def design_site_ep(req: SiteRequest) -> dict:
     from ..design.site import site_defaults

@@ -66,3 +66,21 @@ def test_quickstart_puts_suggested_rates_and_user_rates():
     assert inp.values["rate_anchor"].value == 18000
     items = {i["key"]: i for i in questions()["items"]}
     assert items["objective"]["default"].startswith("Lowest") and items["rate_rcc"]["group"] == "rates"
+
+
+def test_improvement_guide_exact_numbers():
+    from tankfound.design.improvement import guide
+    d = json.loads((P / "112_TT_CR_019CD_workbook_rev00_improved.json").read_text())
+    g = guide(DesignInput.model_validate(d), {"sbc_net": 290, "sbc_now": 160, "settlement_factor": 7,
+                                              "settlement_centre": 150, "settlement_edge": 40, "settlement_diff": 27})
+    rows = {r["item"]: r for r in g["compare"]}
+    assert rows["Net safe bearing capacity of the ground"]["short"] == 130
+    sc = rows["Settlement at the tank centre"]
+    assert sc["now"] > sc["needed"] >= sc["after"] and not sc["ok_now"]
+    z = g["zone"]
+    assert abs(z["volume"] - 3.141592653589793 * z["radius"] ** 2 * z["thickness"]) < 1
+    assert z["thickness"] == 3.5 and z["beyond_edge"] == 1.0
+    es = next(r for r in g["soil"] if r["item"] == "Soil modulus Es")
+    assert abs(es["needed"] / es["now"] - 7) < 1e-6
+    assert all(m.get("quantities") for m in g["methods"])
+    assert "31.10 m diameter" in next(s["text"] for s in g["steps"] if s["title"] == "Treat the whole footprint")

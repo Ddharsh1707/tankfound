@@ -199,6 +199,11 @@ export interface ExtractResult { document: string; items: ExtractItem[]; pages?:
 
 export interface ImprovementGuide {
   targets: string[];
-  methods: { name: string; code: string; what: string; when: string }[];
+  methods: { name: string; code: string; what: string; when: string; quantities?: { label: string; value: string }[] }[];
+  compare?: { item: string; unit: string; now: number; limit_now?: number; needed: number; after: number; ok_now: boolean; short: number; note: string }[];
+  soil?: { layer: string; item: string; unit: string; now: number; needed: number; change: string }[];
+  zone?: { diameter: number; radius: number; area: number; top_level: number; bottom_level: number; thickness: number; volume: number;
+    tank_diameter: number; outer_foundation_diameter: number; beyond_edge: number; depth_basis: string; note: string } | null;
+  settlement_factor?: number;
   steps: { title: string; text: string }[];
 }
