@@ -595,5 +595,58 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
         rows.append([P(esc(it["item"]), SMALL), P(esc(it["ref"]), SMALL), P(esc(it["by"]), SMALL),
                      P(esc(it["note"] or "-"), SMALL)])
     s.append(tbl(rows, [55 * mm, 35 * mm, 32 * mm, 53 * mm]))
+    if inp.meta.improvement:
+        s += ground_improvement_section(inp)
     doc.build(s, onFirstPage=on_page, onLaterPages=on_page)
     return buf.getvalue()
+
+
+def ground_improvement_section(inp: DesignInput) -> list:
+    """26. Ground improvement: what is missing on the present ground, the zone to treat and how."""
+    from ..design.improvement import guide
+    g = json.loads(json.dumps(guide(inp, inp.meta.improvement or {}), ensure_ascii=False)
+                   .replace("m³", "m3").replace("m²", "m2"))         # the report font has no superscripts
+    s: list = [PageBreak(), Paragraph("26. Ground improvement: what to do", H1),
+               P("The same foundation is checked on the present ground and on the improved ground. The pressures from "
+                 "the tank stay the same; the treatment raises what the ground can carry and reduces settlement. "
+                 "The specialist contractor designs the treatment to reach these targets.", NOTE),
+               Paragraph("Targets", H2)]
+    s += [P("• " + esc(t)) for t in g["targets"]]
+    if g.get("compare"):
+        s.append(Paragraph("How much is missing on the present ground", H2))
+        rows = [["Item", "Present", "Limit now", "Short by", "Improved", "Limit after"]]
+        for r in g["compare"]:
+            u = r["unit"]
+            rows.append([P(esc(r["item"]), SMALL), f"{r['now']:,.1f} {u}",
+                         f"{r['limit_now']:,.1f} {u}" if r.get("limit_now") is not None else "-",
+                         f"{r['short']:,.1f} {u}" if r["short"] > 0 else "none", f"{r['after']:,.1f} {u}",
+                         f"{r['needed']:,.1f} {u}"])
+        s.append(tbl(rows, [55 * mm, 22 * mm, 22 * mm, 26 * mm, 24 * mm, 24 * mm]))
+    if g.get("soil"):
+        s.append(Paragraph("Soil properties the treatment must reach", H2))
+        rows = [["Layer", "Property", "Now", "Needed", "Change"]] + [
+            [P(esc(r["layer"]), SMALL), r["item"], f"{r['now']:g} {'' if r['unit'] == '-' else r['unit']}",
+             f"{r['needed']:g} {'' if r['unit'] == '-' else r['unit']}", r["change"]] for r in g["soil"]]
+        s.append(tbl(rows, [50 * mm, 40 * mm, 30 * mm, 30 * mm, 25 * mm]))
+    z = g.get("zone")
+    if z:
+        s.append(KeepTogether([Paragraph("D6. Zone to treat", H2), DW.treated_zone(z)]))
+        rows = [["Measurement", "Value"]] + [[a, b] for a, b in (
+            ("Diameter of treated zone", f"{z['diameter']:.2f} m"), ("Plan area", f"{z['area']:.1f} m2"),
+            ("Tank diameter", f"{z['tank_diameter']:.2f} m"),
+            ("Outer diameter of the foundation", f"{z['outer_foundation_diameter']:.2f} m"),
+            ("Beyond the foundation edge", f"{z['beyond_edge']:.2f} m each side"),
+            ("Top of treated zone", f"{z['top_level']:+.3f} m"), ("Bottom of treated zone", f"{z['bottom_level']:+.3f} m"),
+            ("Treated thickness", f"{z['thickness']:.2f} m"), ("Treated volume", f"{z['volume']:,.0f} m3"))]
+        s.append(tbl(rows, [80 * mm, 60 * mm]))
+        s.append(P(f"Depth: {esc(z['depth_basis'])}. {esc(z['note'])}", SMALL))
+    s.append(Paragraph("Ways to do it, with the quantities for this tank", H2))
+    for m in g["methods"]:
+        block = [P(f"<b>{esc(m['name'])}</b> ({esc(m['code'])}): {esc(m['what'])} <i>{esc(m['when'])}</i>")]
+        if m.get("quantities"):
+            block.append(tbl([["Item", "Value"]] + [[P(esc(q["label"]), SMALL), P(esc(q["value"]), SMALL)]
+                                                     for q in m["quantities"]], [55 * mm, 120 * mm]))
+        s.append(KeepTogether(block))
+    s.append(Paragraph("Step by step", H2))
+    s += [P(f"{i}. <b>{esc(st['title'])}</b>: {esc(st['text'])}") for i, st in enumerate(g["steps"], start=1)]
+    return s

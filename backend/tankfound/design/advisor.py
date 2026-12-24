@@ -378,17 +378,20 @@ def _apply_improved(opt: dict, trial: DesignInput, objective: str) -> None:
                      "a factor of 10 on the soil compressibility is not enough, so preloading is needed as well")
     conds += [f"{c.name}: {c.demand:.3g} vs {c.capacity:.3g}: design the anchors for shear or add a shear key" for c in sliding]
     conds += [f"{c.name}: {'; '.join(c.missing_inputs)}" for c in final if c.check_id.startswith("SITE-")]
+    imp_data = {"sbc_net": imp["sbc"], "sbc_now": sbc_now, "settlement_factor": n if sf else None,
+                "settlement_centre": lim["limit_centre"], "settlement_edge": lim["limit_edge"],
+                "settlement_diff": lim["limit_diff"]}
+    best_d = best.model_dump()
+    best_d["meta"]["improvement"] = imp_data
     opt.update(
         status="improve" if not left else "ground",
         headline="Works with ground improvement under the tank (same foundation type)",
-        cost=r.get("best_value"), objective=r.get("objective"), input=best.model_dump(),
+        cost=r.get("best_value"), objective=r.get("objective"), input=best_d,
         breakdown=r.get("breakdown"), unpriced=r.get("unpriced") or [], quantities=r.get("quantities"),
         dims={k: v["to"] for k, v in (r.get("changes") or {}).items() if k in FIELD_BY_KEY
               and FIELD_BY_KEY[k].design_variable},
         counts={s: sum(1 for c in final if c.status.value == s) for s in ("PASS", "FAIL", "NOT_CHECKED")},
-        improvement={"sbc_net": imp["sbc"], "sbc_now": sbc_now, "settlement_factor": n if sf else None,
-                     "settlement_centre": lim["limit_centre"], "settlement_edge": lim["limit_edge"],
-                     "settlement_diff": lim["limit_diff"]},
+        improvement=imp_data,
         conditions=conds,
     )
     opt["reasons"] = [f"On the present ground: {x}" for x in opt.get("reasons", []) if x][:4]

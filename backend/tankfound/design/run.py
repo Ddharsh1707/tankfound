@@ -56,6 +56,9 @@ class Meta(BaseModel):
     limits: dict[str, dict[str, Any]] = Field(default_factory=dict)
     # Confirmations ticked by the user for the readiness badge: {key: True}
     confirmations: dict[str, bool] = Field(default_factory=dict)
+    # Ground-improvement targets from the advisor (present SBC, target SBC, settlement factor, limits), when the
+    # design rests on improved ground; used by the guide and the report
+    improvement: Optional[dict[str, Any]] = None
 
 
 class DesignInput(BaseModel):

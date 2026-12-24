@@ -84,3 +84,21 @@ def test_improvement_guide_exact_numbers():
     assert abs(es["needed"] / es["now"] - 7) < 1e-6
     assert all(m.get("quantities") for m in g["methods"])
     assert "31.10 m diameter" in next(s["text"] for s in g["steps"] if s["title"] == "Treat the whole footprint")
+
+
+def test_report_has_ground_improvement_section_and_model_measurements():
+    from tankfound.design.geometry import geometry
+    d = json.loads((P / "112_TT_CR_019CD_workbook_rev00_improved.json").read_text())
+    d["meta"]["improvement"] = {"sbc_net": 290, "sbc_now": 160, "settlement_factor": 7, "settlement_centre": 150,
+                                "settlement_edge": 40, "settlement_diff": 27}
+    inp = DesignInput.model_validate(d)
+    text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(build_report(inp))).pages)
+    assert "26. Ground improvement" in text and "D6. Zone to treat" in text and "2,659 m3" in text
+    g = geometry(inp)
+    labels = [x["label"] for x in g["dims"]]
+    for want in ("Inner projection", "Bolt circle dia", "Embedment 500 mm", "Treated depth 3.50 m", "Clear bottom cover"):
+        assert any(l.startswith(want) for l in labels), want
+    assert {x["group"] for x in g["dims"]} >= {"tank", "foundation", "anchors", "rebar", "ground"}
+    names = " ".join(m["name"] for m in g["level_marks"])
+    assert "Top of ringwall" in names and "Bottom of treated zone" in names
+    assert any(n["text"].startswith("Course 1:") for n in g["notes"])

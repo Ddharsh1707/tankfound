@@ -154,7 +154,9 @@ export interface Geometry {
   frame: string;
   missing: { part: string; inputs: string[] }[];
   rings: Ring[];
-  dims: { label: string; a: number[]; b: number[] }[];
+  dims: { label: string; a: number[]; b: number[]; group?: string }[];
+  level_marks?: { name: string; y: number; label: string; group: string }[];
+  notes?: { text: string; at: number[]; group: string }[];
   pad?: Ring;
   levels?: Record<string, number>;
   shell?: { r: number; courses: { n: number; y0: number; y1: number; t_mm: number }[] };

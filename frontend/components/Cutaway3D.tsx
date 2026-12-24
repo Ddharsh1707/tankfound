@@ -22,7 +22,7 @@ const PART_COL: Record<string, string> = {
 };
 const COL = {
   shellA: "#2f6fb5", shellB: "#3d82c9", roof: "#24588f", bottom: "#1f2a37", liquid: "#4fb0ff",
-  anchor: "#111827", plate: "#374151", pile: "#64748b", hoop: "#e11d48", vert: "#f97316", ftgBar: "#d946ef",
+  anchor: "#f5b301", plate: "#a16207", pile: "#64748b", hoop: "#e11d48", vert: "#f97316", ftgBar: "#d946ef",
   raftBot: "#dc2626", raftTop: "#16a34a", improved: "#2fb36b", gwt: "#1e7ae6", dim: "#0b3d7a", pick: "#fde047",
 };
 
@@ -122,7 +122,12 @@ function Roof({ r, y, rise, cut }: { r: number; y: number; rise: number; cut: bo
 }
 
 /* ------------------------------------------------------------------ labels */
-type Label = { key: string; text: string; at: [number, number, number]; kind: "dim" | "soil" | "gwt" | "imp" | "level" | "part"; color?: string };
+type Label = { key: string; text: string; at: [number, number, number]; kind: "dim" | "soil" | "gwt" | "imp" | "level" | "part" | "note" | "mark"; color?: string; hi?: boolean };
+
+export const MCATS = [["tank", "Tank"], ["foundation", "Foundation"], ["anchors", "Anchors"], ["rebar", "Reinforcement"], ["ground", "Ground"], ["levels", "Levels"]] as const;
+const CAT_COL: Record<string, string> = { tank: "#2f6fb5", foundation: "#0b3d7a", anchors: "#a16207", rebar: "#e11d48", ground: "#14733f", levels: "#b45309" };
+const VIEW_CATS: Record<string, string[]> = { "3d": ["tank", "levels"], section: ["tank", "foundation", "ground", "levels"], detail: ["foundation"],
+  rebar: ["rebar", "anchors"], top: ["foundation"], anchor: ["anchors", "rebar"], ground: ["ground", "levels"] };
 function Labels({ labels, refs }: { labels: Label[]; refs: React.RefObject<(HTMLDivElement | null)[]> }) {
   const v = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera, size }) => {
@@ -131,13 +136,13 @@ function Labels({ labels, refs }: { labels: Label[]; refs: React.RefObject<(HTML
       if (!el) return;
       v.set(...l.at).project(camera);
       el.style.display = v.z > 1 || v.z < -1 ? "none" : "block";
-      el.style.transform = `translate(-50%, -50%) translate(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px)`;
+      el.style.transform = `translate(${l.kind === "mark" ? "-100%" : "-50%"}, -50%) translate(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px)`;
     });
   });
   return null;
 }
 
-type View = "3d" | "section" | "detail" | "rebar" | "top";
+type View = "3d" | "section" | "detail" | "rebar" | "top" | "anchor" | "ground";
 function Camera({ view, g, nonce }: { view: View; g: Geometry; nonce: number }) {
   const { camera, controls, gl } = useThree();
   useEffect(() => { gl.localClippingEnabled = true; }, [gl]);
@@ -147,6 +152,14 @@ function Camera({ view, g, nonce }: { view: View; g: Geometry; nonce: number }) 
     const f = g.rings.find((r) => r.name === "ringwall") ?? g.rings.find((r) => r.name === "raft") ?? g.rings[0];
     let pos: number[], tgt: number[];
     if (view === "section") { pos = [0, H * 0.2, R * 3.6]; tgt = [0, H * 0.15, 0]; }
+    else if (view === "anchor" && g.anchors?.n) {
+      const rb = g.anchors.radius ?? R, yt = g.levels?.["top of ringwall"] ?? 1;
+      pos = [rb + 0.9, yt + 0.4, 2.0]; tgt = [rb, yt - 0.25, 0];
+    } else if (view === "ground") {
+      const im = g.ground?.improved; const yb = im ? im.y0 : Math.min(...(g.ground?.layers ?? []).map((l) => l.y0), -5);
+      const ext = g.ground?.extent_r ?? R * 1.6;
+      pos = [0, (yb + 2) / 2, ext * 2.2]; tgt = [0, yb / 2, 0];
+    }
     else if (view === "top") { pos = [0, R * 5, 0.01]; tgt = [0, 0, 0]; }
     else if (view === "detail" || view === "rebar") {
       const ys = g.rings.map((r) => r.y0);
@@ -167,15 +180,18 @@ export default function Cutaway3D({ g, height = 680 }: { g: Geometry; height?: n
   const [nonce, setNonce] = useState(0);
   const [cut, setCut] = useState(true);
   const [xray, setXray] = useState(false);
-  const [showDims, setShowDims] = useState(true);
+  const [cats, setCats] = useState<string[]>(VIEW_CATS["3d"]);
+  const [hiDim, setHiDim] = useState<string | null>(null);
+  const [panel, setPanel] = useState<"parts" | "measure">("parts");
+  const showDims = cats.length > 0;
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [pick, setPick] = useState<string | null>(null);
   const [hov, setHov] = useState<string | null>(null);
   const refs = useRef<(HTMLDivElement | null)[]>([]);
   const go = (v: View) => {
-    setView(v); setNonce((n) => n + 1);
+    setView(v); setNonce((n) => n + 1); setCats(VIEW_CATS[v] ?? []);
     if (v !== "top") setCut(true);
-    setXray(v === "rebar");
+    setXray(v === "rebar" || v === "anchor");
   };
 
   const ground = g.ground;
@@ -252,21 +268,31 @@ export default function Cutaway3D({ g, height = 680 }: { g: Geometry; height?: n
   const plateItems = useMemo(() => anchorItems.map(([x, , z]) => [x, (g.anchors?.y_bottom ?? 0) + 0.015, z, 0.03, 0]), [anchorItems, g.anchors]);
   const pileItems = useMemo(() => (g.piles?.positions ?? []).map(([x, z]) => [x, ((g.piles?.y_bottom ?? 0) + (g.piles?.y_top ?? 0)) / 2, z, (g.piles?.y_top ?? 0) - (g.piles?.y_bottom ?? 0), 0]), [g.piles]);
 
+  const staffX = useMemo(() => Math.max(...g.rings.map((r) => r.r_out), g.shell?.r ?? 5) + 2.4, [g]);
+  const dimTicks = (d: { a: number[]; b: number[] }) => {
+    const vert = Math.abs(d.a[1] - d.b[1]) > Math.abs(d.a[0] - d.b[0]);
+    const t = 0.09;
+    return [d.a, d.b].map((p) => (vert ? [[p[0] - t, p[1], p[2]], [p[0] + t, p[1], p[2]]] : [[p[0], p[1] - t, p[2]], [p[0], p[1] + t, p[2]]]) as [number, number, number][]);
+  };
   const labels = useMemo(() => {
     const out: Label[] = [];
-    if (showDims) g.dims.forEach((d) => out.push({ key: `d-${d.label}`, kind: "dim", text: d.label, at: [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2, (d.a[2] + d.b[2]) / 2] }));
+    g.dims.filter((d) => cats.includes(d.group ?? "foundation") || d.label === hiDim).forEach((d) => out.push({ key: `d-${d.label}`, kind: "dim", text: d.label, hi: d.label === hiDim, color: CAT_COL[d.group ?? "foundation"],
+      at: [(d.a[0] + d.b[0]) / 2 + (Math.abs(d.a[1] - d.b[1]) > Math.abs(d.a[0] - d.b[0]) ? 0.05 : 0), (d.a[1] + d.b[1]) / 2, (d.a[2] + d.b[2]) / 2 + 0.05] }));
+    (g.notes ?? []).filter((n) => cats.includes(n.group) || n.text === hiDim).forEach((n) => out.push({ key: `n-${n.text}`, kind: "note", text: n.text, hi: n.text === hiDim, color: CAT_COL[n.group], at: n.at as [number, number, number] }));
+    if (cats.includes("levels") || (hiDim ?? "").startsWith("lv:")) (g.level_marks ?? []).filter((m) => cats.includes("levels") || `lv:${m.name}` === hiDim)
+      .forEach((m) => out.push({ key: `m-${m.name}`, kind: "mark", text: `▽ ${m.label}  ${m.name}`, hi: `lv:${m.name}` === hiDim, at: [staffX - 0.55, m.y, 0.05] }));
     if (ground) {
       ground.layers.forEach((l, i) => { if (!hidden[`soil:${i}`]) out.push({ key: `s${i}`, kind: "soil", text: `${l.name}${l.thickness ? ` · ${l.thickness.toFixed(1)} m` : ""}`, at: [-soilR * 0.78, (l.y0 + l.y1) / 2, 0.05] }); });
       if (!hidden.gwt) out.push({ key: "gwt", kind: "gwt", text: `Groundwater ${ground.gwt_y <= -0.005 ? `${(-ground.gwt_y).toFixed(1)} m below ground` : "at ground level"}`, at: [soilR * 0.72, ground.gwt_y + 0.35, 0.05] });
       if (ground.improved && !hidden.improved) out.push({ key: "imp", kind: "imp", text: `Improved ground: net SBC ≥ ${Number(ground.improved.sbc_net).toFixed(0)} kPa`, at: [ground.improved.r * 0.45, (ground.improved.y0 + ground.improved.y1) / 2, 0.05] });
-      out.push({ key: "fgl", kind: "level", text: "Ground level ±0.00", at: [soilR * 0.9, 0.2, 0.05] });
+      if (!cats.includes("levels")) out.push({ key: "fgl", kind: "level", text: "Ground level ±0.00", at: [soilR * 0.9, 0.2, 0.05] });
     }
     if (view === "detail" || view === "rebar") {
       g.rings.forEach((r) => { if (r.kind !== "fill" && !hidden[`ring:${r.name}`]) out.push({ key: `p-${r.name}`, kind: "part", color: PART_COL[r.name] ?? "#666", text: r.name[0].toUpperCase() + r.name.slice(1), at: r.y1 - r.y0 < 0.25 ? [r.r_in + 0.35, r.y0 - 0.22, 0.1] : [(r.r_in + r.r_out) / 2, (r.y0 + r.y1) / 2, 0.1] }); });
       if (g.pad && !hidden["ring:tank pad fill"]) out.push({ key: "p-pad", kind: "part", color: "#c9a227", text: "Tank pad fill", at: [g.pad.r_out - 1.2, (g.pad.y0 + g.pad.y1) / 2, 0.1] });
     }
     return out;
-  }, [g, ground, soilR, showDims, hidden, view]);
+  }, [g, ground, soilR, cats, hiDim, hidden, view, staffX]);
 
   const groups = ["Tank", "Foundation", "Reinforcement", "Ground"] as const;
   const isolate = (grp: string) => setHidden(Object.fromEntries(parts.map((p) => [p.id, p.group !== grp && !(grp === "Reinforcement" && p.group === "Foundation")])));
@@ -322,30 +348,56 @@ export default function Cutaway3D({ g, height = 680 }: { g: Geometry; height?: n
           {show("liquid") && g.liquid && <Ringed r_in={0} r_out={g.liquid.r * 0.995} y0={g.liquid.y0 + 0.04} y1={g.liquid.y1} color={COL.liquid} opacity={0.38} cut={cut} seg={96} z={0.06} />}
           {show("roof") && g.roof && g.roof.type !== "floating" && <Roof r={g.roof.r} y={g.roof.y_base} rise={g.roof.rise} cut={cut} />}
 
-          {showDims && g.dims.map((d) => <Line key={d.label} points={[d.a as [number, number, number], d.b as [number, number, number]]} color={COL.dim} lineWidth={1.6} />)}
+          {g.dims.filter((d) => cats.includes(d.group ?? "foundation") || d.label === hiDim).map((d) => {
+            const hi = d.label === hiDim, col = hi ? "#f59e0b" : CAT_COL[d.group ?? "foundation"];
+            return (
+              <group key={d.label}>
+                <Line points={[d.a as [number, number, number], d.b as [number, number, number]]} color={col} lineWidth={hi ? 3.5 : 1.6} depthTest={false} renderOrder={10} />
+                {dimTicks(d).map((tk, i) => <Line key={i} points={tk} color={col} lineWidth={hi ? 3 : 1.6} depthTest={false} renderOrder={10} />)}
+              </group>
+            );
+          })}
+          {(cats.includes("levels") || (hiDim ?? "").startsWith("lv:")) && (g.level_marks ?? []).map((m) => {
+            const hi = `lv:${m.name}` === hiDim;
+            if (!cats.includes("levels") && !hi) return null;
+            return <Line key={m.name} points={[[staffX - 0.5, m.y, 0.05], [staffX + 0.3, m.y, 0.05]]} color={hi ? "#f59e0b" : CAT_COL.levels} lineWidth={hi ? 3.5 : 2} depthTest={false} renderOrder={10} />;
+          })}
+          {cats.includes("levels") && (g.level_marks ?? []).length > 1 && (
+            <Line points={[[staffX, Math.min(...g.level_marks!.map((m) => m.y)), 0.02], [staffX, Math.max(...g.level_marks!.map((m) => m.y)), 0.02]]} color={CAT_COL.levels} lineWidth={1} dashed dashSize={0.2} gapSize={0.15} depthTest={false} renderOrder={10} />
+          )}
           <Labels labels={labels} refs={refs} />
         </Canvas>
 
         <div className="pointer-events-none absolute inset-0">
           {labels.map((l, i) => (
-            <div key={l.key} ref={(el) => { refs.current[i] = el; }} style={{ position: "absolute", left: 0, top: 0, display: "none", ...(l.kind === "part" ? { background: l.color } : {}) }}
-              className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium shadow ${{
-                dim: "bg-white/95 font-mono text-[#0b3d7a] ring-1 ring-[#0b3d7a]/20", soil: "bg-black/55 text-white",
+            <div key={l.key} ref={(el) => { refs.current[i] = el; }} style={{ position: "absolute", left: 0, top: 0, display: "none", ...(l.kind === "part" ? { background: l.color } : {}), ...(l.kind === "dim" ? { color: l.color } : {}), ...(l.kind === "note" ? { borderLeftColor: l.color } : {}) }}
+              className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium shadow ${l.hi ? "z-10 scale-110 !bg-[#fde68a] ring-2 ring-[#f59e0b]" : ""} ${{
+                dim: "bg-white/95 font-mono ring-1 ring-black/10", note: "border-l-4 bg-white/95 text-ink", mark: "bg-[#fff7ed]/95 font-mono text-[#b45309] ring-1 ring-[#b45309]/30", soil: "bg-black/55 text-white",
                 gwt: "bg-[#1e7ae6] text-white", imp: "bg-[#2fb36b] text-white", level: "bg-white/90 text-steel", part: "text-white ring-1 ring-black/10",
               }[l.kind]}`}>{l.text}</div>
           ))}
         </div>
 
-        <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
-          {([["3d", "3D view"], ["section", "Section"], ["detail", "Foundation close-up"], ["rebar", "Reinforcement"], ["top", "Plan"]] as [View, string][]).map(([v, t]) => (
+        <div className="absolute left-3 right-[262px] top-3 flex flex-wrap gap-1.5">
+          {([["3d", "3D view"], ["section", "Section"], ["detail", "Foundation close-up"], ["rebar", "Reinforcement"], ...(g.anchors?.n ? [["anchor", "Anchor bolt"]] : []), ...(g.ground ? [["ground", "Ground & treated zone"]] : []), ["top", "Plan"]] as [View, string][]).map(([v, t]) => (
             <button key={v} type="button" onClick={() => go(v)}
               className={`rounded-full px-3 py-1 text-xs font-medium shadow-sm ${view === v ? "bg-accent text-white" : "bg-white/90 text-ink hover:bg-white"}`}>{t}</button>
           ))}
         </div>
         <div className="absolute right-3 top-3 flex flex-col gap-1 rounded-lg bg-white/90 px-3 py-2 text-xs shadow-sm">
-          {([["Cut through the centre", cut, setCut], ["X-ray concrete (see bars)", xray, setXray], ["Dimensions", showDims, setShowDims]] as [string, boolean, (b: boolean) => void][]).map(([t, v, f]) => (
+          {([["Cut through the centre", cut, setCut], ["X-ray concrete (see bars)", xray, setXray]] as [string, boolean, (b: boolean) => void][]).map(([t, v, f]) => (
             <label key={t} className="flex items-center gap-2"><input type="checkbox" checked={v} onChange={(e) => f(e.target.checked)} className="h-3.5 w-3.5 accent-[#1d4e89]" />{t}</label>
           ))}
+          <div className="mt-1 border-t border-line pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-nc">Measurements</div>
+          <div className="flex max-w-[230px] flex-wrap gap-1">
+            {MCATS.map(([k, t]) => {
+              const on = cats.includes(k);
+              return <button key={k} type="button" onClick={() => setCats((c) => (on ? c.filter((x) => x !== k) : [...c, k]))}
+                className={`rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ${on ? "text-white" : "bg-white text-steel ring-line"}`}
+                style={on ? { background: CAT_COL[k], boxShadow: "none" } : {}}>{t}</button>;
+            })}
+            <button type="button" onClick={() => setCats(cats.length === MCATS.length ? [] : MCATS.map(([k]) => k))} className="px-1 text-[10px] text-accent hover:underline">{cats.length === MCATS.length ? "none" : "all"}</button>
+          </div>
         </div>
         {picked ? (
           <div className="absolute bottom-3 left-3 w-72 rounded-lg bg-white/95 p-3 text-xs shadow-lg ring-1 ring-black/5">
@@ -357,9 +409,32 @@ export default function Cutaway3D({ g, height = 680 }: { g: Geometry; height?: n
       </div>
 
       <div className="max-h-[680px] overflow-auto rounded-xl border border-line bg-white p-3 text-xs">
-        <div className="mb-2 flex items-center justify-between"><span className="text-sm font-semibold">Parts</span>
-          <button type="button" onClick={() => setHidden({})} className="text-accent hover:underline">show all</button></div>
-        {groups.map((grp) => {
+        <div className="mb-2 flex items-center gap-1 rounded-lg bg-paper p-0.5">
+          {([["parts", "Parts"], ["measure", `Measurements (${g.dims.length + (g.level_marks?.length ?? 0) + (g.notes?.length ?? 0)})`]] as ["parts" | "measure", string][]).map(([k, t]) => (
+            <button key={k} type="button" onClick={() => setPanel(k)} className={`flex-1 rounded-md px-2 py-1 text-xs font-medium ${panel === k ? "bg-white shadow-sm" : "text-steel"}`}>{t}</button>))}
+        </div>
+        {panel === "measure" && (
+          <div>
+            <p className="mb-2 text-[11px] text-steel">Click a measurement to light it up in the model.</p>
+            {MCATS.map(([k, t]) => {
+              const ds = k === "levels" ? (g.level_marks ?? []).map((m) => ({ id: `lv:${m.name}`, text: `${m.label}  ${m.name}` }))
+                : [...g.dims.filter((d) => (d.group ?? "foundation") === k).map((d) => ({ id: d.label, text: d.label })), ...(g.notes ?? []).filter((n) => n.group === k).map((n) => ({ id: n.text, text: n.text }))];
+              if (!ds.length) return null;
+              return (
+                <div key={k} className="mb-3">
+                  <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider" style={{ color: CAT_COL[k] }}><span className="h-2 w-2 rounded-full" style={{ background: CAT_COL[k] }} />{t}</div>
+                  {ds.map((d) => (
+                    <button key={d.id} type="button" onClick={() => setHiDim((h) => (h === d.id ? null : d.id))}
+                      className={`block w-full rounded px-1.5 py-1 text-left font-mono text-[11px] ${hiDim === d.id ? "bg-[#fde68a]" : "hover:bg-paper"}`}>{d.text}</button>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {panel === "parts" && <div className="mb-2 flex items-center justify-between"><span className="text-sm font-semibold">Parts</span>
+          <button type="button" onClick={() => setHidden({})} className="text-accent hover:underline">show all</button></div>}
+        {panel === "parts" && groups.map((grp) => {
           const ps = parts.filter((p) => p.group === grp);
           if (!ps.length) return null;
           return (

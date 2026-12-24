@@ -84,7 +84,7 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
         dims = [
             {"label": f"Wall thk {t:.2f} m", "a": [R - t / 2, y_wt + 0.15, 0], "b": [R + t / 2, y_wt + 0.15, 0]},
             {"label": f"Wall ht {hw:.2f} m", "a": [R + t / 2 + 0.2, y_ft, 0], "b": [R + t / 2 + 0.2, y_wt, 0]},
-            {"label": f"Founding depth {Df:.2f} m", "a": [r_ftg_out + 0.8, 0, 0], "b": [r_ftg_out + 0.8, y_fb, 0]},
+            {"label": f"Founding depth {Df:.2f} m", "a": [r_ftg_out + 1.5, 0, 0], "b": [r_ftg_out + 1.5, y_fb, 0]},
         ]
         if Dft > 0:
             dims += [{"label": f"Footing width {b:.2f} m", "a": [r_ftg_in, y_fb - 0.15, 0], "b": [r_ftg_out, y_fb - 0.15, 0]},
@@ -264,4 +264,187 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
         return out_g
 
     out["ground"] = part("ground", ground)
+    try:
+        detail(out, inp)
+    except Exception as e:                        # the model still draws without the extra measurements
+        out["missing"].append({"part": "measurements", "inputs": [f"error: {e}"]})
     return out
+
+
+TANK_LABELS = ("Tank dia", "Shell ht")
+
+
+def _lv(y: float) -> str:
+    return f"{'+' if y >= 0 else '−'}{abs(y):.3f}"
+
+
+def detail(out: dict[str, Any], inp: DesignInput) -> None:
+    """Every measurement of the model, grouped, with level marks and notes. All numbers come from the geometry
+    already built (no new values): this only labels them."""
+    dims: list[dict] = out["dims"]
+    for d in dims:
+        d.setdefault("group", "tank" if d["label"].startswith(TANK_LABELS) else "foundation")
+
+    def add(label: str, a: list, b: list, group: str) -> None:
+        dims.append({"label": label, "a": a, "b": b, "group": group})
+
+    rings = {r["name"]: r for r in out["rings"]}
+    ftg, wall, pcc, raft = rings.get("footing"), rings.get("ringwall"), rings.get("PCC"), rings.get("raft")
+    shell = out.get("shell")
+    R = shell["r"] if shell else None
+    marks: list[dict] = [{"name": "Finished ground level (FGL)", "y": 0.0, "group": "levels"}]
+    notes: list[dict] = []
+
+    # ---- foundation
+    if wall and ftg:
+        inner = wall["r_in"] - ftg["r_in"]
+        outer = ftg["r_out"] - wall["r_out"]
+        y = ftg["y1"] - 0.15
+        if inner > 0.005:
+            add(f"Inner projection {inner:.2f} m", [ftg["r_in"], y, 0], [wall["r_in"], y, 0], "foundation")
+        if outer > 0.005:
+            add(f"Outer projection {outer:.2f} m", [wall["r_out"], y, 0], [ftg["r_out"], y, 0], "foundation")
+        add(f"Footing outer dia {2 * ftg['r_out']:.2f} m", [-ftg["r_out"], ftg["y0"] - 0.55, 0],
+            [ftg["r_out"], ftg["y0"] - 0.55, 0], "foundation")
+        add(f"Footing inner dia {2 * ftg['r_in']:.2f} m", [-ftg["r_in"], ftg["y1"] + 0.35, 0],
+            [ftg["r_in"], ftg["y1"] + 0.35, 0], "foundation")
+    if wall:
+        add(f"Ringwall inner dia {2 * wall['r_in']:.2f} m", [-wall["r_in"], wall["y1"] + 0.45, 0],
+            [wall["r_in"], wall["y1"] + 0.45, 0], "foundation")
+        add(f"Ringwall outer dia {2 * wall['r_out']:.2f} m", [-wall["r_out"], wall["y1"] + 0.75, 0],
+            [wall["r_out"], wall["y1"] + 0.75, 0], "foundation")
+        if wall["y1"] > 0:
+            add(f"Top above ground {wall['y1']:.2f} m", [wall["r_in"] - 0.25, 0, 0], [wall["r_in"] - 0.25, wall["y1"], 0],
+                "foundation")
+        marks.append({"name": "Top of ringwall", "y": wall["y1"], "group": "levels"})
+    if ftg:
+        marks += [{"name": "Top of footing", "y": ftg["y1"], "group": "levels"},
+                  {"name": "Underside of footing (founding level)", "y": ftg["y0"], "group": "levels"}]
+    elif wall:
+        marks.append({"name": "Underside of ringwall (founding level)", "y": wall["y0"], "group": "levels"})
+    if raft:
+        marks += [{"name": "Top of raft", "y": raft["y1"], "group": "levels"},
+                  {"name": "Underside of raft (founding level)", "y": raft["y0"], "group": "levels"}]
+    if pcc:
+        t = pcc["y1"] - pcc["y0"]
+        xo = pcc["r_out"] + 0.45
+        add(f"PCC thk {t * 1000:.0f} mm", [xo, pcc["y0"], 0], [xo, pcc["y1"], 0], "foundation")
+        base = ftg or raft or wall
+        if base and pcc["r_out"] - base["r_out"] > 0.005:
+            add(f"PCC projection {(pcc['r_out'] - base['r_out']) * 1000:.0f} mm", [base["r_out"], pcc["y0"] - 0.2, 0],
+                [pcc["r_out"], pcc["y0"] - 0.2, 0], "foundation")
+        marks.append({"name": "Bottom of PCC", "y": pcc["y0"], "group": "levels"})
+    so = rings.get("soil over outer projection")
+    if so:
+        add(f"Soil over footing {so['y1'] - so['y0']:.2f} m", [so["r_out"] - 0.15, so["y0"], 0],
+            [so["r_out"] - 0.15, so["y1"], 0], "foundation")
+    pad = out.get("pad")
+    if pad:
+        add(f"Tank pad fill {pad['y1'] - pad['y0']:.2f} m deep", [pad["r_out"] * 0.55, pad["y0"], 0],
+            [pad["r_out"] * 0.55, pad["y1"], 0], "foundation")
+
+    # ---- anchors
+    an = out.get("anchors")
+    if an and an.get("n") and wall:
+        rb, yt = an["radius"], an["y_top"]
+        top_conc = wall["y1"]
+        emb = top_conc - an["y_bottom"]
+        add(f"Bolt circle dia {2 * rb:.3f} m", [-rb, yt + 0.25, 0], [rb, yt + 0.25, 0], "anchors")
+        add(f"Embedment {emb * 1000:.0f} mm", [rb + 0.12, an["y_bottom"], 0], [rb + 0.12, top_conc, 0], "anchors")
+        add(f"Edge to inner face {(rb - wall['r_in']) * 1000:.0f} mm", [wall["r_in"], top_conc + 0.06, 0],
+            [rb, top_conc + 0.06, 0], "anchors")
+        add(f"Edge to outer face {(wall['r_out'] - rb) * 1000:.0f} mm", [rb, top_conc + 0.06, 0],
+            [wall["r_out"], top_conc + 0.06, 0], "anchors")
+        if an.get("n"):
+            arc = 2 * math.pi * rb / an["n"]
+            notes.append({"text": f"{an['n']} bolts M{an['dia'] * 1000:.0f} @ {arc * 1000:.0f} mm along the bolt circle",
+                          "at": [rb, yt + 0.5, 0.2], "group": "anchors"})
+        if an.get("plate"):
+            notes.append({"text": f"Head plate {an['plate'] * 1000:.0f} × {an['plate'] * 1000:.0f} mm",
+                          "at": [rb, an["y_bottom"] - 0.12, 0.2], "group": "anchors"})
+
+    # ---- reinforcement: labels and covers
+    rb_ = out.get("rebar") or {}
+    if rb_.get("hoops"):
+        h = rb_["hoops"]
+        rr = min(x["r"] for x in h)
+        notes.append({"text": f"Hoops: {rb_.get('hoop_label', '')}", "at": [rr, max(x["y"] for x in h), 0.25], "group": "rebar"})
+        if wall:
+            c = rr - h[0]["dia"] / 2 - wall["r_in"]
+            add(f"Clear cover to hoops {c * 1000:.0f} mm", [wall["r_in"], h[0]["y"], 0], [rr - h[0]["dia"] / 2, h[0]["y"], 0], "rebar")
+    v = rb_.get("vertical")
+    if v:
+        notes.append({"text": f"Vertical bars {v.get('label', '')}", "at": [v["faces"][-1]["r"], (v["y0"] + v["y1"]) / 2, 0.25],
+                      "group": "rebar"})
+    fr = rb_.get("footing_radial")
+    if fr and ftg:
+        notes.append({"text": f"Footing bottom bars {fr['label']}", "at": [(fr["r0"] + fr["r1"]) / 2, fr["y"], 0.25], "group": "rebar"})
+        c = fr["y"] - fr["dia"] / 2 - ftg["y0"]
+        add(f"Clear bottom cover {c * 1000:.0f} mm", [fr["r1"] - 0.1, ftg["y0"], 0], [fr["r1"] - 0.1, fr["y"] - fr["dia"] / 2, 0], "rebar")
+    for k, nm in (("raft_bottom", "Raft bottom mesh"), ("raft_top", "Raft top mesh")):
+        m = rb_.get(k)
+        if m:
+            notes.append({"text": f"{nm} {m['label']} each way", "at": [raft["r_out"] * 0.5 if raft else 1.0, m["y"], 0.25],
+                          "group": "rebar"})
+            if k == "raft_bottom" and raft:
+                c = m["y"] - m["dia"] / 2 - raft["y0"]
+                add(f"Clear bottom cover {c * 1000:.0f} mm", [raft["r_out"] * 0.7, raft["y0"], 0],
+                    [raft["r_out"] * 0.7, m["y"] - m["dia"] / 2, 0], "rebar")
+
+    # ---- tank
+    if shell:
+        for c in shell["courses"]:
+            notes.append({"text": f"Course {c['n']}: {c['y1'] - c['y0']:.2f} m high, {c['t_mm']:g} mm plate",
+                          "at": [R, (c["y0"] + c["y1"]) / 2, 0.3], "group": "tank"})
+        top = shell["courses"][-1]["y1"]
+        marks.append({"name": "Top of shell", "y": top, "group": "levels"})
+    liq = out.get("liquid")
+    if liq and R:
+        add(f"Liquid height {liq['y1'] - liq['y0']:.2f} m", [-R * 0.6, liq["y0"], 0], [-R * 0.6, liq["y1"], 0], "tank")
+        marks.append({"name": "Maximum liquid level", "y": liq["y1"], "group": "levels"})
+    bp = out.get("bottom_plate")
+    if bp:
+        notes.append({"text": f"Bottom plate {bp['t'] * 1000:.0f} mm, dia {2 * bp['r']:.2f} m",
+                      "at": [-bp["r"] * 0.4, bp["y"] + 0.15, 0.3], "group": "tank"})
+
+    # ---- piles
+    pl = out.get("piles")
+    if pl and pl.get("n"):
+        x0 = pl["positions"][0][0] if pl["positions"] else 0.0
+        add(f"Pile length {pl['y_top'] - pl['y_bottom']:.2f} m", [x0 + pl["dia"], pl["y_bottom"], 0],
+            [x0 + pl["dia"], pl["y_top"], 0], "foundation")
+        notes.append({"text": f"{pl['n']} piles dia {pl['dia'] * 1000:.0f} mm", "at": [x0, pl["y_bottom"] - 0.3, 0.2],
+                      "group": "foundation"})
+        marks.append({"name": "Pile toe", "y": pl["y_bottom"], "group": "levels"})
+
+    # ---- ground
+    gr = out.get("ground")
+    if gr:
+        ext = gr["extent_r"]
+        for i, L in enumerate(gr["layers"]):
+            add(f"{L['name']}: {L['y1'] - L['y0']:.2f} m", [-ext * 0.93, L["y0"], 0], [-ext * 0.93, L["y1"], 0], "ground")
+        if gr["gwt_y"] < -0.005:
+            add(f"Groundwater {-gr['gwt_y']:.2f} m below FGL", [ext * 0.85, 0, 0], [ext * 0.85, gr["gwt_y"], 0], "ground")
+        marks.append({"name": "Groundwater level", "y": gr["gwt_y"], "group": "levels"})
+        im = gr.get("improved")
+        if im:
+            add(f"Treated zone dia {2 * im['r']:.2f} m", [-im["r"], im["y0"] - 0.3, 0], [im["r"], im["y0"] - 0.3, 0], "ground")
+            add(f"Treated depth {im['y1'] - im['y0']:.2f} m", [im["r"] + 0.3, im["y0"], 0], [im["r"] + 0.3, im["y1"], 0], "ground")
+            base = ftg or raft or wall
+            if base:
+                add(f"Beyond foundation {im['r'] - base['r_out']:.2f} m", [base["r_out"], im["y0"] + 0.4, 0],
+                    [im["r"], im["y0"] + 0.4, 0], "ground")
+            marks.append({"name": "Bottom of treated zone", "y": im["y0"], "group": "levels"})
+
+    seen, uniq = set(), []
+    for m in sorted(marks, key=lambda m: -m["y"]):
+        k = round(m["y"], 3)
+        if k in seen:
+            for u in uniq:
+                if round(u["y"], 3) == k:
+                    u["name"] += " / " + m["name"]
+            continue
+        seen.add(k)
+        uniq.append({**m, "label": f"{_lv(m['y'])} m"})
+    out["level_marks"] = uniq
+    out["notes"] = notes

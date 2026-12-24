@@ -16,7 +16,7 @@ H = colors.HexColor
 INK, STEEL, ACCENT = H("#14181f"), H("#3b4656"), H("#0b3d7a")
 COL = {"ringwall": H("#4f86e8"), "footing": H("#12a59a"), "raft": H("#8b6cf0"), "PCC": H("#5f6670"),
        "pad": H("#f4cf5d"), "soilover": H("#b48a5c"), "hoop": H("#e11d48"), "vert": H("#f97316"), "ftg": H("#d946ef"),
-       "raftB": H("#dc2626"), "raftT": H("#16a34a"), "anchor": H("#111827"), "plate": H("#374151"),
+       "raftB": H("#dc2626"), "raftT": H("#16a34a"), "anchor": H("#f5b301"), "plate": H("#a16207"),
        "improved": colors.Color(0.18, 0.70, 0.42, alpha=0.35), "gwt": H("#1e7ae6"), "shell": H("#2f6fb5"),
        "pile": H("#64748b"), "bottom": H("#1f2a37")}
 SOIL = {"fill": H("#cdb08d"), "clay": H("#e0a477"), "soft clay": H("#c49ab8"), "sand": H("#f1dc96"),
@@ -326,3 +326,42 @@ def rebar_schedule(g: dict) -> list[list[Any]]:
             L = 2 * sum(2 * h for _, h in m["bars"])
             rows.append([mark, lab, f"T{d:.0f}", f"{len(m['bars'])} bars each way", L, L * kg(d)])
     return rows
+
+
+def treated_zone(z: dict, width: float = 174 * mm, height: float = 70 * mm) -> Drawing:
+    """D6: section through the treated zone with its exact size and levels."""
+    d = Drawing(width, height)
+    pad = 14 * mm
+    sx = (width - 2 * pad) / z["diameter"]
+    depth = z["thickness"] - z["top_level"] + 1.0
+    sy = min((height - 22 * mm) / depth, sx * 4)
+
+    def X(r):
+        return width / 2 + r * sx
+
+    def Y(y):
+        return height - 8 * mm - (0.5 - y) * sy
+
+    d.add(Rect(0, 0, width, Y(0), fillColor=SOIL["deeper"], strokeColor=None))
+    R = z["radius"]
+    d.add(Rect(X(-R), Y(z["bottom_level"]), 2 * R * sx, z["thickness"] * sy, fillColor=COL["improved"],
+               strokeColor=H("#14733f"), strokeWidth=0.8, strokeDashArray=[3, 2]))
+    rf = z["outer_foundation_diameter"] / 2
+    d.add(Rect(X(-rf), Y(z["top_level"]), 2 * rf * sx, 2.5, fillColor=COL["footing"], strokeColor=INK, strokeWidth=0.3))
+    d.add(Line(0, Y(0), width, Y(0), strokeColor=H("#6b4f2a"), strokeWidth=0.6))
+    _txt(d, 2, Y(0) + 2, "FGL ±0.000", 6, H("#6b4f2a"))
+    _txt(d, width / 2, Y((z["top_level"] + z["bottom_level"]) / 2), f"Treated zone Ø {z['diameter']:.2f} m × "
+         f"{z['thickness']:.2f} m = {z['volume']:,.0f} m3", 8, H("#14733f"), "middle", True)
+    yb = Y(z["bottom_level"]) - 7
+    d.add(Line(X(-R), yb, X(R), yb, strokeColor=ACCENT, strokeWidth=0.5))
+    for x in (X(-R), X(R)):
+        d.add(Line(x, yb - 2, x, yb + 2, strokeColor=ACCENT, strokeWidth=0.5))
+    _txt(d, width / 2, yb - 7, f"{z['diameter']:.2f} m = foundation Ø {z['outer_foundation_diameter']:.2f} m + "
+         f"{z['beyond_edge']:.2f} m each side", 6.5, ACCENT, "middle")
+    xr = X(R) + 5
+    d.add(Line(xr, Y(z["top_level"]), xr, Y(z["bottom_level"]), strokeColor=ACCENT, strokeWidth=0.5))
+    for y in (z["top_level"], z["bottom_level"]):
+        d.add(Line(xr - 2, Y(y), xr + 2, Y(y), strokeColor=ACCENT, strokeWidth=0.5))
+        _txt(d, xr + 3, Y(y) - 2, f"{y:+.3f}", 6, ACCENT)
+    _txt(d, X(-rf), Y(z["top_level"]) + 4, f"foundation Ø {z['outer_foundation_diameter']:.2f} m", 6, INK)
+    return d
