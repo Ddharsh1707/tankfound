@@ -1,4 +1,4 @@
-import type { AdvisorResult, QuickStartResult, DocRead, AutoResult, DesignInput, ExtractResult, Geometry, OptimiseResult, RunListItem, RunResult, Schema, Suggestion } from "./types";
+import type { AdvisorResult, QuickStartResult, DocRead, AutoResult, DesignInput, ExtractResult, Geometry, OptimiseResult, RunListItem, RunResult, Schema, Suggestion, Price } from "./types";
 
 import { capability, engineCall } from "./engine-browser";
 
@@ -92,6 +92,7 @@ const hosted = {
   auto: (inp: DesignInput) => engineCall<AutoResult>("auto", inp),
   geometry: (inp: DesignInput) => engineCall<Geometry>("geometry", inp),
   optimise: (inp: DesignInput, objective: string) => engineCall<OptimiseResult>("optimise", inp, { objective }),
+  price: (inp: DesignInput) => engineCall<Price>("price", inp),
   advise: (inp: DesignInput, top: number | null) => engineCall<AdvisorResult>("advise", inp, { top_above_fgl: top }),
   quickstart: (answers: Record<string, string>) => engineCall<QuickStartResult>("quickstart", answers as unknown as DesignInput),
   readDocument: async (file: File): Promise<DocRead> => {
@@ -134,6 +135,7 @@ const server = {
   auto: (inp: DesignInput) => call<AutoResult>("/design/auto", inp),
   geometry: (inp: DesignInput) => call<Geometry>("/design/geometry", inp),
   optimise: (inp: DesignInput, objective: string) => call<OptimiseResult>(`/design/optimise?objective=${objective}`, inp),
+  price: (inp: DesignInput) => call<Price>("/design/price", inp),
   advise: (inp: DesignInput, top: number | null) =>
     call<AdvisorResult>(`/design/advise${top === null ? "" : `?top_above_fgl=${top}`}`, inp),
   quickstart: (answers: Record<string, string>) => call<QuickStartResult>("/design/quickstart", answers),

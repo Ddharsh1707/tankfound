@@ -210,6 +210,7 @@ FIELDS: list[FieldDef] = [
     F("rate_steel", "cost", "Reinforcement", "per t"),
     F("rate_anchor", "cost", "Anchor bolt assembly", "each"),
     F("rate_pile", "cost", "Pile (installed)", "per m", methods=PILED),
+    F("rate_improve", "cost", "Ground improvement (treated volume)", "per m3"),
     # criteria
     F("lf_static", "criteria", "Load factor DL+LL (IS 456)", "-"),
     F("lf_seismic", "criteria", "Load factor DL+LL+EL (IS 456)", "-"),

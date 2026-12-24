@@ -20,6 +20,7 @@ import bisect
 import math
 from typing import Any, Optional
 
+from .costing import OBJECTIVES, suggested
 from .advisor import advise
 from .run import DesignInput
 
@@ -321,7 +322,10 @@ def questions() -> dict:
             {"key": "pile_tension", "q": "Safe tension per pile", "unit": "kN", "kind": "number"},
             {"key": "pile_lateral", "q": "Safe lateral load per pile", "unit": "kN", "kind": "number"},
             {"key": "pile_settlement", "q": "Pile settlement at safe load", "unit": "mm", "kind": "number"},
-        ],
+            {"key": "objective", "q": "What should the design search keep lowest?", "kind": "choice",
+             "choices": list(OBJECTIVES.values()), "default": OBJECTIVES["cost"]},
+        ] + [{"key": k, "q": v["label"], "unit": v["unit"], "kind": "number", "group": "rates",
+              "default": v["value"], "source": v["source"], "note": v["note"]} for k, v in suggested(30.0).items()],
     }
 
 
@@ -582,6 +586,17 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
             put(k, v, "your answer (geotech / load test)", Pg, lab, unit)
         put("pile_increase", 1.0, "no increase", Pg, "Pile capacity increase")
 
+    # ---- cost rates: your rate if given, else the suggested rate with its source, else left empty
+    sug = suggested(_num(a, "fck") or 30.0)
+    for k, sv in sug.items():
+        v = _num(a, k)
+        if v is not None:
+            put(k, v, "your rate", "Cost", sv["label"], sv["unit"])
+        elif sv["value"] is not None:
+            put(k, sv["value"], f"suggested rate, {sv['source']}", "Cost", sv["label"], sv["unit"])
+    if _num(a, "rate_rcc") is None and sug["rate_rcc"]["value"] is not None:
+        notes.append("Cost: the suggested concrete rate excludes formwork; enter your own rates for a tender estimate.")
+
     d = {"meta": {"project_name": a.get("project") or "New tank", "project_number": "", "tank_id": a.get("tank") or "TK-01",
                   "revision": "Quick start", "method": "ringwall_strip",
                   "method_notes": f"Quick start for {city or 'site'}: zone {zone}, Vb {vb:g} m/s, D {D:g} m x H {H:g} m.",
@@ -599,7 +614,9 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     return inp, table, notes
 
 
-def quickstart(answers: dict, objective: str = "cost") -> dict:
+def quickstart(answers: dict, objective: Optional[str] = None) -> dict:
+    if objective is None:
+        objective = next((k for k, v in OBJECTIVES.items() if v == answers.get("objective")), "cost")
     try:
         inp, table, notes = build(answers)
     except (ValueError, KeyError) as e:

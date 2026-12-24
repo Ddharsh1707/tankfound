@@ -64,6 +64,12 @@ class SiteRequest(BaseModel):
     H: Optional[float] = None
 
 
+@app.post("/design/price")
+def design_price(inp: DesignInput) -> dict:
+    from ..design.costing import price
+    return price(inp)
+
+
 @app.post("/design/site")
 def design_site_ep(req: SiteRequest) -> dict:
     from ..design.site import site_defaults

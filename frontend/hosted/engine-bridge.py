@@ -34,6 +34,9 @@ def call(op, payload, extra):
     elif op == "auto": r = auto_design(inp)
     elif op == "geometry": r = geometry(inp)
     elif op == "optimise": r = optimise(inp, ex.get("objective", "cost"))
+    elif op == "price":
+        from tankfound.design.costing import price
+        r = price(inp)
     elif op == "site":
         from tankfound.design.site import site_defaults
         r = site_defaults(ex["params"], ex.get("D"), ex.get("HL"), ex.get("H"))

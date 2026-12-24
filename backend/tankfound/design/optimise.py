@@ -28,7 +28,25 @@ GROUND = ("BRG-PAD", "SET-", "BRG-SBC", "SEIS-SLIDE", "WIND-SLIDE", "PILE-SET")
 GEOMETRY = ("BRG-RW", "UPL-", "OVT-", "FTG-SHEAR", "RW-TENSION")
 
 RATE_KEYS = {"RCC total": "rate_rcc", "PCC below footing": "rate_pcc", "Excavation": "rate_excavation",
-             "Backfill to FGL": "rate_backfill", "Reinforcement total": "rate_steel", "Piles": "rate_pile"}
+             "Backfill to FGL": "rate_backfill", "Reinforcement total": "rate_steel", "Piles": "rate_pile",
+             "Ground improvement": "rate_improve"}
+
+
+def improved_volume(inp: DesignInput) -> Optional[float]:
+    """Volume of treated ground (m3) when the design rests on improved ground: the improved zone of the
+    geometry model (a cylinder 1 m beyond the outer edge of the foundation, down to the bottom of the
+    compressible layers or D/3)."""
+    fv = inp.values.get("sbc_basis")
+    if fv is None or str(fv.value or "") != "improved":
+        return None
+    from .geometry import geometry
+    try:
+        im = (geometry(inp).get("ground") or {}).get("improved")
+    except Exception:
+        return None
+    if not im:
+        return None
+    return math.pi * im["r"] ** 2 * (im["y1"] - im["y0"])
 
 
 def _rc(inp: DesignInput) -> list[CheckResult]:
@@ -72,22 +90,30 @@ def cost(inp: DesignInput, objective: str) -> tuple[Optional[float], dict]:
     if not items:
         return None, {"missing": q["missing"]}
     n = _val(inp, "n_anchors") or 0
+    vi = improved_volume(inp)
+    if vi:
+        items["Ground improvement"] = vi
     if objective == "cost":
-        total, parts = 0.0, {}
+        total, parts, unpriced = 0.0, {}, []
         for item, key in RATE_KEYS.items():
-            if item not in items:
+            if item not in items or not items[item]:
                 continue
             r = _val(inp, key)
             if r is None:
-                return None, {"missing": [key]}
-            parts[item] = items.get(item, 0.0) * r
+                unpriced.append(item)
+                continue
+            parts[item] = items[item] * r
             total += parts[item]
-        ra = _val(inp, "rate_anchor")
-        if ra is None:
-            return None, {"missing": ["rate_anchor"]}
-        parts["Anchor bolts"] = n * ra
-        total += parts["Anchor bolts"]
-        return total, {"breakdown": parts, "quantities": items}
+        if n:
+            ra = _val(inp, "rate_anchor")
+            if ra is None:
+                unpriced.append("Anchor bolts")
+            else:
+                parts["Anchor bolts"] = n * ra
+                total += parts["Anchor bolts"]
+        if not parts:
+            return None, {"missing": [RATE_KEYS[i] for i in unpriced if i in RATE_KEYS] or ["rate_rcc"]}
+        return total, {"breakdown": parts, "quantities": items, "unpriced": unpriced}
     key = {"concrete": "RCC total", "steel": "Reinforcement total", "excavation": "Excavation"}[objective]
     return items.get(key), {"quantities": items}
 
@@ -402,6 +428,7 @@ def optimise_method(inp: DesignInput, objective: str) -> dict:
         "feasible": True, "objective": objective, "explored": explored, "candidates": len(candidates),
         "best_value": best["objective_value"], "baseline_value": cost(inp, objective)[0], "changes": changes,
         "breakdown": best["info"].get("breakdown"), "quantities": best["info"].get("quantities"),
+        "unpriced": best["info"].get("unpriced") or [],
         "notes": best["notes"], "input": best["input"].model_dump(),
         "ranking": [{**c["vars"], "value": c["objective_value"]} for c in candidates[:10]],
         "ground_failures": [{"check_id": c.check_id, "name": c.name} for c in _fails(final, GROUND)],
@@ -478,6 +505,7 @@ def optimise(inp: DesignInput, objective: str = "cost", t_step: float = 0.1, d_s
         "feasible": True, "objective": objective, "explored": explored, "candidates": len(candidates),
         "best_value": best["objective_value"], "baseline_value": base_cost, "changes": changes,
         "breakdown": best["info"].get("breakdown"), "quantities": best["info"].get("quantities"),
+        "unpriced": best["info"].get("unpriced") or [],
         "notes": best["notes"], "input": best["input"].model_dump(),
         "ranking": [{"wall_t": c["t"], "footing_D": c["D"], "footing_b": c["b"],
                      "value": c["objective_value"]} for c in candidates[:10]],

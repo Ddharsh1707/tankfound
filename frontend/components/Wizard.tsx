@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { api, download, HOSTED } from "@/lib/api";
 import { onEngineProgress } from "@/lib/engine-browser";
-import type { AdvisorOption, Check, DesignInput, DocFound, Geometry, QuickStartResult, QuickStartSchema, RunResult, Schema, TownRow } from "@/lib/types";
+import type { AdvisorOption, AdvisorResult, Check, DesignInput, DocFound, Geometry, Price, QuickStartItem, QuickStartResult, QuickStartSchema, RunResult, Schema, TownRow } from "@/lib/types";
 import { fmt } from "./ui";
 
 const Cutaway3D = dynamic(() => import("./Cutaway3D"), {
@@ -20,6 +20,7 @@ const STEPS = [
   { key: "tank", title: "Tank", sub: "Size and contents" },
   { key: "soil", title: "Soil", sub: "What is under it?" },
   { key: "ground", title: "Ground", sub: "Can it be improved?" },
+  { key: "cost", title: "Cost", sub: "What to keep lowest" },
   { key: "result", title: "Design", sub: "Your foundation" },
 ] as const;
 
@@ -297,6 +298,204 @@ function CheckCard({ c }: { c: Check }) {
   );
 }
 
+const inr = (x: number | null | undefined) => (x == null ? "–" : "₹" + Math.round(x).toLocaleString("en-IN"));
+const NICE: Record<string, string> = { "RCC total": "Reinforced concrete", "Reinforcement total": "Reinforcement steel", "PCC below footing": "PCC blinding",
+  "Backfill to FGL": "Backfill", Excavation: "Excavation", Piles: "Piles", "Anchor bolts": "Anchor bolts", "Ground improvement": "Ground improvement" };
+const RATE_OF: Record<string, string> = { "RCC total": "rate_rcc", "Reinforcement total": "rate_steel", "PCC below footing": "rate_pcc",
+  "Backfill to FGL": "rate_backfill", Excavation: "rate_excavation", Piles: "rate_pile", "Anchor bolts": "rate_anchor", "Ground improvement": "rate_improve" };
+
+function CostStep({ a, set, items }: { a: Record<string, string | undefined>; set: (k: string, v: string) => void; items: QuickStartItem[] }) {
+  const rates = items.filter((i) => i.group === "rates");
+  const obj = items.find((i) => i.key === "objective");
+  useEffect(() => {
+    if (!a.objective && obj?.default) set("objective", String(obj.default));
+    for (const r of rates) if (a[r.key] === undefined && r.default != null) set(r.key, String(r.default));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.length]);
+  return (
+    <div className="space-y-6">
+      <Head t="What should the design keep lowest?" s="Every foundation type is sized in steps over every allowed size. Each size is checked against IS 456, IS 6403, IS 1893, IS 875 and API 650, and the cheapest size that passes every check is kept. The options are then ranked." />
+      <Choice cols={2} v={a.objective} set={(x) => set("objective", x)} options={(obj?.choices ?? []).map((c) => ({ key: c, title: c,
+        hint: c.startsWith("Lowest") ? "Recommended: concrete, steel, earthwork, anchors, piles and ground improvement priced with your rates" :
+          c.includes("concrete") ? "Smallest concrete volume, no rates needed" : c.includes("steel") ? "Lightest reinforcement" : "Least digging" }))} />
+      {(a.objective ?? "").startsWith("Lowest") && (
+        <div>
+          <h3 className="font-semibold">Rates</h3>
+          <p className="mt-1 text-sm text-steel">Filled with suggested rates where a published source has them (CPWD Delhi Schedule of Rates 2023,
+            basic rates, GST extra). Change any rate to your local or tender rate. A rate left empty is not priced, and the options that need it are marked.</p>
+          <div className="mt-3 grid gap-x-6 gap-y-4 md:grid-cols-2">
+            {rates.map((r) => (
+              <div key={r.key}>
+                <div className="text-sm font-medium">{r.q}</div>
+                <div className="mt-1"><Num v={a[r.key]} set={(x) => set(r.key, x)} unit={r.unit} placeholder={r.default == null ? "enter your rate" : String(r.default)} /></div>
+                <div className="mt-1 text-[11px] leading-snug text-steel">
+                  {r.default != null
+                    ? <>{String(a[r.key] ?? "") === String(r.default) ? "Suggested: " : <span className="text-review">Changed from the suggested {inr(Number(r.default))}. </span>}{r.source}. {r.note}</>
+                    : <span className="text-review">No published rate to suggest. {r.note}</span>}
+                  {r.default != null && String(a[r.key] ?? "") !== String(r.default) && <button type="button" className="ml-1 text-accent hover:underline" onClick={() => set(r.key, String(r.default))}>Use suggested</button>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="rounded-lg bg-paper px-4 py-3 text-sm text-steel">Press <b>Design my foundation</b>. Sizing every foundation type takes one to three minutes.
+        On the result page, <b>Lowest cost options</b> explains what each option means. You can change the rates and the allowed sizes there and search again.</div>
+    </div>
+  );
+}
+
+function CostTab({ adv, pick, inp, schema, onPick, onRecheck }: {
+  adv: AdvisorResult; pick: AdvisorOption | null; inp: DesignInput; schema: Schema;
+  onPick: (o: AdvisorOption) => void; onRecheck: (i: DesignInput, g?: boolean) => Promise<void>;
+}) {
+  const rateItems = (schema.quickstart.items ?? []).filter((i) => i.group === "rates");
+  const curRate = (k: string) => { const v = inp.values[k]?.value; return v == null || v === "" ? "" : String(v); };
+  const [rates, setRates] = useState<Record<string, string>>(() => Object.fromEntries(rateItems.map((r) => [r.key, curRate(r.key)])));
+  const [priced, setPriced] = useState<Record<string, Price> | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const objective = adv.options.find((o) => o.objective)?.objective ?? "cost";
+  const m = inp.meta.method;
+  const vars = schema.fields.filter((f) => f.design_variable && (!f.methods?.length || f.methods.includes(m)) && inp.values[f.key] !== undefined && f.bounds);
+  const [lim, setLim] = useState<Record<string, { allowed: boolean; min: string; max: string }>>(() => Object.fromEntries(vars.map((f) => {
+    const l = inp.meta.limits?.[f.key] ?? {};
+    return [f.key, { allowed: l.allowed !== false, min: l.min != null ? String(l.min) : "", max: l.max != null ? String(l.max) : "" }];
+  })));
+
+  const withRates = (i: DesignInput): DesignInput => {
+    const values = { ...i.values };
+    for (const r of rateItems) {
+      const v = rates[r.key];
+      if (v === "" || v == null) delete values[r.key];
+      else if (String(i.values[r.key]?.value ?? "") !== v) values[r.key] = { value: Number(v), verified: false, source: "Rate entered by the user (Lowest cost)" };
+    }
+    return { ...i, values };
+  };
+  const reprice = async () => {
+    setBusy("price"); setMsg(null);
+    try {
+      const out: Record<string, Price> = {};
+      for (const o of adv.options) if (o.input) out[o.method] = await api.price(withRates(o.input as DesignInput));
+      setPriced(out);
+      await onRecheck(withRates(inp), false);
+      setMsg("Costs recalculated with your rates for the sizes already found. To let the sizes change with the new rates, search again below.");
+    } finally { setBusy(null); }
+  };
+  const research = async () => {
+    setBusy("opt"); setMsg(null);
+    try {
+      const limits: DesignInput["meta"]["limits"] = { ...(inp.meta.limits ?? {}) };
+      for (const f of vars) {
+        const l = lim[f.key];
+        limits[f.key] = { allowed: l.allowed, min: l.min === "" ? null : Number(l.min), max: l.max === "" ? null : Number(l.max) };
+      }
+      const start = withRates({ ...inp, meta: { ...inp.meta, limits } });
+      const r = await api.optimise(start, objective);
+      if (!r.feasible) { setMsg(`No size within these limits passes every check: ${r.message ?? ""}`); return; }
+      await onRecheck(r.input as DesignInput, true);
+      setMsg(`Done: lowest ${objective === "cost" ? "cost" : objective} ${objective === "cost" ? inr(r.best_value) : fmt(r.best_value)} after ${r.explored} size combinations. The design, 3D model, checks and report now use these sizes.`);
+    } finally { setBusy(null); }
+  };
+
+  const rows = adv.options.map((o) => {
+    const p = priced?.[o.method];
+    return { o, total: p ? p.total : (o.objective === "cost" ? o.cost : null), breakdown: p ? p.breakdown : o.breakdown ?? {}, unpriced: p ? p.unpriced : o.unpriced ?? [] };
+  });
+  const buildable = (s: string) => ["safe", "tank", "improve"].includes(s);
+  rows.sort((x, y) => (buildable(x.o.status) ? 0 : 1) - (buildable(y.o.status) ? 0 : 1) || (x.unpriced.length ? 1 : 0) - (y.unpriced.length ? 1 : 0)
+    || (x.total ?? 1e30) - (y.total ?? 1e30));
+  const best = rows.find((r) => buildable(r.o.status) && r.total != null && !r.unpriced.length)?.total ?? null;
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-xl bg-paper px-5 py-4 text-sm">
+        <div className="font-semibold">How the lowest cost is found</div>
+        <p className="mt-1 text-steel">For each foundation type, every allowed combination of sizes is tried in steps (for example wall thickness 0.3 m, 0.4 m, …; footing width in 0.05 m steps).
+          Each combination is checked against the codes, the bars and anchors are sized, and the cheapest one that passes every check is kept. Soil, tank, material and code values are never changed.
+          Objective now: <b>{objective === "cost" ? "lowest total cost" : `least ${objective}`}</b>.</p>
+        {adv.recommendation && <p className="mt-2 font-medium">{priced ? "First search (rates before your change): " : ""}{adv.recommendation}</p>}
+      </div>
+
+      <div className="space-y-3">
+        {rows.map(({ o, total, breakdown, unpriced }, i) => (
+          <details key={o.method} open={i === 0} className={`rounded-xl border ${o.method === pick?.method ? "border-accent" : "border-line"}`}>
+            <summary className="flex cursor-pointer flex-wrap items-center gap-3 px-4 py-3">
+              <span className="w-6 text-center text-sm font-bold text-steel">{buildable(o.status) && total != null ? i + 1 : "–"}</span>
+              <span className={`h-2.5 w-2.5 rounded-full ${STATUS_UI[o.status].dot}`} />
+              <span className="flex-1 text-sm font-medium">{o.label} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_UI[o.status].cls}`}>{STATUS_UI[o.status].t}</span>
+                {o.method === pick?.method && <span className="ml-2 text-xs text-accent">current design</span>}</span>
+              <span className="num text-sm font-semibold">{o.objective === "cost" || priced ? inr(total) : o.cost != null ? `${fmt(o.cost)} ${objective === "steel" ? "t" : "m³"}` : "–"}{unpriced.length > 0 && <span className="text-review"> +</span>}</span>
+              {best != null && total != null && buildable(o.status) && !unpriced.length && total > best + 1 && <span className="text-xs text-steel">+{Math.round((total / best - 1) * 100)}%</span>}
+            </summary>
+            <div className="border-t border-line px-4 py-3 text-sm">
+              <div className="text-xs font-semibold uppercase tracking-wider text-nc">What will happen</div>
+              <ul className="ml-5 mt-1 list-disc space-y-1">{(o.what_happens ?? [o.headline]).map((w) => <li key={w}>{w}</li>)}</ul>
+              {Object.keys(breakdown).length > 0 && (
+                <table className="mt-3 w-full max-w-lg text-xs">
+                  <tbody>
+                    {Object.entries(breakdown).sort((x, y) => y[1] - x[1]).map(([k, v]) => (
+                      <tr key={k} className="border-t border-line"><td className="py-1">{NICE[k] ?? k}</td>
+                        <td className="w-40 py-1"><div className="h-1.5 rounded bg-accent/70" style={{ width: `${total ? (v / total) * 100 : 0}%` }} /></td>
+                        <td className="num py-1 text-right">{inr(v)}</td></tr>
+                    ))}
+                    {unpriced.map((u) => <tr key={u} className="border-t border-line text-review"><td className="py-1">{NICE[u] ?? u}</td><td /><td className="py-1 text-right">not priced: enter the rate</td></tr>)}
+                  </tbody>
+                </table>
+              )}
+              {o.dims && Object.keys(o.dims).length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2 text-xs">{Object.entries(o.dims).map(([k, v]) => {
+                  const f = schema.fields.find((x) => x.key === k);
+                  return <span key={k} className="rounded bg-paper px-2 py-1">{f?.label ?? k}: <b className="num">{fmt(v)}</b> {f?.unit === "-" ? "" : f?.unit}</span>;
+                })}</div>
+              )}
+              {(o.status === "inputs" || o.status === "ground" || o.status === "no") && o.reasons.length > 0 && <ul className="ml-5 mt-2 list-disc text-xs text-steel">{o.reasons.slice(0, 4).map((r) => <li key={r}>{r}</li>)}</ul>}
+              {o.input && o.method !== pick?.method && <button type="button" onClick={() => onPick(o)} className="mt-3 rounded-lg border border-accent px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/5">Use this option</button>}
+            </div>
+          </details>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-line p-4">
+        <h4 className="font-semibold">Rates (change any, then recalculate)</h4>
+        <div className="mt-3 grid gap-x-6 gap-y-3 md:grid-cols-2">
+          {rateItems.map((r) => (
+            <label key={r.key} className="block">
+              <span className="text-xs font-medium">{r.q}</span>
+              <div className="mt-1"><Num v={rates[r.key]} set={(x) => setRates((s) => ({ ...s, [r.key]: x }))} unit={r.unit} placeholder={r.default == null ? "not priced" : String(r.default)} /></div>
+              <span className="text-[10px] leading-snug text-steel">{r.default != null ? `Suggested ${inr(Number(r.default))}: ${r.source}` : r.note}</span>
+            </label>
+          ))}
+        </div>
+        <button type="button" onClick={reprice} disabled={!!busy} className="mt-4 rounded-lg bg-accent px-5 py-2 text-sm font-semibold text-white disabled:opacity-40">{busy === "price" ? "Recalculating…" : "Recalculate costs"}</button>
+      </div>
+
+      <div className="rounded-xl border border-line p-4">
+        <h4 className="font-semibold">Search again for the lowest-cost sizes of the current design ({adv.options.find((o) => o.method === m)?.label ?? m})</h4>
+        <p className="mt-1 text-xs text-steel">Set the smallest and largest size the search may use, or untick a size to keep it fixed. Empty means the code or practical range. Suggested ranges are shown.</p>
+        <table className="mt-3 w-full text-sm">
+          <thead><tr className="text-left text-xs text-steel"><th className="pb-1">Size</th><th className="pb-1">Now</th><th className="pb-1">Search may change it</th><th className="pb-1">Smallest</th><th className="pb-1">Largest</th></tr></thead>
+          <tbody>{vars.map((f) => {
+            const l = lim[f.key];
+            const upd = (p: Partial<typeof l>) => setLim((s) => ({ ...s, [f.key]: { ...s[f.key], ...p } }));
+            return (
+              <tr key={f.key} className="border-t border-line">
+                <td className="py-1.5 pr-2">{f.label}</td>
+                <td className="num py-1.5 pr-2">{String(inp.values[f.key]?.value ?? "")} {f.unit === "-" ? "" : f.unit}</td>
+                <td className="py-1.5"><input type="checkbox" checked={l.allowed} onChange={(e) => upd({ allowed: e.target.checked })} className="h-4 w-4" /></td>
+                <td className="py-1.5 pr-2"><input value={l.min} disabled={!l.allowed} onChange={(e) => upd({ min: e.target.value })} placeholder={String(f.bounds?.[0] ?? "")} className="num w-24 rounded border border-line px-2 py-1 disabled:opacity-40" /></td>
+                <td className="py-1.5"><input value={l.max} disabled={!l.allowed} onChange={(e) => upd({ max: e.target.value })} placeholder={String(f.bounds?.[1] ?? "")} className="num w-24 rounded border border-line px-2 py-1 disabled:opacity-40" /></td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+        <button type="button" onClick={research} disabled={!!busy} className="mt-4 rounded-lg bg-accent px-5 py-2 text-sm font-semibold text-white disabled:opacity-40">{busy === "opt" ? "Searching… (up to a minute)" : "Find the lowest-cost sizes"}</button>
+      </div>
+      {msg && <p className="rounded-lg bg-pass-bg px-4 py-2 text-sm text-pass">{msg}</p>}
+    </div>
+  );
+}
+
 const READY_UI: Record<string, string> = {
   ready: "bg-[#1f7a4d] text-white ring-[#1f7a4d]/30", confirm: "bg-white text-accent ring-accent/40",
   open: "bg-[#fff4dc] text-[#8a5a00] ring-[#8a5a00]/30", estimate: "bg-[#fff4dc] text-[#8a5a00] ring-[#8a5a00]/30",
@@ -464,13 +663,13 @@ export default function Wizard() {
     site: ["city", ...(a.city && !zoneKnown ? ["zone"] : []), ...(a.city && !vbKnown ? ["vb"] : [])],
     tank: ["D", "H", ...(a.product === "Other (enter density)" ? ["rho"] : [])],
     soil: a.report === "Yes" ? ["sbc", "es", "site"] : ["soil"],
-    ground: [], result: [],
+    ground: [], cost: [], result: [],
   };
   const stepKey = STEPS[step].key;
   const missing = need[stepKey].filter((k) => !a[k]);
 
   const design = async (answers: A) => {
-    setBusy(true); setErr(null); setRes(null); setRun(null); setGeom(null); setPick(null); setStep(4);
+    setBusy(true); setErr(null); setRes(null); setRun(null); setGeom(null); setPick(null); setStep(STEPS.length - 1);
     try {
       const send: A = { ...answers };
       if (!answers.zone_override) delete send.zone;
@@ -520,7 +719,7 @@ export default function Wizard() {
   return (
     <Shell>
       {/* progress */}
-      <ol className="mb-8 grid grid-cols-5 gap-2">
+      <ol className="mb-8 grid grid-cols-6 gap-2">
         {STEPS.map((s, i) => (
           <li key={s.key}>
             <button type="button" disabled={i > step && !(i === 4 && res)} onClick={() => go(i)} className="w-full text-left disabled:cursor-default">
@@ -662,19 +861,18 @@ export default function Wizard() {
                   ))}
                 </div>
               )}
-              <div className="rounded-lg bg-paper px-4 py-3 text-sm text-steel">
-                Next, every foundation type (ringwall, ringwall with footing, raft, and piled types if you gave pile data) is sized and
-                checked against IS 456, IS 6403, IS 1893, IS 875 and API 650. The safest economical one is chosen. This takes about a minute.
-              </div>
+
             </div>
           )}
+
+          {stepKey === "cost" && <CostStep a={a} set={set} items={schema?.quickstart.items ?? []} />}
 
           <div className="mt-8 flex items-center justify-between border-t border-line pt-5">
             <button type="button" onClick={() => go(Math.max(step - 1, 0))} disabled={step === 0}
               className="rounded-lg px-4 py-2 text-sm font-medium text-steel hover:bg-paper disabled:invisible">← Back</button>
             <div className="flex items-center gap-3">
               {missing.length > 0 && <span className="text-xs text-fail">Fill the fields marked *</span>}
-              {stepKey === "ground" ? (
+              {stepKey === "cost" ? (
                 <button type="button" onClick={() => design(a)} disabled={busy}
                   className="rounded-lg bg-accent px-6 py-2.5 text-sm font-semibold text-white shadow hover:bg-[#163d6c] disabled:opacity-50">Design my foundation →</button>
               ) : (
@@ -738,7 +936,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
   const qlines = run?.quantities?.lines ?? [];
   const concrete = (qlines.find((l) => /^RCC total/i.test(l.item)) ?? qlines.find((l) => /^RCC/i.test(l.item)))?.quantity;
   const steel = qlines.find((l) => /^Reinforcement total/i.test(l.item))?.quantity;
-  const [tab, setTab] = useState<"checks" | "ground" | "options" | "values" | "other" | "ready" | "advanced">(pick?.guide ? "ground" : "checks");
+  const [tab, setTab] = useState<"checks" | "ground" | "options" | "values" | "other" | "ready" | "advanced" | "cost">("cost");
   useEffect(() => { setTab(pick?.guide ? "ground" : "checks"); }, [pick]);
 
   return (
@@ -787,7 +985,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
       {/* tabs */}
       <section className="rounded-2xl border border-line bg-white shadow-sm">
         <nav className="flex flex-wrap gap-1 border-b border-line px-3 pt-3">
-          {([...(pick?.guide ? [["ground", "Ground improvement: what to do"]] : []), ["ready", "Readiness"], ["advanced", "Advanced: change measurements"], ["checks", `Design checks (${checks.length})`], ["other", "Site screening & other checks"], ["options", "All foundation options"], ["values", "Values used"]] as [typeof tab, string][]).map(([k, t]) => (
+          {([["cost", "Lowest cost options"], ...(pick?.guide ? [["ground", "Ground improvement: what to do"]] : []), ["ready", "Readiness"], ["advanced", "Advanced: change measurements"], ["checks", `Design checks (${checks.length})`], ["other", "Site screening & other checks"], ["options", "All foundation options"], ["values", "Values used"]] as [typeof tab, string][]).map(([k, t]) => (
             <button key={k} type="button" onClick={() => setTab(k)}
               className={`rounded-t-lg px-4 py-2 text-sm font-medium ${tab === k ? "border border-b-white border-line bg-white text-accent -mb-px" : "text-steel hover:text-ink"}`}>{t}</button>
           ))}
@@ -824,6 +1022,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
               </div>
             </div>
           )}
+          {tab === "cost" && inp && <CostTab adv={adv} pick={pick} inp={inp} schema={schema} onPick={onPick} onRecheck={onRecheck} />}
           {tab === "ready" && rd && inp && <Readiness rd={rd} inp={inp} onRecheck={onRecheck} />}
           {tab === "advanced" && inp && <Advanced inp={inp} schema={schema} onRecheck={onRecheck} checks={checks} />}
           {tab === "checks" && (

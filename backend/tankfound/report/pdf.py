@@ -473,6 +473,24 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
         s.append(tbl(rows, [45 * mm, 30 * mm, 100 * mm]))
     else:
         s.append(P("Not calculated: " + esc(", ".join(q.get("missing", []))), NOTE))
+    from ..design.costing import NICE, RATES, price
+    pr = price(inp)
+    if pr["breakdown"]:
+        s.append(Paragraph("Cost estimate", H2))
+        unit_of = {v[2]: v[1] for v in RATES.values()}
+        key_of = {v[2]: k for k, v in RATES.items()}
+        rows = [["Item", "Rate", "Rate source", "Amount"]]
+        for item, amt in sorted(pr["breakdown"].items(), key=lambda kv: -kv[1]):
+            fv = inp.values.get(key_of.get(item, ""))
+            rows.append([NICE.get(item, item).capitalize(),
+                         f"{float(fv.value):,.2f} {unit_of.get(item, '').replace('₹', 'Rs')}" if fv and fv.value is not None else "",
+                         P(esc((fv.source if fv else "") or ""), MONO), f"Rs {amt:,.0f}"])
+        rows.append(["Total priced", "", "", f"Rs {pr['total']:,.0f}"])
+        s.append(tbl(rows, [38 * mm, 34 * mm, 78 * mm, 25 * mm]))
+        if pr["unpriced"]:
+            s.append(P("Not priced (no rate given): " + esc(", ".join(NICE.get(u, u) for u in pr["unpriced"])) + ".", NOTE))
+        s.append(P("Rates as entered or suggested; formwork, dewatering, GST and contingencies are included only "
+                   "if they are in the rates.", NOTE))
     s.append(PageBreak())
     # ---------------- 20 summary
     s.append(Paragraph("20. PASS / FAIL summary", H1))

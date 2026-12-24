@@ -382,6 +382,7 @@ def _apply_improved(opt: dict, trial: DesignInput, objective: str) -> None:
         status="improve" if not left else "ground",
         headline="Works with ground improvement under the tank (same foundation type)",
         cost=r.get("best_value"), objective=r.get("objective"), input=best.model_dump(),
+        breakdown=r.get("breakdown"), unpriced=r.get("unpriced") or [], quantities=r.get("quantities"),
         dims={k: v["to"] for k, v in (r.get("changes") or {}).items() if k in FIELD_BY_KEY
               and FIELD_BY_KEY[k].design_variable},
         counts={s: sum(1 for c in final if c.status.value == s) for s in ("PASS", "FAIL", "NOT_CHECKED")},
@@ -444,6 +445,7 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
         key_dims = {k: v["to"] for k, v in (r.get("changes") or {}).items() if k in FIELD_BY_KEY
                     and FIELD_BY_KEY[k].design_variable}
         opt.update(cost=r.get("best_value"), objective=r.get("objective"), input=r["input"], dims=key_dims,
+                   breakdown=r.get("breakdown"), unpriced=r.get("unpriced") or [], quantities=r.get("quantities"),
                    counts={s: sum(1 for c in final if c.status.value == s) for s in ("PASS", "FAIL", "NOT_CHECKED")},
                    conditions=[f"{c.name}: {'; '.join(c.missing_inputs)}" for c in cond])
         if m == "raft" and str(_val(best, "raft_model")).startswith("rigid"):
@@ -474,9 +476,27 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
                                   "in shear or a shear key must be checked (not part of these checks)")
         options.append(opt)
     order = {"safe": 0, "tank": 1, "improve": 2, "ground": 3, "inputs": 4, "no": 5}
-    options.sort(key=lambda o: (order[o["status"]], o.get("cost") if o.get("cost") is not None else 1e30))
+    buildable = ("safe", "tank", "improve")
+    # among the options that can be built, the cheapest fully priced one comes first, whatever its status;
+    # an option with unpriced items (no rate given) cannot be compared fairly and goes after them
+    options.sort(key=lambda o: (0 if o["status"] in buildable else 1,
+                                1 if o.get("unpriced") else 0,
+                                o.get("cost") if o.get("cost") is not None else 1e30, order[o["status"]]))
+    from .costing import explain_option
+    priced = [o["cost"] for o in options if o["status"] in buildable and o.get("cost") is not None
+              and not o.get("unpriced")]
+    for o in options:
+        o["what_happens"] = explain_option(o, min(priced) if priced else None)
     safe = [o for o in options if o["status"] == "safe"]
-    if safe:
+    first = options[0] if options and options[0]["status"] in buildable and options[0].get("objective") == "cost" \
+        and options[0].get("cost") is not None and not options[0].get("unpriced") else None
+    if first and first["status"] != "safe":
+        word = {"tank": "with anchor bolts or a shear key holding the empty tank against sliding",
+                "improve": "on improved ground"}[first["status"]]
+        rec = (f"Lowest cost: {first['label']} {word}, ₹{first['cost']:,.0f} with the rates given. "
+               + (f"The cheapest option that needs nothing extra is {safe[0]['label']}"
+                  + (f" at ₹{safe[0]['cost']:,.0f}." if safe[0].get("cost") is not None else ".") if safe else ""))
+    elif safe:
         b = safe[0]
         rec = (f"{b['label']} is the {'cheapest' if b.get('objective') == 'cost' else 'leanest'} safe option"
                + (f" ({len(safe) - 1} other safe option{'s' if len(safe) > 2 else ''} below)." if len(safe) > 1 else "."))

@@ -29,7 +29,7 @@ export interface Schema {
   quickstart: QuickStartSchema;
 }
 
-export interface QuickStartItem { key: string; q: string; kind: string; unit?: string; choices?: string[]; default?: string | number }
+export interface QuickStartItem { key: string; q: string; kind: string; unit?: string; choices?: string[]; default?: string | number | null; group?: string; source?: string; note?: string }
 export interface DocFound { key: string; label: string; value: number | string; unit: string; where: string; text: string; note: string; raw?: string; others: (number | string)[] }
 export interface DocRead { ok: boolean; message?: string; name?: string; lines?: number; found: DocFound[] }
 export type TownRow = [string, string, string, string | null, string | null, number | null, string | null, [string, number, number][]];
@@ -48,7 +48,9 @@ export interface AdvisorOption {
   counts?: Record<string, number>; conditions?: string[];
   improvement?: { sbc_net: number; settlement_factor?: number | null; settlement_centre: number; settlement_edge: number; settlement_diff: number };
   guide?: ImprovementGuide; input?: DesignInput; fixes?: AdvisorFix[];
+  breakdown?: Record<string, number> | null; unpriced?: string[]; quantities?: Record<string, number> | null; what_happens?: string[];
 }
+export interface Price { total: number | null; breakdown: Record<string, number>; unpriced: string[]; missing: string[]; quantities: Record<string, number>; concrete?: number; steel?: number; excavation?: number }
 export interface AdvisorFix {
   check_id: string; name: string; targets: string[];
   values: { variable: string; label: string; unit: string; from: number | null; to: number | null; utilisation_after: number | null }[];
