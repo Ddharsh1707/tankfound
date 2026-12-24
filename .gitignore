@@ -8,3 +8,4 @@ node_modules/
 backend/data/
 data/
 backend/build/
+!backend/tankfound/design/data/
