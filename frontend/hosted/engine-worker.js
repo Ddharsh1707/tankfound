@@ -80,7 +80,7 @@ self.onmessage = async (e) => {
   try {
     if (!ready) ready = boot().catch((err) => { ready = null; throw err; });
     await ready;
-    if (op === "pdf" || op === "xlsx") {
+    if (op === "pdf" || op === "xlsx" || op === "dxf") {
       const proxy = py.globals.get("report")(op, JSON.stringify(input));
       const bytes = proxy.toJs();
       proxy.destroy();

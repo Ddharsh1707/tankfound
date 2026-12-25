@@ -833,13 +833,13 @@ export default function Wizard() {
     const [rr, gg] = await Promise.all([api.run(inp), geometryToo ? api.geometry(inp) : Promise.resolve(null)]);
     setRun(rr); if (gg) setGeom(gg);
   };
-  const report = async (kind: "pdf" | "xlsx") => {
+  const report = async (kind: "pdf" | "xlsx" | "dxf") => {
     const inp = (cur ?? pick?.input ?? res?.input) as DesignInput | undefined;
     if (!inp) return;
     setDl(kind);
     try {
-      const b = kind === "pdf" ? await api.reportPdf(inp) : await api.reportXlsx(inp);
-      await download(b, `tank_foundation_${(a.city || "site").replace(/[^A-Za-z0-9]+/g, "_")}_D${a.D}m.${kind}`);
+      const b = kind === "pdf" ? await api.reportPdf(inp) : kind === "dxf" ? await api.reportDxf(inp) : await api.reportXlsx(inp);
+      await download(b, `tank_foundation_${kind === "dxf" ? "drawings_" : ""}${(a.city || "site").replace(/[^A-Za-z0-9]+/g, "_")}_D${a.D}m.${kind}`);
     } catch (e) { setErr((e as Error).message); } finally { setDl(null); }
   };
 
@@ -1062,7 +1062,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit, cur, onRecheck, schema }: {
   res: QuickStartResult; pick: AdvisorOption | null; run: RunResult | null; geom: Geometry | null;
-  onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
+  onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx" | "dxf") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
   cur: DesignInput | null; onRecheck: (inp: DesignInput, geometryToo?: boolean) => Promise<void>; schema: Schema;
 }) {
   const adv = res.advice!;
@@ -1111,6 +1111,8 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
           <div className="ml-auto flex flex-wrap gap-2">
             <button type="button" onClick={() => onReport("pdf")} disabled={!!dl} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-[#163d6c] disabled:opacity-50">{dl === "pdf" ? "Preparing…" : "Download calculation report (PDF)"}</button>
             <button type="button" onClick={() => onReport("xlsx")} disabled={!!dl} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">{dl === "xlsx" ? "Preparing…" : "Excel"}</button>
+            <button type="button" onClick={() => onReport("dxf")} disabled={!!dl} title="Plan, section with reinforcement, anchor detail and treated zone, real size in mm, for AutoCAD"
+              className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">{dl === "dxf" ? "Preparing…" : "AutoCAD drawings (DXF)"}</button>
             <button type="button" onClick={onEdit} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper">Change answers</button>
             <button type="button" onClick={onRestart} className="rounded-lg px-4 py-2 text-sm font-medium text-accent hover:bg-paper">New tank</button>
           </div>

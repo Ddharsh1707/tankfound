@@ -111,6 +111,14 @@ def design_report_pdf(inp: design_run.DesignInput) -> Response:
                     headers={"Content-Disposition": f'attachment; filename="{name}_foundation_calculation.pdf"'})
 
 
+@app.post("/design/drawing.dxf")
+def design_drawing_dxf(inp: design_run.DesignInput) -> Response:
+    from ..report.cad import build_dxf
+    name = (inp.meta.tank_id or "tank").replace("&", "").replace(" ", "_")
+    return Response(build_dxf(inp), media_type="application/dxf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}_foundation_drawings.dxf"'})
+
+
 @app.post("/design/report.xlsx")
 def design_report_xlsx(inp: design_run.DesignInput) -> Response:
     from ..report.excel import build_workbook

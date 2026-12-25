@@ -64,5 +64,8 @@ def report(kind, payload):
     if kind == "pdf":
         from tankfound.report.pdf import build_report
         return build_report(inp)
+    if kind == "dxf":
+        from tankfound.report.cad import build_dxf
+        return build_dxf(inp)
     from tankfound.report.excel import build_workbook
     return build_workbook(inp)

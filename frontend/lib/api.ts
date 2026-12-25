@@ -104,6 +104,7 @@ const hosted = {
   },
   reportPdf: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("pdf", inp)], { type: "application/pdf" }),
   reportXlsx: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("xlsx", inp)]),
+  reportDxf: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("dxf", inp)], { type: "application/dxf" }),
   saveRun: async (inp: DesignInput, note: string) => {
     const [hash, res, d] = await Promise.all([engineCall<string>("hash", inp), engineCall<RunResult>("run", inp), db()]);
     const id = (crypto.randomUUID?.() ?? String(Date.now())).replace(/-/g, "");
@@ -149,6 +150,7 @@ const server = {
   },
   reportPdf: (inp: DesignInput) => blob("/design/report.pdf", inp),
   reportXlsx: (inp: DesignInput) => blob("/design/report.xlsx", inp),
+  reportDxf: (inp: DesignInput) => blob("/design/drawing.dxf", inp),
   saveRun: (inp: DesignInput, note: string) => call<{ id: string; input_snapshot_sha256: string }>(`/runs?note=${encodeURIComponent(note)}`, inp),
   listRuns: () => call<RunListItem[]>("/runs"),
   getRun: (id: string) => call<{ input_snapshot: DesignInput }>(`/runs/${id}`),
