@@ -42,4 +42,24 @@ cpSync(path.join(here, "pyodide"), path.join(out, "pyodide"), { recursive: true,
   filter: (src) => !src.endsWith("python_stdlib.zip") });
 execSync(`${PY} ${path.join(here, "make_stdlib_json.py")} ${path.join(here, "pyodide", "python_stdlib.zip")} ${path.join(out, "pyodide", "python-stdlib.json")}`, { stdio: "inherit" });
 execSync(`${PY} ${path.join(here, "make_py_bundle.py")} ${path.join(out, "py-bundle.json")}`, { stdio: "inherit" });
+// version tags: a browser that cached an older build must not mix old engine files with a new page
+{
+  const { createHash } = await import("node:crypto");
+  const { readFileSync, writeFileSync } = await import("node:fs");
+  const tag = (f) => createHash("sha256").update(readFileSync(path.join(out, f))).digest("hex").slice(0, 10);
+  const rewrite = (f, pairs) => {
+    let t = readFileSync(path.join(out, f), "utf8");
+    for (const [a, b] of pairs) {
+      if (!t.includes(a)) throw new Error(`version tag: ${a} not found in ${f}`);
+      t = t.split(a).join(b);
+    }
+    writeFileSync(path.join(out, f), t);
+  };
+  const vb = tag("py-bundle.json"), vbr = tag("engine-bridge.py"), vs = tag("pyodide/python-stdlib.json");
+  rewrite("engine-worker.js", [['"py-bundle.json"', `"py-bundle.json?v=${vb}"`], ['"engine-bridge.py"', `"engine-bridge.py?v=${vbr}"`]]);
+  const vw = tag("engine-worker.js");
+  rewrite("app.js", [['"engine-worker.js"', `"engine-worker.js?v=${vw}"`], ['"py-bundle.json"', `"py-bundle.json?v=${vb}"`]]);
+  rewrite("index.html", [['app.js"', `app.js?v=${tag("app.js")}"`], ['app.css"', `app.css?v=${tag("app.css")}"`]]);
+  console.log("version tags:", { vb, vbr, vw, vs });
+}
 console.log("hosted build ready:", out);

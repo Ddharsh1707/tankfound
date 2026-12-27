@@ -30,8 +30,6 @@ LAYERS = {
     "TEXT": (7, "CONTINUOUS"), "LEVEL": (40, "CONTINUOUS"), "TABLE": (7, "CONTINUOUS"),
 }
 
-LTYPES = {"CONTINUOUS": ("Solid line", []), "DASHED": ("Dashed __ __ __", [12.7, -6.35]),
-          "CENTER": ("Center ____ _ ____ _", [31.75, -6.35, 6.35, -6.35])}
 
 ASCII = {"Ø": "%%c", "±": "%%p", "°": "%%d", "²": "2", "³": "3", "×": "x", "≥": ">=", "≤": "<=", "–": "-",
          "—": "-", "’": "'", "‘": "'", "“": '"', "”": '"', "…": "...", "÷": "/", "·": "-"}
@@ -57,7 +55,7 @@ class Dxf:
         for code, val in pairs:
             if isinstance(val, float):
                 val = f"{val:.4f}"
-            self.e.append(f"{code}\n{val}")
+            self.e.append(f"{code:>3}\n{val}")
 
     def line(self, layer, a, b) -> None:
         self._ext(a, b)
@@ -108,35 +106,30 @@ class Dxf:
         self._put(*pairs)
 
     def render(self) -> str:
+        """Header, tables and blocks from the AutoCAD-tested template, then the entities."""
+        import re
+        from .dxf_template import HEAD, TAIL
         if self.xmin == math.inf:
             self.xmin = self.ymin = 0.0
             self.xmax = self.ymax = 1.0
-        h = ["0", "SECTION", "2", "HEADER",
-             "9", "$ACADVER", "1", "AC1009",
-             "9", "$INSBASE", "10", "0.0", "20", "0.0", "30", "0.0",
-             "9", "$EXTMIN", "10", f"{self.xmin:.3f}", "20", f"{self.ymin:.3f}", "30", "0.0",
-             "9", "$EXTMAX", "10", f"{self.xmax:.3f}", "20", f"{self.ymax:.3f}", "30", "0.0",
-             "9", "$LIMMIN", "10", f"{self.xmin:.3f}", "20", f"{self.ymin:.3f}",
-             "9", "$LIMMAX", "10", f"{self.xmax:.3f}", "20", f"{self.ymax:.3f}",
-             "9", "$LUNITS", "70", "2", "9", "$LUPREC", "70", "0",
-             "9", "$LTSCALE", "40", "20.0",
-             "0", "ENDSEC",
-             "0", "SECTION", "2", "TABLES",
-             "0", "TABLE", "2", "LTYPE", "70", str(len(LTYPES))]
-        for name, (desc, pat) in LTYPES.items():
-            h += ["0", "LTYPE", "2", name, "70", "0", "3", desc, "72", "65", "73", str(len(pat)),
-                  "40", f"{sum(abs(x) for x in pat):.4f}"]
-            for x in pat:
-                h += ["49", f"{x:.4f}"]
-        h += ["0", "ENDTAB", "0", "TABLE", "2", "LAYER", "70", str(len(LAYERS))]
-        for name, (col, lt) in LAYERS.items():
-            h += ["0", "LAYER", "2", name, "70", "0", "62", str(col), "6", lt]
-        h += ["0", "ENDTAB", "0", "TABLE", "2", "STYLE", "70", "1",
-              "0", "STYLE", "2", "STANDARD", "70", "0", "40", "0.0", "41", "1.0", "50", "0.0", "71", "0",
-              "42", "2.5", "3", "txt", "4", "",
-              "0", "ENDTAB", "0", "ENDSEC",
-              "0", "SECTION", "2", "ENTITIES"]
-        return "\n".join(h + self.e + ["0", "ENDSEC", "0", "EOF"]) + "\n"
+
+        def setvar(txt, var, x, y, z=True):
+            key = f"  9\n{var}\n 10\n"
+            i = txt.index(key) + len(key)
+            j = txt.index("\n 20\n", i)
+            k = txt.index("\n", j + 5)
+            out = txt[:i] + f"{x:.3f}" + "\n 20\n" + f"{y:.3f}"
+            if z:
+                m = txt.index("\n 30\n", k)
+                n = txt.index("\n", m + 5)
+                return out + "\n 30\n0.0" + txt[n:]
+            return out + txt[k:]
+
+        head = setvar(HEAD, "$EXTMIN", self.xmin, self.ymin)
+        head = setvar(head, "$EXTMAX", self.xmax, self.ymax)
+        head = setvar(head, "$LIMMIN", self.xmin, self.ymin, z=False)
+        head = setvar(head, "$LIMMAX", self.xmax, self.ymax, z=False)
+        return head + ("\n".join(self.e) + "\n" if self.e else "") + TAIL
 
 
 # ---------------------------------------------------------------- drafting helpers (mm)
