@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { api, download, HOSTED } from "@/lib/api";
+import { api, download, HOSTED, savesThroughClaude } from "@/lib/api";
 import { onEngineProgress } from "@/lib/engine-browser";
 import type { ImprovementGuide, AdvisorOption, AdvisorResult, Check, DesignInput, DocFound, Geometry, Price, QuickStartItem, QuickStartResult, QuickStartSchema, RunResult, Schema, TownRow } from "@/lib/types";
 import { fmt } from "./ui";
@@ -838,8 +838,10 @@ export default function Wizard() {
     if (!inp) return;
     setDl(kind);
     try {
-      const b = kind === "pdf" ? await api.reportPdf(inp) : kind === "dxf" ? await api.reportDxf(inp) : await api.reportXlsx(inp);
-      await download(b, `tank_foundation_${kind === "dxf" ? "drawings_" : ""}${(a.city || "site").replace(/[^A-Za-z0-9]+/g, "_")}_D${a.D}m.${kind}`);
+      // inside claude.ai the save button refuses .dxf, so the drawings come as a ZIP holding the .dxf
+      const zip = kind === "dxf" && (await savesThroughClaude());
+      const b = kind === "pdf" ? await api.reportPdf(inp) : kind === "dxf" ? await (zip ? api.reportDxfZip(inp) : api.reportDxf(inp)) : await api.reportXlsx(inp);
+      await download(b, `tank_foundation_${kind === "dxf" ? "drawings_" : ""}${(a.city || "site").replace(/[^A-Za-z0-9]+/g, "_")}_D${a.D}m.${zip ? "zip" : kind}`);
     } catch (e) { setErr((e as Error).message); } finally { setDl(null); }
   };
 

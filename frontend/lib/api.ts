@@ -22,6 +22,11 @@ async function blob(path: string, body: unknown): Promise<Blob> {
   return res.blob();
 }
 
+/** True when the page runs inside claude.ai, whose save button accepts only common file types (ZIP yes, DXF no). */
+export async function savesThroughClaude(): Promise<boolean> {
+  return HOSTED && !!(await capability("downloads"));
+}
+
 export async function download(b: Blob, name: string): Promise<void> {
   if (HOSTED) {
     const dl = await capability("downloads");
@@ -30,7 +35,9 @@ export async function download(b: Blob, name: string): Promise<void> {
     catch (e) {
       const code = (e as { code?: string }).code;
       if (code === "declined") return;
-      throw new Error(code === "rate_limited" ? "A download is already waiting for your confirmation." : `Download failed (${code ?? e}).`);
+      throw new Error(code === "rate_limited" ? "A download is already waiting for your confirmation."
+        : code === "rejected_extension" || code === "extension_not_enabled" ? `This file type cannot be saved here (${name}).`
+        : `Download failed (${code ?? e}).`);
     }
     return;
   }
@@ -105,6 +112,7 @@ const hosted = {
   reportPdf: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("pdf", inp)], { type: "application/pdf" }),
   reportXlsx: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("xlsx", inp)]),
   reportDxf: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("dxf", inp)], { type: "application/dxf" }),
+  reportDxfZip: async (inp: DesignInput) => new Blob([await engineCall<Uint8Array<ArrayBuffer>>("dxfzip", inp)], { type: "application/zip" }),
   saveRun: async (inp: DesignInput, note: string) => {
     const [hash, res, d] = await Promise.all([engineCall<string>("hash", inp), engineCall<RunResult>("run", inp), db()]);
     const id = (crypto.randomUUID?.() ?? String(Date.now())).replace(/-/g, "");
@@ -151,6 +159,7 @@ const server = {
   reportPdf: (inp: DesignInput) => blob("/design/report.pdf", inp),
   reportXlsx: (inp: DesignInput) => blob("/design/report.xlsx", inp),
   reportDxf: (inp: DesignInput) => blob("/design/drawing.dxf", inp),
+  reportDxfZip: (inp: DesignInput) => blob("/design/drawing.zip", inp),
   saveRun: (inp: DesignInput, note: string) => call<{ id: string; input_snapshot_sha256: string }>(`/runs?note=${encodeURIComponent(note)}`, inp),
   listRuns: () => call<RunListItem[]>("/runs"),
   getRun: (id: string) => call<{ input_snapshot: DesignInput }>(`/runs/${id}`),

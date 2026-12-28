@@ -665,3 +665,25 @@ def build_dxf(inp: DesignInput) -> bytes:
     for sh, title, no in sheets:
         sh.frame(title, no, inp, common)
     return dxf.render().encode("ascii")
+
+
+README = """Tank foundation drawings (AutoCAD DXF)
+
+Open {name} in AutoCAD (File > Open, file type DXF), BricsCAD, DraftSight or LibreCAD.
+To get a DWG, open it in AutoCAD and use Save As > DWG.
+
+The file holds up to four A1 sheets side by side in model space: use Zoom > Extents.
+Model space is drawn 1:1 in millimetres; plot each frame to A1 at the scale in its title block.
+"""
+
+
+def build_dxf_zip(inp: DesignInput) -> bytes:
+    """The DXF inside a ZIP, for hosts that only allow common download types."""
+    import io
+    import zipfile
+    name = (inp.meta.tank_id or "tank").replace("&", "").replace(" ", "_").replace("/", "_") + "_foundation_drawings.dxf"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(name, build_dxf(inp))
+        z.writestr("README.txt", README.format(name=name))
+    return buf.getvalue()

@@ -62,3 +62,15 @@ def test_dxf_opens_in_ezdxf():
         assert not aud.has_errors and len(doc.modelspace()) > 300
     finally:
         os.unlink(f.name)
+
+
+def test_dxf_zip_for_claude_downloads():
+    import io
+    import zipfile
+    from tankfound.report.cad import build_dxf_zip
+    inp = DesignInput.model_validate(json.loads((P / "112_TT_CR_019CD_workbook_rev00_improved.json").read_text()))
+    z = zipfile.ZipFile(io.BytesIO(build_dxf_zip(inp)))
+    names = z.namelist()
+    dxf = [n for n in names if n.endswith(".dxf")]
+    assert len(dxf) == 1 and "README.txt" in names
+    assert z.read(dxf[0]).decode("ascii") == build_dxf(inp).decode("ascii")
