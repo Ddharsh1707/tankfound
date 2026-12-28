@@ -51,6 +51,7 @@ export interface AdvisorOption {
   improvement?: { sbc_net: number; settlement_factor?: number | null; settlement_centre: number; settlement_edge: number; settlement_diff: number };
   guide?: ImprovementGuide; input?: DesignInput; fixes?: AdvisorFix[];
   breakdown?: Record<string, number> | null; unpriced?: string[]; quantities?: Record<string, number> | null; what_happens?: string[];
+  max_util?: number; governing?: string; reserve_pct?: number;
 }
 export interface Price { total: number | null; breakdown: Record<string, number>; unpriced: string[]; missing: string[]; quantities: Record<string, number>; concrete?: number; steel?: number; excavation?: number }
 export interface AdvisorFix {
@@ -60,7 +61,7 @@ export interface AdvisorFix {
 export interface AdvisorResult {
   ready: boolean; missing?: string[]; message?: string; options: AdvisorOption[]; recommendation: string | null;
   top_above_fgl?: number | null; objective?: string; seconds?: number; note?: string;
-}
+ reserve_pct?: number | null;}
 
 export interface FieldValue { value: number | string | null; verified: boolean; source: string }
 export interface TableValue { rows: Record<string, string | number | null>[]; verified: boolean; source: string }

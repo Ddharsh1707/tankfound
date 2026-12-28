@@ -347,9 +347,72 @@ function CostStep({ a, set, items }: { a: Record<string, string | undefined>; se
   );
 }
 
-function CostTab({ adv, pick, inp, schema, onPick, onRecheck }: {
+function SafestAffordable({ adv, pick, onPick, onReserve }: {
+  adv: AdvisorResult; pick: AdvisorOption | null; onPick: (o: AdvisorOption) => void; onReserve: (pct: number) => Promise<void>;
+}) {
+  const [pct, setPct] = useState<number>(adv.reserve_pct ?? 15);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const built = adv.options.filter((o) => ["safe", "tank", "improve"].includes(o.status) && o.input);
+  const priced = built.filter((o) => o.objective === "cost" && o.cost != null);
+  const cheapest = [...priced].sort((x, y) => (x.cost ?? 0) - (y.cost ?? 0))[0];
+  const safest = [...built].sort((x, y) => (y.reserve_pct ?? -1) - (x.reserve_pct ?? -1))[0];
+  const target = adv.reserve_pct ?? 0;
+  const rec = target > 0 ? [...priced].filter((o) => !o.unpriced?.length).sort((x, y) => (x.cost ?? 0) - (y.cost ?? 0))[0] ?? cheapest : null;
+  const go = async () => { setBusy(true); setErr(null); try { await onReserve(pct); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
+  const card = (title: string, o: AdvisorOption | undefined, tone: string, note: string) => o && (
+    <div className={`rounded-xl border p-3 ${tone}`}>
+      <div className="text-[11px] font-semibold uppercase tracking-wider text-steel">{title}</div>
+      <div className="mt-1 font-semibold">{o.label}</div>
+      <div className="num mt-1 text-sm">{o.cost != null && o.objective === "cost" ? inr(o.cost) : "–"}{o.unpriced?.length ? " + unpriced" : ""} · reserve {o.reserve_pct != null ? `${o.reserve_pct.toFixed(1)}%` : "–"}</div>
+      {o.improvement && <div className="mt-1 text-xs text-steel">Ground to {Number(o.improvement.sbc_net).toFixed(0)} kPa{(o.improvement.settlement_factor ?? 1) > 1 ? `, ${o.improvement.settlement_factor}× stiffer` : ""}</div>}
+      <div className="mt-1 text-xs text-steel">{note}</div>
+      {o.method !== pick?.method ? <button type="button" onClick={() => onPick(o)} className="mt-2 rounded-lg border border-accent px-3 py-1 text-xs font-semibold text-accent">Use this</button>
+        : <div className="mt-2 text-xs font-semibold text-accent">Current design</div>}
+    </div>
+  );
+  return (
+    <div className="rounded-xl border-2 border-[#1f7a4d]/30 bg-[#f6fbf8] p-4">
+      <h4 className="font-semibold">Safest and affordable</h4>
+      <p className="mt-1 text-sm text-steel">A design that just meets the codes uses up to 100% of some limit. Ask for a <b>safety reserve</b>, and every foundation type is sized again
+        so that no strength, bearing or settlement check uses more than the rest of its limit. The ground-improvement targets rise to match. Uplift, overturning and sliding keep
+        their code factors of safety, which already contain a margin. The cheapest design that meets the reserve is the safest affordable choice.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <span>Safety reserve:</span>
+        {[0, 10, 15, 20, 25].map((p) => (
+          <button key={p} type="button" onClick={() => setPct(p)} className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 ${pct === p ? "bg-[#1f7a4d] text-white ring-[#1f7a4d]" : "bg-white ring-line"}`}>
+            {p === 0 ? "None (code limit)" : `${p}%`}</button>
+        ))}
+        <button type="button" onClick={go} disabled={busy} className="ml-2 rounded-lg bg-[#1f7a4d] px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
+          {busy ? "Sizing every foundation type… (1 to 3 minutes)" : "Compare all foundation types"}</button>
+      </div>
+      <p className="mt-2 text-xs text-steel">Now shown: {target > 0 ? `designs with a ${target}% reserve (every listed check at most ${100 - target}% of its limit)` : "designs to the code limit (no extra reserve)"}.</p>
+      {err && <p className="mt-2 text-sm text-fail">{err}</p>}
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        {(() => {
+          // one card per foundation type: an option that is several of these at once gets one card with all its titles
+          const items: { titles: string[]; o: AdvisorOption; tone: string; notes: string[] }[] = [];
+          const add = (t: string, o: AdvisorOption | undefined | null, tone: string, note: string) => {
+            if (!o) return;
+            const ex = items.find((x) => x.o.method === o.method);
+            if (ex) { ex.titles.push(t); if (note) ex.notes.push(note); } else items.push({ titles: [t], o, tone, notes: note ? [note] : [] });
+          };
+          add(`Recommended: safest affordable (${target}% reserve)`, rec, "border-[#1f7a4d] bg-white", "Cheapest design that keeps the reserve on every check.");
+          add("Lowest cost", cheapest, "border-line bg-white", target > 0 ? "" : "Cheapest design that meets the codes; some checks are close to their limits.");
+          add("Most reserve", safest, "border-line bg-white", safest?.governing ? `Closest to its limit: ${safest.governing}.` : "");
+          return items.map((x) => <div key={x.o.method}>{card(x.titles.join(" · "), x.o, x.tone, x.notes.join(" "))}</div>);
+        })()}
+      </div>
+      {built.length === 1 && <p className="mt-2 text-xs text-steel">Only one foundation type can be built with this reserve, so it is both the cheapest and the safest here.</p>}
+      {built.length === 0 && <p className="mt-3 text-sm text-fail">No foundation type reaches this reserve within the size limits. Choose a smaller reserve, or widen the size limits below.</p>}
+      {priced.some((o) => o.unpriced?.length) && <p className="mt-2 text-xs text-review">Some costs leave out items with no rate (for example ground improvement). A higher reserve can raise the ground-improvement target while saving concrete, so enter the improvement rate to compare fairly.</p>}
+    </div>
+  );
+}
+
+function CostTab({ adv, pick, inp, schema, onPick, onRecheck, onReserve }: {
   adv: AdvisorResult; pick: AdvisorOption | null; inp: DesignInput; schema: Schema;
-  onPick: (o: AdvisorOption) => void; onRecheck: (i: DesignInput, g?: boolean) => Promise<void>;
+  onPick: (o: AdvisorOption) => void; onRecheck: (i: DesignInput, g?: boolean) => Promise<void>; onReserve: (pct: number) => Promise<void>;
 }) {
   const rateItems = (schema.quickstart.items ?? []).filter((i) => i.group === "rates");
   const curRate = (k: string) => { const v = inp.values[k]?.value; return v == null || v === "" ? "" : String(v); };
@@ -411,6 +474,7 @@ function CostTab({ adv, pick, inp, schema, onPick, onRecheck }: {
 
   return (
     <div className="space-y-6">
+      <SafestAffordable adv={adv} pick={pick} onPick={onPick} onReserve={onReserve} />
       <div className="rounded-xl bg-paper px-5 py-4 text-sm">
         <div className="font-semibold">How the lowest cost is found</div>
         <p className="mt-1 text-steel">For each foundation type, every allowed combination of sizes is tried in steps (for example wall thickness 0.3 m, 0.4 m, …; footing width in 0.05 m steps).
@@ -429,6 +493,7 @@ function CostTab({ adv, pick, inp, schema, onPick, onRecheck }: {
                 {o.method === pick?.method && <span className="ml-2 text-xs text-accent">current design</span>}</span>
               <span className="num text-sm font-semibold">{o.objective === "cost" || priced ? inr(total) : o.cost != null ? `${fmt(o.cost)} ${objective === "steel" ? "t" : "m³"}` : "–"}{unpriced.length > 0 && <span className="text-review"> +</span>}</span>
               {best != null && total != null && buildable(o.status) && !unpriced.length && total > best + 1 && <span className="text-xs text-steel">+{Math.round((total / best - 1) * 100)}%</span>}
+              {o.reserve_pct != null && <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${o.reserve_pct >= 15 ? "bg-pass-bg text-pass" : o.reserve_pct >= 5 ? "bg-review-bg text-review" : "bg-paper text-steel"}`} title={o.governing ? `Closest to its limit: ${o.governing}` : ""}>reserve {o.reserve_pct.toFixed(1)}%</span>}
             </summary>
             <div className="border-t border-line px-4 py-3 text-sm">
               <div className="text-xs font-semibold uppercase tracking-wider text-nc">What will happen</div>
@@ -966,8 +1031,8 @@ export default function Wizard() {
     await recheck(merged);
   };
   /** Values used, changed: size every foundation type again with the new values. */
-  const redesignValues = async (next: Record<string, number | string>) => {
-    const r = await api.redesign(sendOf(a), next);
+  const redesignValues = async (next: Record<string, number | string>, reserve?: number) => {
+    const r = await api.redesign(sendOf(a), next, reserve);
     if (!r.ok) throw new Error(r.message ?? "Could not redesign with these values");
     setOv(next);
     setRes(r);
@@ -1234,7 +1299,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
   onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx" | "dxf") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
   cur: DesignInput | null; onRecheck: (inp: DesignInput, geometryToo?: boolean) => Promise<void>; schema: Schema;
   ov: Record<string, number | string>; onRecheckValues: (o: Record<string, number | string>) => Promise<void>;
-  onRedesignValues: (o: Record<string, number | string>) => Promise<void>;
+  onRedesignValues: (o: Record<string, number | string>, reserve?: number) => Promise<void>;
 }) {
   const adv = res.advice!;
   const inp = (cur ?? pick?.input ?? res.input) as DesignInput | undefined;
@@ -1316,7 +1381,8 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
         </nav>
         <div className="p-6">
           {tab === "ground" && pick?.guide && inp && <GroundGuide base={pick.guide} inp={inp} improvement={pick.improvement} />}
-          {tab === "cost" && inp && <CostTab adv={adv} pick={pick} inp={inp} schema={schema} onPick={onPick} onRecheck={onRecheck} />}
+          {tab === "cost" && inp && <CostTab adv={adv} pick={pick} inp={inp} schema={schema} onPick={onPick} onRecheck={onRecheck}
+            onReserve={(pct) => { keepTab.current = true; return onRedesignValues(ov, pct); }} />}
           {tab === "ready" && rd && inp && <Readiness rd={rd} inp={inp} onRecheck={onRecheck} />}
           {tab === "advanced" && inp && <Advanced inp={inp} schema={schema} onRecheck={onRecheck} checks={checks} />}
           {tab === "checks" && (

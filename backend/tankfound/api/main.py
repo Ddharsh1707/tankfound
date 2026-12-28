@@ -85,7 +85,7 @@ def design_rebuild(body: dict) -> dict:
 @app.post("/design/redesign")
 def design_redesign(body: dict) -> dict:
     from ..design.quickstart import redesign
-    return redesign(body["answers"], body.get("overrides") or {})
+    return redesign(body["answers"], body.get("overrides") or {}, None, body.get("reserve"))
 
 
 @app.post("/design/site")

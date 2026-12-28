@@ -655,9 +655,9 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     return inp, table, notes
 
 
-def redesign(answers: dict, overrides: dict, objective: Optional[str] = None) -> dict:
-    """Quick start again with values the user changed in "Values used"."""
-    return quickstart({**answers, "_overrides": overrides}, objective)
+def redesign(answers: dict, overrides: dict, objective: Optional[str] = None, reserve: Optional[float] = None) -> dict:
+    """Quick start again with values the user changed in "Values used", and optionally a safety reserve (%)."""
+    return quickstart({**answers, "_overrides": overrides, **({"_reserve": str(reserve)} if reserve else {})}, objective)
 
 
 def rebuild(answers: dict, overrides: dict) -> dict:
@@ -677,7 +677,9 @@ def quickstart(answers: dict, objective: Optional[str] = None) -> dict:
     except (ValueError, KeyError) as e:
         return {"ok": False, "message": str(e)}
     top = _num(answers, "pad")
-    adv = advise(inp, 1.0 if top is None else top, objective, improvement=(answers.get("improve") or "Yes") == "Yes")
+    reserve = _num(answers, "_reserve")
+    adv = advise(inp, 1.0 if top is None else top, objective, improvement=(answers.get("improve") or "Yes") == "Yes",
+                 reserve_pct=reserve or None)
     safe = [o for o in adv.get("options", []) if o["status"] in ("safe", "tank", "improve")]
     chosen = safe[0]["input"] if safe else inp.model_dump()
     from .improvement import guide_for

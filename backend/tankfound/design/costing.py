@@ -99,6 +99,9 @@ def explain_option(o: dict, cheapest: Optional[float]) -> list[str]:
         out.append("Cannot be sized yet: more input is needed (see the list).")
     else:
         out.append("No size within your limits passes every check.")
+    if o.get("reserve_pct") is not None and o.get("governing"):
+        out.append(f"Safety reserve {o['reserve_pct']:.1f}%: the check closest to its limit is {o['governing'].lower()}, "
+                   f"at {100 - o['reserve_pct']:.1f}% of its limit.")
     b = o.get("breakdown") or {}
     tot = o.get("cost")
     if b and tot:

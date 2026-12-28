@@ -57,7 +57,7 @@ def call(op, payload, extra):
     elif op == "redesign":
         from tankfound.design.quickstart import redesign
         d = json.loads(payload)
-        r = redesign(d["answers"], d["overrides"])
+        r = redesign(d["answers"], d["overrides"], None, d.get("reserve"))
     elif op == "advise":
         from tankfound.design.advisor import advise
         r = advise(inp, ex.get("top_above_fgl"), ex.get("objective", "cost"))

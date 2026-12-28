@@ -39,3 +39,26 @@ def test_choices_are_offered():
     by = {r["key"]: r for r in table}
     assert by["anchor_fy"]["choice"] == "anchor" and by["fck"]["choice"] == "fck"
     assert any(c["values"] == {"anchor_fy": 640.0, "anchor_fu": 800.0} for c in CHOICES["anchor"])
+
+
+def test_safety_reserve_sizes_every_check_below_the_cap():
+    import json
+    from pathlib import Path
+    from tankfound.design.optimise import RESERVE_CAP, RESERVE_PREFIXES, optimise
+    from tankfound.design.run import DesignInput, run_checks
+    d = json.loads((Path(__file__).resolve().parents[1] / "tankfound/design/presets/112_TT_CR_019CD_workbook_rev00_improved.json").read_text())
+    d["values"]["sbc_net"]["value"] = 400.0       # ground strong enough for a 15 % reserve on bearing
+    inp = DesignInput.model_validate(d)
+    base = optimise(inp, "concrete")
+    tok = RESERVE_CAP.set(0.85)
+    try:
+        r = optimise(inp, "concrete")
+    finally:
+        RESERVE_CAP.reset(tok)
+    assert r["feasible"] and base["feasible"]
+    checks = run_checks(DesignInput.model_validate(r["input"]))
+    for c in checks:
+        if c.check_id.startswith(RESERVE_PREFIXES) and c.utilisation is not None and not c.check_id.startswith("SET-"):
+            assert c.utilisation <= 0.85 + 1e-9, (c.check_id, c.utilisation)
+    assert r["best_value"] >= base["best_value"] - 1e-9          # a reserve never costs less concrete
+    assert RESERVE_CAP.get() is None

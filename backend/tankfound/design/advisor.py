@@ -17,7 +17,7 @@ import math
 import time
 from typing import Optional
 
-from .optimise import optimise
+from .optimise import RESERVE_CAP, RESERVE_PREFIXES, optimise, over_reserve
 
 SOIL = ("BRG-PAD", "SET-", "BRG-SBC", "PILE-SET")         # the ground itself: sizes cannot fix these
 from .run import DesignInput, FieldValue, run_checks
@@ -225,6 +225,21 @@ def _trial(inp: DesignInput, method: str, top: Optional[float]) -> DesignInput:
     return DesignInput.model_validate(d)
 
 
+def _fail(c) -> bool:
+    """A failing check, or (with a safety reserve asked for) a pass that uses more of its limit than the reserve allows."""
+    return c.status.value == "FAIL" or over_reserve(c)
+
+
+def _margin(checks) -> dict:
+    """Largest share of its limit used by any structural or ground check, and which check that is."""
+    worst, name = 0.0, ""
+    for c in checks:
+        if c.check_id.startswith(RESERVE_PREFIXES) and c.status.value in ("PASS", "FAIL") and c.utilisation is not None:
+            if c.utilisation > worst:
+                worst, name = c.utilisation, c.name
+    return {"max_util": round(worst, 4), "governing": name, "reserve_pct": round((1 - worst) * 100, 1)}
+
+
 def _blocking_nc(checks) -> list:
     return [c for c in checks if c.status.value == "NOT_CHECKED" and not c.check_id.startswith("SITE-")
             and not (c.check_id == "BRG-SBC-SUPPORT" and not any(m.startswith("error:") for m in c.missing_inputs)
@@ -257,8 +272,9 @@ def _improved(trial: DesignInput, objective: str) -> Optional[dict]:
     sbc = _num(trial, "sbc_net") or 0.0
     start = sbc
     for c in checks:
-        if c.check_id.startswith("BRG-PAD") and c.status.value == "FAIL" and c.capacity:
-            start = max(start, sbc + (c.demand - c.capacity))     # capacity = SBC + overburden allowance
+        if c.check_id.startswith("BRG-PAD") and _fail(c) and c.capacity:
+            cap_r = RESERVE_CAP.get() or 1.0
+            start = max(start, sbc + (c.demand / cap_r - c.capacity))   # capacity = SBC + overburden allowance
     lo, hi = int(math.ceil(start / 10.0 - 1e-9)), max(50, int(math.ceil(start / 10.0 - 1e-9)))   # 10 kPa units
     strip = trial.meta.method == "ringwall_strip"
 
@@ -274,7 +290,7 @@ def _improved(trial: DesignInput, objective: str) -> Optional[dict]:
         if not r.get("feasible"):
             return None
         final = run_checks(DesignInput.model_validate(r["input"]))
-        fails = [c for c in final if c.status.value == "FAIL"]
+        fails = [c for c in final if _fail(c)]
         ok = all(c.check_id.startswith("SET-") or c.check_id in ("WIND-SLIDE", "SEIS-SLIDE") for c in fails)
         return {"sbc": max(float(t10 * 10), sbc), "result": r, "final": final, "fails": fails} if ok else None
 
@@ -343,7 +359,7 @@ def _settlement_factor(best: DesignInput) -> Optional[tuple[float, DesignInput, 
                 d["values"]["Es"] = {"value": round(es * n, 1), "verified": False, "source": src}
         cand = DesignInput.model_validate(d)
         checks = run_checks(cand)
-        if all(c.status.value != "FAIL" for c in checks if c.check_id.startswith("SET-")):
+        if all(not _fail(c) for c in checks if c.check_id.startswith("SET-")):
             return n, cand, checks
     return None
 
@@ -361,8 +377,8 @@ def _apply_improved(opt: dict, trial: DesignInput, objective: str) -> None:
     final, n = imp["final"], 1.0
     if sf:
         n, best, final = sf
-    sliding = [c for c in final if c.status.value == "FAIL" and c.check_id in ("WIND-SLIDE", "SEIS-SLIDE")]
-    left = [c for c in final if c.status.value == "FAIL" and c.check_id not in ("WIND-SLIDE", "SEIS-SLIDE")]
+    sliding = [c for c in final if _fail(c) and c.check_id in ("WIND-SLIDE", "SEIS-SLIDE")]
+    left = [c for c in final if _fail(c) and c.check_id not in ("WIND-SLIDE", "SEIS-SLIDE")]
     sbc_now = _num(trial, "sbc_net") or 0.0
     conds = ([f"Improve the ground under the tank and ringwall to a net SBC of at least {imp['sbc']:.0f} kPa "
               f"(now {sbc_now:.0f} kPa), proven by plate load tests (IS 1888)"] if imp["sbc"] > sbc_now + 1e-6 else
@@ -399,7 +415,17 @@ def _apply_improved(opt: dict, trial: DesignInput, objective: str) -> None:
 
 
 def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: str = "cost",
-           improvement: bool = True) -> dict:
+           improvement: bool = True, reserve_pct: Optional[float] = None) -> dict:
+    """reserve_pct: safety reserve asked for (e.g. 15 means every structural and ground check may use at most 85 % of
+    its limit); None or 0 = design to the code limits."""
+    if reserve_pct:
+        token = RESERVE_CAP.set(1.0 - float(reserve_pct) / 100.0)
+        try:
+            r = advise(inp, top_above_fgl, objective, improvement, None)
+        finally:
+            RESERVE_CAP.reset(token)
+        r["reserve_pct"] = float(reserve_pct)
+        return r
     t0 = time.time()
     top = top_above_fgl if top_above_fgl is not None else default_top(inp)
     common = unanswered(inp, top)
@@ -427,7 +453,7 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
                            missing=sorted({x for c in nc for x in c.missing_inputs}),
                            reasons=[f"{c.name}: {'; '.join(c.missing_inputs)}" for c in nc][:6])
             else:
-                fails = [c for c in checks if c.status.value == "FAIL"]
+                fails = [c for c in checks if _fail(c)]
                 soil = [c for c in fails if c.check_id.startswith(SOIL)]
                 fails = soil + [c for c in fails if c not in soil]
                 opt["fixes"] = _fixes(trial)
@@ -441,7 +467,7 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
             continue
         best = DesignInput.model_validate(r["input"])
         final = run_checks(best)
-        fails = [c for c in final if c.status.value == "FAIL"]
+        fails = [c for c in final if _fail(c)]
         nc = _blocking_nc(final)
         ground = [c for c in fails if c.check_id.startswith(SOIL)]
         cond = [c for c in final if c.status.value == "NOT_CHECKED" and c not in nc]
@@ -478,6 +504,18 @@ def advise(inp: DesignInput, top_above_fgl: Optional[float] = None, objective: s
             opt["reasons"].append("Tank sliding on its foundation by friction alone is not enough: the anchor bolts "
                                   "in shear or a shear key must be checked (not part of these checks)")
         options.append(opt)
+    for o in options:
+        if o.get("input") and o["status"] in ("safe", "tank", "improve"):
+            try:
+                o.update(_margin(run_checks(DesignInput.model_validate(o["input"]))))
+            except Exception:
+                pass
+    cap = RESERVE_CAP.get()
+    if cap is not None:
+        for o in options:
+            if o["status"] in ("no", "ground") and o.get("reasons"):
+                o["reasons"].insert(0, f"Cannot reach a {round((1 - cap) * 100):g}% safety reserve within the size limits "
+                                       "(the checks listed are over the reserved share of their limits)")
     order = {"safe": 0, "tank": 1, "improve": 2, "ground": 3, "inputs": 4, "no": 5}
     buildable = ("safe", "tank", "improve")
     # among the options that can be built, the cheapest fully priced one comes first, whatever its status;

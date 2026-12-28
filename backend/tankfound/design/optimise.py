@@ -65,10 +65,30 @@ def _by_id(checks: list[CheckResult]) -> dict[str, CheckResult]:
     return {c.check_id: c for c in checks}
 
 
+# Safety reserve asked for by the user ("safest and affordable"): when set (e.g. 0.85 for a 15 % reserve), a check that
+# passes but uses more than this share of its limit is treated as not good enough, so the search sizes every part with
+# that reserve. None = the code limit itself (the normal design).
+import contextvars
+RESERVE_CAP: contextvars.ContextVar = contextvars.ContextVar("reserve_cap", default=None)
+# strength, bearing and settlement checks take the reserve; uplift, overturning and sliding are already factors of
+# safety on their own (fs_uplift, fs_overturning, mu) and keep their required values
+RESERVE_PREFIXES = ("BRG-RW", "BRG-PAD", "RAFT", "FTG", "RW-", "ANCH-SEISMIC", "ANCH-WIND", "ANCH-CONC", "ANCH-PULL",
+                    "ANCH-SHEAR", "ANCH-INT", "SET-", "PILE")
+
+
+def over_reserve(c: CheckResult, cap: Optional[float] = None) -> bool:
+    cap = RESERVE_CAP.get() if cap is None else cap
+    if cap is None or c.status is not Status.PASS or not c.check_id.startswith(RESERVE_PREFIXES):
+        return False
+    u = c.utilisation
+    return u is not None and u > cap + 1e-9
+
+
 def blocking(c: CheckResult) -> bool:
     """FAIL, or a check that could not be evaluated because of an error. A check that is
-    NOT_CHECKED only because it is not applicable or needs a field test does not block."""
-    if c.status is Status.FAIL:
+    NOT_CHECKED only because it is not applicable or needs a field test does not block.
+    With a safety reserve set, a pass that uses more than the reserved share of its limit also blocks."""
+    if c.status is Status.FAIL or over_reserve(c):
         return True
     return c.status is Status.NOT_CHECKED and any(m.startswith("error:") for m in c.missing_inputs)
 
@@ -166,7 +186,7 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
     ch: dict[str, float] = {}
     f = ids.get("FTG-FLEX")
     if f and f.demand is not None and allowed(cur, "spacing") and allowed(cur, "bar_dia"):
-        m = _cheapest_mesh(f.demand, _limit(cur, "bar_dia", "max", 32.0), _limit(cur, "spacing", "min", 75.0))
+        m = _cheapest_mesh(f.demand / (RESERVE_CAP.get() or 1.0), _limit(cur, "bar_dia", "max", 32.0), _limit(cur, "spacing", "min", 75.0))
         if m:
             ch.update({"bar_dia": m[0], "spacing": m[1]})
         else:
@@ -182,7 +202,7 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
             if d > _limit(cur, "hoop_bar_dia", "max", 32.0) + 1e-9 or (not allowed(cur, "hoop_bar_dia") and d != _val(cur, "hoop_bar_dia")):
                 continue
             a = math.pi * d * d / 4
-            per_face = max(n_min_face, math.ceil(h.demand / a / 2))
+            per_face = max(n_min_face, math.ceil(h.demand / (RESERVE_CAP.get() or 1.0) / a / 2))
             n = 2 * per_face
             if per_face <= n_max_face and n <= _limit(cur, "hoop_bar_count", "max", 400.0) and (best is None or n * a < best[0]):
                 best = (n * a, d, n)
@@ -192,7 +212,7 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
             notes.append("No hoop arrangement within limits")
     v = ids.get("RW-VERT")
     if v and v.demand is not None and allowed(cur, "vert_spacing"):
-        m = _cheapest_mesh(v.demand / 2, _limit(cur, "vert_bar_dia", "max", 25.0), _limit(cur, "vert_spacing", "min", 100.0))
+        m = _cheapest_mesh(v.demand / (RESERVE_CAP.get() or 1.0) / 2, _limit(cur, "vert_bar_dia", "max", 25.0), _limit(cur, "vert_spacing", "min", 100.0))
         if m:
             ch.update({"vert_bar_dia": m[0], "vert_spacing": m[1]})
     # anchors: least count (multiple of 4) meeting steel tension in both cases
@@ -201,7 +221,7 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
         for n in range(8, int(_limit(cur, "n_anchors", "max", 160.0)) + 1, 4):
             t = _set(cur2, {"n_anchors": float(n)})
             r = _by_id(_rc(t))
-            if all(r[k].numeric_pass is not False for k in ("ANCH-SEISMIC", "ANCH-WIND") if k in r):
+            if all(r[k].numeric_pass is not False and not over_reserve(r[k]) for k in ("ANCH-SEISMIC", "ANCH-WIND") if k in r):
                 ch["n_anchors"] = float(n)
                 break
         else:
@@ -213,7 +233,7 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
     for cid, seq in (("ANCH-CONC", conc_seq), ("ANCH-PULL", ("anchor_abrg",))):
         for _ in range(40):
             r = _by_id(_rc(cur)).get(cid)
-            if r is None or r.numeric_pass is not False:
+            if r is None or (r.numeric_pass is not False and not over_reserve(r)):
                 break
             moved = False
             for var in seq:
@@ -267,7 +287,7 @@ def size_method_steel_meshes(inp: DesignInput) -> tuple[DesignInput, list[str]]:
             c = ids.get(cid)
             if c is None or c.demand is None or c.unit != "mm2/m" or not (allowed(cur, dk) and allowed(cur, sk)):
                 continue
-            m = _cheapest_mesh(c.demand, _limit(cur, dk, "max", 32.0), _limit(cur, sk, "min", 100.0))
+            m = _cheapest_mesh(c.demand / (RESERVE_CAP.get() or 1.0), _limit(cur, dk, "max", 32.0), _limit(cur, sk, "min", 100.0))
             if m:
                 ch.update({dk: m[0], sk: m[1]})
             else:
@@ -281,7 +301,7 @@ def size_method_steel_meshes(inp: DesignInput) -> tuple[DesignInput, list[str]]:
                 if d < 12 or d > _limit(cur, dk, "max", 32.0) + 1e-9 or (not allowed(cur, dk) and d != _val(cur, dk)):
                     continue
                 a = math.pi * d * d / 4
-                n = max(2, 2 * math.ceil(c.demand / a / 2))
+                n = max(2, 2 * math.ceil(c.demand / (RESERVE_CAP.get() or 1.0) / a / 2))
                 if n <= _limit(cur, nk, "max", 60.0) and (best is None or n * a < best[0]):
                     best = (n * a, d, n)
             if best:
@@ -291,7 +311,7 @@ def size_method_steel_meshes(inp: DesignInput) -> tuple[DesignInput, list[str]]:
             legs, sd = _val(cur, "stirrup_legs"), _val(cur, "stirrup_dia")
             if legs and sd:
                 ok = [s for s in SPACINGS if s >= _limit(cur, "stirrup_spacing", "min", 100.0) - 1e-9
-                      and legs * math.pi * sd * sd / 4 / s >= c.demand - 1e-12 and s <= 300]
+                      and legs * math.pi * sd * sd / 4 / s >= c.demand / (RESERVE_CAP.get() or 1.0) - 1e-12 and s <= 300]
                 if ok:
                     ch["stirrup_spacing"] = max(ok)
         cur = _set(cur, ch) if ch else cur
@@ -313,7 +333,7 @@ def size_method_steel(inp: DesignInput) -> tuple[DesignInput, list[str]]:
             c = ids.get(cid)
             if c is None or c.demand is None or c.unit != "mm2/m" or not (allowed(cur, dk) and allowed(cur, sk)):
                 continue
-            m = _cheapest_mesh(c.demand, _limit(cur, dk, "max", 32.0), _limit(cur, sk, "min", 100.0))
+            m = _cheapest_mesh(c.demand / (RESERVE_CAP.get() or 1.0), _limit(cur, dk, "max", 32.0), _limit(cur, sk, "min", 100.0))
             if m:
                 ch.update({dk: m[0], sk: m[1]})
             else:
@@ -327,7 +347,7 @@ def size_method_steel(inp: DesignInput) -> tuple[DesignInput, list[str]]:
                 if d < 12 or d > _limit(cur, dk, "max", 32.0) + 1e-9 or (not allowed(cur, dk) and d != _val(cur, dk)):
                     continue
                 a = math.pi * d * d / 4
-                n = max(2, 2 * math.ceil(c.demand / a / 2))
+                n = max(2, 2 * math.ceil(c.demand / (RESERVE_CAP.get() or 1.0) / a / 2))
                 if n <= _limit(cur, nk, "max", 60.0) and (best is None or n * a < best[0]):
                     best = (n * a, d, n)
             if best:
@@ -337,7 +357,7 @@ def size_method_steel(inp: DesignInput) -> tuple[DesignInput, list[str]]:
             legs, sd = _val(cur, "stirrup_legs"), _val(cur, "stirrup_dia")
             if legs and sd:
                 ok = [s for s in SPACINGS if s >= _limit(cur, "stirrup_spacing", "min", 100.0) - 1e-9
-                      and legs * math.pi * sd * sd / 4 / s >= c.demand - 1e-12 and s <= 300]
+                      and legs * math.pi * sd * sd / 4 / s >= c.demand / (RESERVE_CAP.get() or 1.0) - 1e-12 and s <= 300]
                 if ok:
                     ch["stirrup_spacing"] = max(ok)
         cur = _set(cur, ch) if ch else cur
