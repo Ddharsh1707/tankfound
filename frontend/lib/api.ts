@@ -103,6 +103,10 @@ const hosted = {
   improvementGuide: (inp: DesignInput, improvement: unknown) => engineCall<ImprovementGuide>("improvement_guide", inp, { improvement }),
   advise: (inp: DesignInput, top: number | null) => engineCall<AdvisorResult>("advise", inp, { top_above_fgl: top }),
   quickstart: (answers: Record<string, string>) => engineCall<QuickStartResult>("quickstart", answers as unknown as DesignInput),
+  rebuild: (answers: Record<string, string>, overrides: Record<string, number | string>) =>
+    engineCall<QuickStartResult>("rebuild", { answers, overrides } as unknown as DesignInput),
+  redesign: (answers: Record<string, string>, overrides: Record<string, number | string>) =>
+    engineCall<QuickStartResult>("redesign", { answers, overrides } as unknown as DesignInput),
   readDocument: async (file: File): Promise<DocRead> => {
     const buf = new Uint8Array(await file.arrayBuffer());
     let bin = "";
@@ -150,6 +154,8 @@ const server = {
   advise: (inp: DesignInput, top: number | null) =>
     call<AdvisorResult>(`/design/advise${top === null ? "" : `?top_above_fgl=${top}`}`, inp),
   quickstart: (answers: Record<string, string>) => call<QuickStartResult>("/design/quickstart", answers),
+  rebuild: (answers: Record<string, string>, overrides: Record<string, number | string>) => call<QuickStartResult>("/design/rebuild", { answers, overrides }),
+  redesign: (answers: Record<string, string>, overrides: Record<string, number | string>) => call<QuickStartResult>("/design/redesign", { answers, overrides }),
   readDocument: async (file: File): Promise<DocRead> => {
     const fd = new FormData(); fd.append("file", file);
     const res = await fetch(`${BASE}/documents/read`, { method: "POST", body: fd });

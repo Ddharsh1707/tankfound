@@ -4,7 +4,8 @@ import { Line, OrbitControls } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
-import type { Geometry, Ring } from "@/lib/types";
+import type { Check, Geometry, Ring } from "@/lib/types";
+import { failingParts } from "@/lib/checkParts";
 
 /* ------------------------------------------------------------------ colours: one per part */
 export const SOIL_COL: Record<string, { c: string; label: string }> = {
@@ -27,6 +28,7 @@ const COL = {
 };
 
 type Info = { title: string; rows: [string, string][] };
+const fmtN = (x: number) => (Math.abs(x) >= 100 ? x.toFixed(0) : Math.abs(x) >= 10 ? x.toFixed(1) : x.toFixed(2));
 type PartDef = { id: string; label: string; color: string; group: "Tank" | "Foundation" | "Reinforcement" | "Ground"; info: Info };
 
 const CUT = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
@@ -175,7 +177,7 @@ function Camera({ view, g, nonce }: { view: View; g: Geometry; nonce: number }) 
 }
 
 /* ------------------------------------------------------------------ the model */
-export default function Cutaway3D({ g, height = 680 }: { g: Geometry; height?: number }) {
+export default function Cutaway3D({ g, height = 680, checks, focus }: { g: Geometry; height?: number; checks?: Check[]; focus?: { ids: string[]; title: string; n: number } | null }) {
   const [view, setView] = useState<View>("3d");
   const [nonce, setNonce] = useState(0);
   const [cut, setCut] = useState(true);
@@ -187,6 +189,24 @@ export default function Cutaway3D({ g, height = 680 }: { g: Geometry; height?: n
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [pick, setPick] = useState<string | null>(null);
   const [hov, setHov] = useState<string | null>(null);
+  const fails = useMemo(() => failingParts(checks, g), [checks, g]);
+  const nFail = Object.keys(fails).length;
+  const [showFail, setShowFail] = useState(true);
+  const [focusIds, setFocusIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!focus) return;
+    const ids = focus.ids.filter((id) => !id.startsWith("soil:") || focus.ids.length === 1);
+    setFocusIds(focus.ids);
+    setPick(ids[0] ?? null);
+    setHidden({});
+    const v: View = focus.ids.some((i) => ["hoops", "vert", "ftg", "raftB", "raftT"].includes(i)) ? "rebar"
+      : focus.ids.includes("anchors") && g.anchors?.n ? "anchor"
+      : focus.ids.some((i) => i.startsWith("ring:") || i === "bottom") ? "detail" : "ground";
+    setView(v); setNonce((n) => n + 1); setCats(VIEW_CATS[v] ?? []); setCut(true); setXray(v === "rebar" || v === "anchor");
+  }, [focus, g.anchors?.n]);
+  const RED = "#dc2626";
+  /** colour of a part: red when a check on it fails (and failures are shown), yellow when focused from a check */
+  const tint = (id: string, base: string) => (showFail && fails[id] ? (id.startsWith("soil:") ? "#f0a3a3" : RED) : focusIds.includes(id) ? COL.pick : base);
   const refs = useRef<(HTMLDivElement | null)[]>([]);
   const go = (v: View) => {
     setView(v); setNonce((n) => n + 1); setCats(VIEW_CATS[v] ?? []);
@@ -311,12 +331,12 @@ export default function Cutaway3D({ g, height = 680 }: { g: Geometry; height?: n
 
           {ground?.layers.map((l, i) => show(`soil:${i}`) && (
             <Ringed key={`l${i}`} r_in={0} r_out={soilR} y0={l.y0} y1={l.y1} cut={cut} seg={96} z={0}
-              color={(SOIL_COL[l.kind ?? "deeper"] ?? SOIL_COL.deeper).c} opacity={cut ? (xray ? 0.3 : 1) : 0.3}
+              color={tint(`soil:${i}`, (SOIL_COL[l.kind ?? "deeper"] ?? SOIL_COL.deeper).c)} opacity={cut ? (xray ? 0.3 : 1) : 0.3}
               onPick={onPick(`soil:${i}`)} picked={pick === `soil:${i}`} />
           ))}
           {ground?.improved && show("improved") && (
             <Ringed r_in={0} r_out={ground.improved.r} y0={ground.improved.y0} y1={ground.improved.y1 - 0.01} cut={cut}
-              color={COL.improved} opacity={xray ? 0.35 : 0.8} seg={96} z={0.015} onPick={onPick("improved")} picked={pick === "improved"} />
+              color={tint("improved", COL.improved)} opacity={xray ? 0.35 : 0.8} seg={96} z={0.015} onPick={onPick("improved")} picked={pick === "improved"} />
           )}
           {ground && show("gwt") && (
             <mesh position={[0, ground.gwt_y + 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -329,21 +349,21 @@ export default function Cutaway3D({ g, height = 680 }: { g: Geometry; height?: n
             const id = `ring:${r.name}`;
             if (!show(id)) return null;
             const p = parts.find((q) => q.id === id);
-            return <Ringed key={id} {...r} color={p?.color ?? "#999"} cut={cut} z={r.kind === "concrete" ? 0.045 : r.kind === "pcc" ? 0.042 : 0.035}
+            return <Ringed key={id} {...r} color={tint(id, p?.color ?? "#999")} cut={cut} z={r.kind === "concrete" ? 0.045 : r.kind === "pcc" ? 0.042 : 0.035}
               opacity={r.kind === "concrete" ? conc : r.kind === "fill" ? (xray ? 0.25 : 1) : 1}
-              onPick={onPick(id)} picked={pick === id || hov === id} hover={(on) => setHov(on ? id : null)} />;
+              onPick={onPick(id)} picked={(pick === id || hov === id) && !(showFail && fails[id])} hover={(on) => setHov(on ? id : null)} />;
           })}
-          {show("anchors") && <Bars items={anchorItems} dia={Math.max(g.anchors?.dia ?? 0.048, 0.03)} color={COL.anchor} cut={cut} onPick={onPick("anchors")} />}
+          {show("anchors") && <Bars items={anchorItems} dia={Math.max(g.anchors?.dia ?? 0.048, 0.03)} color={tint("anchors", COL.anchor)} cut={cut} onPick={onPick("anchors")} />}
           {show("anchors") && g.anchors?.plate && <Bars items={plateItems} dia={g.anchors.plate * 1.13} color={COL.plate} cut={cut} onPick={onPick("anchors")} />}
-          {show("piles") && g.piles && <Bars items={pileItems} dia={g.piles.dia} color={COL.pile} cut={cut} onPick={onPick("piles")} />}
+          {show("piles") && g.piles && <Bars items={pileItems} dia={g.piles.dia} color={tint("piles", COL.pile)} cut={cut} onPick={onPick("piles")} />}
 
-          {show("hoops") && (rb.hoops ?? []).map((h, i) => <Hoop key={i} r={h.r} y={h.y} dia={Math.max(h.dia, 0.012)} color={COL.hoop} cut={cut} onPick={onPick("hoops")} />)}
-          {show("vert") && rb.vertical && <Bars items={vertItems} dia={Math.max(rb.vertical.dia, 0.01)} color={COL.vert} cut={cut} onPick={onPick("vert")} />}
-          {show("ftg") && rb.footing_radial && <Bars items={ftgItems} dia={Math.max(rb.footing_radial.dia, 0.01)} color={COL.ftgBar} cut={cut} onPick={onPick("ftg")} />}
-          {show("raftB") && rb.raft_bottom && <Bars items={raftB} dia={Math.max(rb.raft_bottom.dia, 0.012)} color={COL.raftBot} cut={cut} onPick={onPick("raftB")} />}
-          {show("raftT") && rb.raft_top && <Bars items={raftT} dia={Math.max(rb.raft_top.dia, 0.012)} color={COL.raftTop} cut={cut} onPick={onPick("raftT")} />}
+          {show("hoops") && (rb.hoops ?? []).map((h, i) => <Hoop key={i} r={h.r} y={h.y} dia={Math.max(h.dia, 0.012)} color={tint("hoops", COL.hoop)} cut={cut} onPick={onPick("hoops")} />)}
+          {show("vert") && rb.vertical && <Bars items={vertItems} dia={Math.max(rb.vertical.dia, 0.01)} color={tint("vert", COL.vert)} cut={cut} onPick={onPick("vert")} />}
+          {show("ftg") && rb.footing_radial && <Bars items={ftgItems} dia={Math.max(rb.footing_radial.dia, 0.01)} color={tint("ftg", COL.ftgBar)} cut={cut} onPick={onPick("ftg")} />}
+          {show("raftB") && rb.raft_bottom && <Bars items={raftB} dia={Math.max(rb.raft_bottom.dia, 0.012)} color={tint("raftB", COL.raftBot)} cut={cut} onPick={onPick("raftB")} />}
+          {show("raftT") && rb.raft_top && <Bars items={raftT} dia={Math.max(rb.raft_top.dia, 0.012)} color={tint("raftT", COL.raftTop)} cut={cut} onPick={onPick("raftT")} />}
 
-          {show("bottom") && g.bottom_plate && <Ringed r_in={0} r_out={g.bottom_plate.r} y0={g.bottom_plate.y} y1={g.bottom_plate.y + Math.max(g.bottom_plate.t, 0.03)} color={COL.bottom} cut={cut} z={0.05} onPick={onPick("bottom")} picked={pick === "bottom"} />}
+          {show("bottom") && g.bottom_plate && <Ringed r_in={0} r_out={g.bottom_plate.r} y0={g.bottom_plate.y} y1={g.bottom_plate.y + Math.max(g.bottom_plate.t, 0.03)} color={tint("bottom", COL.bottom)} cut={cut} z={0.05} onPick={onPick("bottom")} picked={pick === "bottom"} />}
           {show("shell") && g.shell?.courses.map((c, i) => <Shell key={c.n} r={g.shell!.r} y0={c.y0} y1={c.y1} color={i % 2 ? COL.shellB : COL.shellA} cut={cut} onPick={onPick("shell")} picked={pick === "shell"} />)}
           {show("liquid") && g.liquid && <Ringed r_in={0} r_out={g.liquid.r * 0.995} y0={g.liquid.y0 + 0.04} y1={g.liquid.y1} color={COL.liquid} opacity={0.38} cut={cut} seg={96} z={0.06} />}
           {show("roof") && g.roof && g.roof.type !== "floating" && <Roof r={g.roof.r} y={g.roof.y_base} rise={g.roof.rise} cut={cut} />}
@@ -399,11 +419,29 @@ export default function Cutaway3D({ g, height = 680 }: { g: Geometry; height?: n
             <button type="button" onClick={() => setCats(cats.length === MCATS.length ? [] : MCATS.map(([k]) => k))} className="px-1 text-[10px] text-accent hover:underline">{cats.length === MCATS.length ? "none" : "all"}</button>
           </div>
         </div>
+        {nFail > 0 && (
+          <div className="absolute bottom-3 right-3 max-w-[55%] rounded-lg bg-white/95 px-3 py-2 text-xs shadow ring-1 ring-fail/30">
+            <label className="flex items-center gap-2 font-semibold text-fail">
+              <input type="checkbox" checked={showFail} onChange={(e) => setShowFail(e.target.checked)} className="h-3.5 w-3.5 accent-[#dc2626]" />
+              {nFail} part{nFail === 1 ? "" : "s"} failing a check, shown in red</label>
+            {showFail && <div className="mt-1 flex flex-wrap gap-1">{Object.entries(fails).map(([pid, cs]) => {
+              const pp = parts.find((q) => q.id === pid);
+              return pp ? <button key={pid} type="button" onClick={() => setPick(pid)} className="rounded bg-fail-bg px-1.5 py-0.5 text-fail hover:underline" title={cs.map((c) => c.name).join("; ")}>{pp.label}</button> : null;
+            })}</div>}
+          </div>
+        )}
         {picked ? (
           <div className="absolute bottom-3 left-3 w-72 rounded-lg bg-white/95 p-3 text-xs shadow-lg ring-1 ring-black/5">
             <div className="mb-1.5 flex items-center gap-2"><span className="h-3 w-3 rounded-sm" style={{ background: picked.color }} /><span className="text-sm font-semibold">{picked.info.title}</span>
               <button type="button" onClick={() => setPick(null)} className="ml-auto text-steel">✕</button></div>
             <table className="w-full"><tbody>{picked.info.rows.map(([k, v]) => <tr key={k} className="border-t border-line"><td className="py-0.5 pr-2 text-steel">{k}</td><td className="num py-0.5 text-right">{v}</td></tr>)}</tbody></table>
+            {fails[picked.id] && (
+              <div className="mt-2 rounded bg-fail-bg/60 p-1.5 text-fail">
+                <div className="font-semibold">Failing here</div>
+                {fails[picked.id].map((c) => <div key={c.check_id}>✗ {c.name}{c.demand != null && c.capacity != null ? `: ${fmtN(c.demand)} vs ${fmtN(c.capacity)} ${c.unit !== "-" ? c.unit : ""}` : ""}</div>)}
+              </div>
+            )}
+            {focusIds.includes(picked.id) && focus && !fails[picked.id] && <div className="mt-2 rounded bg-[#fef9c3] p-1.5">Highlighted for: {focus.title}</div>}
           </div>
         ) : <div className="absolute bottom-3 left-3 rounded bg-white/80 px-2 py-1 text-[10px] text-steel">Click any part for its sizes · drag to rotate · scroll to zoom · metres</div>}
       </div>
@@ -446,8 +484,9 @@ export default function Cutaway3D({ g, height = 680 }: { g: Geometry; height?: n
               {ps.map((p) => (
                 <div key={p.id} className={`flex items-center gap-2 rounded px-1.5 py-1 ${pick === p.id ? "bg-[#fef9c3]" : "hover:bg-paper"}`}>
                   <input type="checkbox" checked={show(p.id)} onChange={(e) => setHidden((h) => ({ ...h, [p.id]: !e.target.checked }))} className="h-3.5 w-3.5 accent-[#1d4e89]" />
-                  <span className="h-3 w-3 shrink-0 rounded-sm ring-1 ring-black/10" style={{ background: p.color }} />
-                  <button type="button" onClick={() => setPick(p.id)} className="min-w-0 flex-1 truncate text-left" title={p.label}>{p.label}</button>
+                  <span className="h-3 w-3 shrink-0 rounded-sm ring-1 ring-black/10" style={{ background: fails[p.id] && showFail ? RED : p.color }} />
+                  <button type="button" onClick={() => setPick(p.id)} className={`min-w-0 flex-1 truncate text-left ${fails[p.id] ? "font-semibold text-fail" : focusIds.includes(p.id) ? "font-semibold" : ""}`} title={p.label}>{p.label}</button>
+                  {fails[p.id] && <span className="shrink-0 rounded bg-fail-bg px-1 text-[10px] font-semibold text-fail" title={fails[p.id].map((c) => c.name).join("; ")}>✗ {fails[p.id].length}</span>}
                 </div>
               ))}
             </div>

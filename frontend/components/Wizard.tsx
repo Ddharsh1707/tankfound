@@ -1,9 +1,10 @@
 "use client";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { api, download, HOSTED, savesThroughClaude } from "@/lib/api";
+import { partsForCheck } from "@/lib/checkParts";
 import { onEngineProgress } from "@/lib/engine-browser";
-import type { ImprovementGuide, AdvisorOption, AdvisorResult, Check, DesignInput, DocFound, Geometry, Price, QuickStartItem, QuickStartResult, QuickStartSchema, RunResult, Schema, TownRow } from "@/lib/types";
+import type { QuickStartDefault, StandardChoice, ImprovementGuide, AdvisorOption, AdvisorResult, Check, DesignInput, DocFound, Geometry, Price, QuickStartItem, QuickStartResult, QuickStartSchema, RunResult, Schema, TownRow } from "@/lib/types";
 import { fmt } from "./ui";
 
 const Cutaway3D = dynamic(() => import("./Cutaway3D"), {
@@ -245,7 +246,7 @@ const GROUPS: [string, string[]][] = [
   ["Stability: sliding, overturning, uplift", ["SEIS-", "WIND-", "OVT-", "UPL-"]], ["Site", ["SITE-", "FOUNDATION"]],
 ];
 
-function CheckCard({ c }: { c: Check }) {
+function CheckCard({ c, onShow }: { c: Check; onShow?: () => void }) {
   const [open, setOpen] = useState(false);
   const e = c.explanation ?? { headline: "", why: "" };
   const tone = c.status === "FAIL" ? "border-fail/40 bg-fail-bg/40" : c.status === "NOT_CHECKED" ? "border-line bg-paper" : e.near_limit ? "border-review/40" : "border-line";
@@ -267,6 +268,7 @@ function CheckCard({ c }: { c: Check }) {
       </button>
       {open && (
         <div className="space-y-3 border-t border-line px-4 py-3 text-sm">
+          {onShow && <button type="button" onClick={onShow} className={`rounded-lg px-3 py-1 text-xs font-semibold ${c.status === "FAIL" ? "bg-fail text-white" : "border border-accent text-accent"}`}>Show this part in 3D</button>}
           {e.purpose && <p><span className="font-medium">What this checks: </span>{e.purpose}</p>}
           {e.headline && <p className={c.status === "FAIL" ? "text-fail" : "text-steel"}>{e.headline}</p>}
           {e.why && <p><span className="font-medium">Why it fails: </span>{e.why}</p>}
@@ -634,6 +636,136 @@ function GroundGuide({ base, inp, improvement }: { base: ImprovementGuide; inp: 
   );
 }
 
+const KIND_UI: Record<string, { t: string; cls: string }> = {
+  indian: { t: "Indian standard", cls: "bg-[#e6f4ea] text-[#1f7a4d]" }, user: { t: "Your value", cls: "bg-[#e8f0fb] text-accent" },
+  international: { t: "International", cls: "bg-[#f1e9fb] text-[#6b3fa0]" }, project: { t: "Project", cls: "bg-paper text-ink" },
+  assumption: { t: "Assumed", cls: "bg-review-bg text-review" },
+};
+
+function ValuesTab({ res, inp, schema, ov, onRecheck, onRedesign }: {
+  res: QuickStartResult; inp?: DesignInput; schema: Schema; ov: Record<string, number | string>;
+  onRecheck: (o: Record<string, number | string>) => Promise<void>; onRedesign: (o: Record<string, number | string>) => Promise<void>;
+}) {
+  const rows = res.defaults ?? [];
+  const choices = schema.quickstart.standard_choices ?? {};
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<"check" | "design" | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [filter, setFilter] = useState<string>("all");
+  const field = (k: string) => schema.fields.find((f) => f.key === k);
+  const shown = (r: QuickStartDefault) => (draft[r.key] !== undefined ? draft[r.key] : String(r.value));
+  const changed = rows.filter((r) => draft[r.key] !== undefined && draft[r.key] !== String(r.value));
+  const next = () => {
+    const o: Record<string, number | string> = { ...ov };
+    for (const r of changed) {
+      const t = draft[r.key];
+      o[r.key] = typeof r.value === "number" ? Number(t) : t;
+    }
+    return o;
+  };
+  const bad = changed.filter((r) => typeof r.value === "number" && !Number.isFinite(Number(draft[r.key])));
+  const go = async (kind: "check" | "design") => {
+    setBusy(kind); setMsg(null);
+    try {
+      const o = next();
+      await (kind === "check" ? onRecheck(o) : onRedesign(o));
+      setDraft({});
+      setMsg({ ok: true, t: kind === "check" ? "Re-checked: the checks, 3D model, readiness and downloads now use these values with the same sizes."
+        : "Redesigned: every foundation type was sized again with these values; the result page shows the new recommendation." });
+    } catch (e) { setMsg({ ok: false, t: (e as Error).message }); } finally { setBusy(null); }
+  };
+  const counts = rows.reduce<Record<string, number>>((m, r) => { const k = r.standard?.kind ?? "assumption"; m[k] = (m[k] ?? 0) + 1; return m; }, {});
+  const pickChoice = (c: StandardChoice) => setDraft((d) => {
+    const n = { ...d };
+    for (const [k, v] of Object.entries(c.values)) n[k] = String(v);
+    return n;
+  });
+  const intl = rows.filter((r) => r.standard?.kind === "international");
+  const notes = [...new Set(intl.map((r) => r.standard!.note))];
+  return (
+    <div>
+      <p className="mb-3 text-sm text-steel">Every value the design used, with its source. Change any value, then <b>Re-check</b> (same sizes) or <b>Redesign</b> (sizes found again).
+        Values that depend on a changed one are recalculated (for example the allowable anchor tension from the bolt grade and size, the IS 3370 permissible tension from the concrete grade).
+        Units are SI, as in the IS codes (1 MPa = 1 N/mm²).</p>
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+        {(["all", "indian", "user", "international", "project", "assumption"] as const).map((k) => (
+          <button key={k} type="button" onClick={() => setFilter(k)}
+            className={`rounded-full px-2.5 py-1 font-medium ring-1 ring-line ${filter === k ? "bg-ink text-white" : k === "all" ? "bg-white" : KIND_UI[k].cls}`}>
+            {k === "all" ? `All (${rows.length})` : `${KIND_UI[k].t} (${counts[k] ?? 0})`}</button>
+        ))}
+      </div>
+      {notes.length > 0 && (filter === "all" || filter === "international") && (
+        <div className="mb-4 rounded-lg border border-[#d9c8ef] bg-[#faf6ff] p-3 text-xs">
+          <div className="mb-1 font-semibold text-[#6b3fa0]">Where an international code is used, and why</div>
+          <ul className="ml-4 list-disc space-y-0.5">{notes.map((n) => <li key={n}>{n}</li>)}</ul>
+        </div>
+      )}
+      {res.notes && res.notes.length > 0 && <ul className="mb-4 list-disc space-y-1 rounded-lg bg-review-bg py-2 pl-8 pr-3 text-xs text-review">{res.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      <table className="w-full text-sm">
+        <tbody>
+          {rows.filter((r) => filter === "all" || (r.standard?.kind ?? "assumption") === filter).map((d, i, arr) => {
+            const f = field(d.key);
+            const ch = draft[d.key] !== undefined && draft[d.key] !== String(d.value);
+            const kind = d.standard?.kind ?? "assumption";
+            const opts = d.choice ? choices[d.choice] ?? [] : [];
+            const curChoice = opts.findIndex((c) => Object.entries(c.values).every(([k, v]) => {
+              const row = rows.find((x) => x.key === k);
+              return row && Number(row.key === d.key ? shown(d) : shown(row)) === v;
+            }));
+            return (
+              <Fragment key={d.key}>
+                {(i === 0 || arr[i - 1].group !== d.group) && <tr><td colSpan={4} className="pt-4 text-[11px] font-semibold uppercase tracking-wider text-nc">{d.group}</td></tr>}
+                <tr className={`border-t border-line align-top ${ch ? "bg-[#fffbeb]" : ""}`}>
+                  <td className="py-1.5 pr-3">{d.label}{inp && inp.values[d.key] && String(inp.values[d.key].value) !== String(d.value) && !ch &&
+                    <div className="text-[10px] text-steel">design uses {String(inp.values[d.key].value)}</div>}</td>
+                  <td className="w-44 py-1 pr-2">
+                    {f?.kind === "choice" && f.choices?.length ? (
+                      <select value={shown(d)} onChange={(e) => setDraft((x) => ({ ...x, [d.key]: e.target.value }))}
+                        className={`w-full rounded border px-2 py-1 text-sm ${ch ? "border-review" : "border-line"}`}>
+                        {[...new Set([String(d.value), ...f.choices])].map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    ) : (
+                      <div className={`flex items-center overflow-hidden rounded border ${ch ? "border-review" : "border-line"} bg-white`}>
+                        <input value={shown(d)} onChange={(e) => setDraft((x) => ({ ...x, [d.key]: e.target.value.replace(",", ".") }))}
+                          inputMode={typeof d.value === "number" ? "decimal" : "text"} className="num w-full px-2 py-1 text-right text-sm" />
+                        {d.unit && d.unit !== "-" && <span className="border-l border-line bg-paper px-1.5 py-1 text-[11px] text-steel">{d.unit}</span>}
+                      </div>
+                    )}
+                  </td>
+                  <td className="w-44 py-1 pr-2">
+                    {opts.length > 0 && (
+                      <select value={curChoice >= 0 ? String(curChoice) : ""} onChange={(e) => e.target.value !== "" && pickChoice(opts[Number(e.target.value)])}
+                        className="w-full rounded border border-[#1f7a4d]/40 bg-[#f3faf5] px-1.5 py-1 text-[11px] text-[#1f7a4d]" title="Pick an Indian standard grade">
+                        <option value="">Other / custom value</option>
+                        {opts.map((c, j) => <option key={c.label} value={j}>{c.label}</option>)}
+                      </select>
+                    )}
+                  </td>
+                  <td className="py-1.5 text-xs text-steel">
+                    <span className={`mr-1.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${KIND_UI[kind].cls}`}>{kind === "indian" || kind === "international" ? d.standard?.code : KIND_UI[kind].t}</span>
+                    {d.basis}
+                    {ch && <button type="button" className="ml-2 text-accent hover:underline" onClick={() => setDraft((x) => { const n = { ...x }; delete n[d.key]; return n; })}>undo</button>}
+                  </td>
+                </tr>
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="sticky bottom-0 mt-4 flex flex-wrap items-center gap-3 border-t border-line bg-white py-3">
+        <span className="text-sm">{changed.length ? `${changed.length} value${changed.length === 1 ? "" : "s"} changed` : Object.keys(ov).length ? `${Object.keys(ov).length} value(s) changed earlier are in use` : "No changes"}</span>
+        <button type="button" disabled={!!busy || (!changed.length && !Object.keys(ov).length) || bad.length > 0} onClick={() => go("check")}
+          className="rounded-lg border border-accent px-4 py-2 text-sm font-semibold text-accent disabled:opacity-40">{busy === "check" ? "Re-checking…" : "Re-check this design"}</button>
+        <button type="button" disabled={!!busy || (!changed.length && !Object.keys(ov).length) || bad.length > 0} onClick={() => go("design")}
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">{busy === "design" ? "Redesigning… (1 to 3 minutes)" : "Redesign with these values"}</button>
+        {changed.length > 0 && <button type="button" className="text-sm text-steel hover:underline" onClick={() => setDraft({})}>Undo all</button>}
+        {bad.length > 0 && <span className="text-sm text-fail">Not a number: {bad.map((r) => r.label).join(", ")}</span>}
+      </div>
+      {msg && <p className={`rounded-lg px-4 py-2 text-sm ${msg.ok ? "bg-pass-bg text-pass" : "bg-fail-bg text-fail"}`}>{msg.t}</p>}
+    </div>
+  );
+}
+
 const READY_UI: Record<string, string> = {
   ready: "bg-[#1f7a4d] text-white ring-[#1f7a4d]/30", confirm: "bg-white text-accent ring-accent/40",
   open: "bg-[#fff4dc] text-[#8a5a00] ring-[#8a5a00]/30", estimate: "bg-[#fff4dc] text-[#8a5a00] ring-[#8a5a00]/30",
@@ -806,12 +938,47 @@ export default function Wizard() {
   const stepKey = STEPS[step].key;
   const missing = need[stepKey].filter((k) => !a[k]);
 
+  const sendOf = (answers: A): A => {
+    const send: A = { ...answers };
+    if (!answers.zone_override) delete send.zone;
+    if (!answers.vb_override) delete send.vb;
+    return send;
+  };
+  const [ov, setOv] = useState<Record<string, number | string>>({});
+  /** Values used, changed: re-check the current sizes with the new values. */
+  const recheckValues = async (next: Record<string, number | string>) => {
+    const r = await api.rebuild(sendOf(a), next);
+    if (!r.ok || !r.input) throw new Error(r.message ?? "These values cannot be used");
+    setOv(next);
+    const base = cur ?? (pick?.input as DesignInput | undefined) ?? res?.input;
+    if (!base) return;
+    const dv = new Set(schema?.fields.filter((f) => f.design_variable).map((f) => f.key) ?? []);
+    const improved = String(base.values.sbc_basis?.value ?? "") === "improved";
+    const keepGround = improved && !("sbc_net" in next) && !("Es" in next) && !("gwt_depth" in next);
+    const values = { ...base.values };
+    for (const [k, v] of Object.entries(r.input.values)) {
+      if (dv.has(k)) continue;
+      if (keepGround && ["sbc_net", "sbc_basis", "Es"].includes(k)) continue;
+      values[k] = v;
+    }
+    const merged: DesignInput = { ...base, values, soil_layers: keepGround ? base.soil_layers : r.input.soil_layers };
+    setRes((x) => (x ? { ...x, defaults: r.defaults, notes: r.notes } : x));
+    await recheck(merged);
+  };
+  /** Values used, changed: size every foundation type again with the new values. */
+  const redesignValues = async (next: Record<string, number | string>) => {
+    const r = await api.redesign(sendOf(a), next);
+    if (!r.ok) throw new Error(r.message ?? "Could not redesign with these values");
+    setOv(next);
+    setRes(r);
+    const best = r.advice?.options.find((o) => ["safe", "tank", "improve"].includes(o.status)) ?? r.advice?.options[0] ?? null;
+    await choose(best, r);
+  };
+
   const design = async (answers: A) => {
-    setBusy(true); setErr(null); setRes(null); setRun(null); setGeom(null); setPick(null); setStep(STEPS.length - 1);
+    setBusy(true); setErr(null); setRes(null); setRun(null); setGeom(null); setPick(null); setStep(STEPS.length - 1); setOv({});
     try {
-      const send: A = { ...answers };
-      if (!answers.zone_override) delete send.zone;
-      if (!answers.vb_override) delete send.vb;
+      const send = sendOf(answers);
       const r = await api.quickstart(send);
       if (!r.ok) { setErr(r.message ?? "Could not design"); setStep(r.message?.includes("zone") || r.message?.includes("wind") ? 0 : 1); return; }
       setRes(r);
@@ -1034,7 +1201,7 @@ export default function Wizard() {
 
       {stepKey === "result" && res?.advice && !busy && (
         <Result res={res} pick={pick} run={run} geom={geom} onPick={(o) => choose(o)} onReport={report} dl={dl}
-          cur={cur} onRecheck={recheck} schema={schema}
+          cur={cur} onRecheck={recheck} schema={schema} ov={ov} onRecheckValues={recheckValues} onRedesignValues={redesignValues}
           onRestart={() => { setRes(null); setStep(0); }} onEdit={() => go(2)} />
       )}
     </Shell>
@@ -1062,22 +1229,37 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit, cur, onRecheck, schema }: {
+function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit, cur, onRecheck, schema, ov, onRecheckValues, onRedesignValues }: {
   res: QuickStartResult; pick: AdvisorOption | null; run: RunResult | null; geom: Geometry | null;
   onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx" | "dxf") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
   cur: DesignInput | null; onRecheck: (inp: DesignInput, geometryToo?: boolean) => Promise<void>; schema: Schema;
+  ov: Record<string, number | string>; onRecheckValues: (o: Record<string, number | string>) => Promise<void>;
+  onRedesignValues: (o: Record<string, number | string>) => Promise<void>;
 }) {
   const adv = res.advice!;
   const inp = (cur ?? pick?.input ?? res.input) as DesignInput | undefined;
   const rd = run?.readiness;
   const st = STATUS_UI[pick?.status ?? "no"];
   const checks = run?.checks ?? [];
+  const view3d = useRef<HTMLDivElement | null>(null);
+  const [focus, setFocus] = useState<{ ids: string[]; title: string; n: number } | null>(null);
+  const show3d = (c: Check) => {
+    if (!geom) return;
+    const ids = partsForCheck(c.check_id, geom);
+    if (!ids.length) return;
+    setFocus((f) => ({ ids, title: c.name, n: (f?.n ?? 0) + 1 }));
+    view3d.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const counts = { PASS: checks.filter((c) => c.status === "PASS").length, FAIL: checks.filter((c) => c.status === "FAIL").length, NOT_CHECKED: checks.filter((c) => c.status === "NOT_CHECKED").length };
   const qlines = run?.quantities?.lines ?? [];
   const concrete = (qlines.find((l) => /^RCC total/i.test(l.item)) ?? qlines.find((l) => /^RCC/i.test(l.item)))?.quantity;
   const steel = qlines.find((l) => /^Reinforcement total/i.test(l.item))?.quantity;
   const [tab, setTab] = useState<"checks" | "ground" | "options" | "values" | "other" | "ready" | "advanced" | "cost">("cost");
-  useEffect(() => { setTab(pick?.guide ? "ground" : "checks"); }, [pick]);
+  const keepTab = useRef(false);
+  useEffect(() => {
+    if (keepTab.current) { keepTab.current = false; return; }      // a redesign from Values used stays on that tab
+    setTab(pick?.guide ? "ground" : "checks");
+  }, [pick]);
 
   return (
     <div className="space-y-6">
@@ -1122,7 +1304,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
       </section>
 
       {/* 3D */}
-      {geom ? <Cutaway3D g={geom} /> : <div className="grid h-[620px] place-items-center rounded-xl border border-line bg-white text-sm text-steel">Building the 3D model…</div>}
+      {geom ? <div ref={view3d} className="scroll-mt-4"><Cutaway3D g={geom} checks={checks} focus={focus} /></div> : <div className="grid h-[620px] place-items-center rounded-xl border border-line bg-white text-sm text-steel">Building the 3D model…</div>}
 
       {/* tabs */}
       <section className="rounded-2xl border border-line bg-white shadow-sm">
@@ -1147,7 +1329,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
                 return (
                   <div key={title}>
                     <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-nc">{title}</h4>
-                    <div className="grid gap-2 md:grid-cols-2">{cs.map((c) => <CheckCard key={c.check_id} c={c} />)}</div>
+                    <div className="grid gap-2 md:grid-cols-2">{cs.map((c) => <CheckCard key={c.check_id} c={c} onShow={geom && partsForCheck(c.check_id, geom).length ? () => show3d(c) : undefined} />)}</div>
                   </div>
                 );
               })}
@@ -1196,26 +1378,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
               ))}
             </div>
           )}
-          {tab === "values" && (
-            <div>
-              <p className="mb-3 text-sm text-steel">Everything you did not enter was filled from the codes. The source is written next to each value.</p>
-              {res.notes && res.notes.length > 0 && <ul className="mb-4 list-disc space-y-1 rounded-lg bg-review-bg py-2 pl-8 pr-3 text-xs text-review">{res.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-              <table className="w-full text-sm">
-                <tbody>
-                  {(res.defaults ?? []).map((d, i, arr) => (
-                    <Fragment key={d.key}>
-                      {(i === 0 || arr[i - 1].group !== d.group) && <tr><td colSpan={3} className="pt-4 text-[11px] font-semibold uppercase tracking-wider text-nc">{d.group}</td></tr>}
-                      <tr className="border-t border-line align-top">
-                        <td className="py-1.5 pr-3">{d.label}</td>
-                        <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{typeof d.value === "number" ? fmt(d.value) : d.value} <span className="text-steel">{d.unit}</span></td>
-                        <td className="py-1.5 text-xs text-steel">{d.basis}</td>
-                      </tr>
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {tab === "values" && <ValuesTab res={res} inp={inp} schema={schema} ov={ov} onRecheck={onRecheckValues} onRedesign={(o) => { keepTab.current = true; return onRedesignValues(o); }} />}
         </div>
       </section>
     </div>

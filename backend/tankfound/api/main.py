@@ -76,6 +76,18 @@ def design_improvement_guide(body: dict) -> dict:
     return guide(DesignInput.model_validate(body["input"]), body.get("improvement") or {})
 
 
+@app.post("/design/rebuild")
+def design_rebuild(body: dict) -> dict:
+    from ..design.quickstart import rebuild
+    return rebuild(body["answers"], body.get("overrides") or {})
+
+
+@app.post("/design/redesign")
+def design_redesign(body: dict) -> dict:
+    from ..design.quickstart import redesign
+    return redesign(body["answers"], body.get("overrides") or {})
+
+
 @app.post("/design/site")
 def design_site_ep(req: SiteRequest) -> dict:
     from ..design.site import site_defaults

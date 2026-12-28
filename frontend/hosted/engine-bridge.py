@@ -25,7 +25,7 @@ def presets():
     return out
 
 def call(op, payload, extra):
-    inp = DesignInput(**json.loads(payload)) if payload and op not in ("quickstart", "read_document") else None
+    inp = DesignInput(**json.loads(payload)) if payload and op not in ("quickstart", "read_document", "rebuild", "redesign") else None
     ex = json.loads(extra) if extra else {}
     if op == "schema": r = _schema.schema_dict()
     elif op == "presets": r = presets()
@@ -50,6 +50,14 @@ def call(op, payload, extra):
     elif op == "quickstart":
         from tankfound.design.quickstart import quickstart
         r = quickstart(json.loads(payload), ex.get("objective", "cost"))
+    elif op == "rebuild":
+        from tankfound.design.quickstart import rebuild
+        d = json.loads(payload)
+        r = rebuild(d["answers"], d["overrides"])
+    elif op == "redesign":
+        from tankfound.design.quickstart import redesign
+        d = json.loads(payload)
+        r = redesign(d["answers"], d["overrides"])
     elif op == "advise":
         from tankfound.design.advisor import advise
         r = advise(inp, ex.get("top_above_fgl"), ex.get("objective", "cost"))

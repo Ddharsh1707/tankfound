@@ -21,6 +21,7 @@ import math
 from typing import Any, Optional
 
 from .costing import OBJECTIVES, suggested
+from .standards import CHOICE_OF, CHOICES, SIGMA_CT, classify, tensile_area
 from .advisor import advise
 from .run import DesignInput
 
@@ -271,7 +272,7 @@ def questions() -> dict:
     return {
         "cities": [{"name": k, **{x: v[x] for x in ("state", "zone", "vb", "aliases") if x in v}} for k, v in sorted(CITIES.items())],
         "towns": [[t["n"], t["a"], t["s"], t.get("z"), t.get("zb"), t.get("v"), t.get("vb"), t.get("h", [])] for t in towns()],
-        "zones": list(ZONE_Z), "wind_speeds": WIND_SPEEDS,
+        "zones": list(ZONE_Z), "wind_speeds": WIND_SPEEDS, "standard_choices": CHOICES,
         "products": list(PRODUCTS), "soils": list(SOILS), "site_classes": list(SITE_FOR_REPORT),
         "materials": list(MATERIALS), "examples": EXAMPLES,
         "items": [
@@ -342,14 +343,46 @@ def _num(a: dict, k: str) -> Optional[float]:
 
 def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     """Answers -> design input. Returns (input, defaults table, notes)."""
-    a = answers
+    import json as _json
+    a = dict(answers)
+    ov = a.pop("_overrides", None) or {}
+    if isinstance(ov, str):
+        ov = _json.loads(ov or "{}")
+    # values the user changed in "Values used": the ones that are answers go back through the answers so that every
+    # value derived from them is recalculated; the rest replace the default where it is set (see put)
+    for k, ans in (("D", "D"), ("H_shell", "H"), ("HL", "HL"), ("design_pressure", "pressure"), ("uplift_mds", "uplift"),
+                   ("Vb", "vb"), ("seismic_zone", "zone"), ("gwt_depth", "gwt_depth"), ("Df", "Df"),
+                   ("empty_t", "empty_t"), ("operating_t", "operating_t"), ("hydrotest_t", "hydrotest_t")):
+        if k in ov:
+            a[ans] = str(ov[k])
+    if "rho" in ov:
+        a["product"], a["rho"] = "Other (enter density)", str(ov["rho"])
+    if "roof_type" in ov:
+        a["roof"] = str(ov["roof_type"])
     out: dict[str, dict] = {}
     table: list[dict] = []
     notes: list[str] = []
+    answer_keys = {"D", "H_shell", "HL", "design_pressure", "uplift_mds", "Vb", "seismic_zone", "gwt_depth", "Df",
+                   "empty_t", "operating_t", "hydrotest_t", "rho", "roof_type"}
 
     def put(k: str, v, basis: str, group: str, label: Optional[str] = None, unit: str = ""):
+        if k in ov and k not in answer_keys:
+            nv = ov[k]
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                nv = float(nv)
+            if nv != v:
+                basis = f"changed by you (default {v:g}: {basis})" if isinstance(v, (int, float)) else \
+                    f"changed by you (default {v}: {basis})"
+                v = nv
+        elif k in ov and k in answer_keys and not basis.startswith("your answer"):
+            basis = "changed by you"
         out[k] = {"value": v, "verified": False, "source": f"Quick start: {basis}"}
-        table.append({"group": group, "key": k, "label": label or k, "value": v, "unit": unit, "basis": basis})
+        row = {"group": group, "key": k, "label": label or k, "value": v, "unit": unit, "basis": basis}
+        row["standard"] = classify(k, basis)
+        if k in CHOICE_OF:
+            row["choice"] = CHOICE_OF[k]
+        table.append(row)
+        return v
 
     # ---- site
     city = (a.get("city") or "").strip()
@@ -416,8 +449,9 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
         put("uplift_mds", round(p * math.pi * D * D / 4, 1), "internal pressure x roof area (no tender uplift given)", T,
             "Design uplift", "kN")
     put("roof_type", roof, "your answer", T, "Roof type")
-    put("steel_gamma", round(7850 * G_ACC / 1000, 2), "steel 7850 kg/m3", T, "Steel unit weight", "kN/m3")
-    put("E_steel", 200000.0, "carbon steel", T, "Steel modulus", "MPa")
+    put("steel_gamma", round(7850 * G_ACC / 1000, 2), "IS 800:2007 2.2.4.1 unit mass of steel 7850 kg/m3 x g", T,
+        "Steel unit weight", "kN/m3")
+    put("E_steel", 200000.0, "IS 800:2007 2.2.4.1 modulus of elasticity of steel", T, "Steel modulus", "MPa")
     mat = a.get("material") or "IS 2062 E250"
     Fy = MATERIALS[mat][0]
     courses = shell_courses(D, H, HL, G, mat)
@@ -482,7 +516,7 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     put("k4", 1.15 if coast else 1.0, "IS 875-3 6.3.4: industrial structure in a cyclonic region" if coast else
         "IS 875-3 6.3.4: not in a cyclonic region", S, "Cyclonic factor k4")
     for k, lab in (("Kd", "Directionality factor Kd"), ("Ka", "Area averaging factor Ka"), ("Kc", "Combination factor Kc")):
-        put(k, 1.0, "no reduction taken (conservative)", S, lab)
+        put(k, 1.0, "IS 875-3:2015 factor taken as 1.0 (no reduction, conservative)", S, lab)
     put("Cf", 0.8, "force coefficient for a short cylinder as used in the project workbook (confirm with IS 875-3 Table 25)",
         S, "Force coefficient Cf")
 
@@ -535,21 +569,28 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     pad = _num(a, "pad") if _num(a, "pad") is not None else 1.0
     put("Df", Df, "your answer" if _num(a, "Df") else "typical founding depth", B, "Founding depth", "m")
     put("pad_Df", Df, "tank pad founded at the same depth", B, "Tank pad founding depth", "m")
-    put("fck", 30.0, "M30 (IS 456 Table 5, severe exposure)", B, "Concrete grade fck", "MPa")
+    fck_v = put("fck", 30.0, "M30 (IS 456 Table 5, severe exposure)", B, "Concrete grade fck", "MPa")
     put("fy", 500.0, "Fe 500 (IS 1786)", B, "Reinforcement fy", "MPa")
     put("cover", 50.0, "IS 456 26.4.2.2: footings minimum 50 mm", B, "Clear cover", "mm")
     put("gamma_c", 25.0, "IS 875 Part 1 reinforced concrete", B, "Concrete unit weight", "kN/m3")
     put("nu_c", 0.2, "typical for concrete", B, "Concrete Poisson's ratio")
     put("K_lateral", 0.5, "at-rest pressure coefficient (1 - sin 30 deg)", B, "Lateral pressure coefficient")
     put("rw_tension_basis", "uncracked (IS 3370)", "IS 3370 liquid-retaining practice", B, "Ringwall hoop basis")
-    put("sigma_ct_allow", 1.5, "IS 3370-2 Table 1, M30 direct tension", B, "Permissible direct tension", "MPa")
+    if float(fck_v) in SIGMA_CT:
+        put("sigma_ct_allow", SIGMA_CT[float(fck_v)], f"IS 3370-2 Table 1, M{float(fck_v):g} direct tension", B,
+            "Permissible direct tension", "MPa")
+    else:
+        put("sigma_ct_allow", SIGMA_CT[40.0], f"IS 3370-2 Table 1 value for M40 (the table stops at M40; M{float(fck_v):g} "
+            "taken as M40)", B, "Permissible direct tension", "MPa")
     put("bolt_circle", round(D + 0.3, 3), "anchor chairs 150 mm outside the shell", B, "Anchor bolt circle", "m")
-    put("anchor_dia", 48.0, "M48 anchor bolts", B, "Anchor bolt diameter", "mm")
-    put("anchor_fy", 250.0, "anchor bolts IS 2062 E250", B, "Anchor bolt yield strength", "MPa")
+    da = float(put("anchor_dia", 48.0, "M48 anchor bolts", B, "Anchor bolt diameter", "mm"))
+    afy = float(put("anchor_fy", 250.0, "anchor bolts IS 2062 E250", B, "Anchor bolt yield strength", "MPa"))
     put("anchor_fu", 410.0, "anchor bolts IS 2062 E250", B, "Anchor bolt tensile strength", "MPa")
-    At = anchor_tensile_area(48)
-    put("anchor_allow", round(0.8 * 250 * At / 1000, 1), f"API 650 Table 5.21: 0.8 Fy x tensile area "
-        f"({At:.0f} mm2), Fy 250 MPa bolts", B, "Allowable tension per anchor", "kN")
+    At = tensile_area(da)
+    if At is None:
+        raise ValueError(f"Anchor bolt diameter {da:g} mm is not a standard metric size (M20 to M64): pick a standard size")
+    put("anchor_allow", round(0.8 * afy * At / 1000, 1), f"API 650 Table 5.21: 0.8 Fy x tensile area "
+        f"({At:.0f} mm2 for M{da:g}), Fy {afy:g} MPa bolts", B, "Allowable tension per anchor", "kN")
     put("concrete_condition", "cracked", "ACI 318 17.6.2.5 default (conservative)", B, "Concrete at anchors")
     put("lf_anchor", 1.43, "API 650 Annex E forces are allowable-stress level: x 1/0.7 to strength level for ACI 318",
         B, "Anchor load factor for ACI 318")
@@ -587,7 +628,7 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
         put("pile_increase", 1.0, "no increase", Pg, "Pile capacity increase")
 
     # ---- cost rates: your rate if given, else the suggested rate with its source, else left empty
-    sug = suggested(_num(a, "fck") or 30.0)
+    sug = suggested(float(fck_v))
     for k, sv in sug.items():
         v = _num(a, k)
         if v is not None:
@@ -612,6 +653,20 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
                                    "tank), with the soil modulus above; consolidation of clay not included"}}
     inp = DesignInput.model_validate(d)
     return inp, table, notes
+
+
+def redesign(answers: dict, overrides: dict, objective: Optional[str] = None) -> dict:
+    """Quick start again with values the user changed in "Values used"."""
+    return quickstart({**answers, "_overrides": overrides}, objective)
+
+
+def rebuild(answers: dict, overrides: dict) -> dict:
+    """Only the input and the values table for changed values (no sizing): for re-checking the current design."""
+    try:
+        inp, table, notes = build({**answers, "_overrides": overrides})
+    except (ValueError, KeyError) as e:
+        return {"ok": False, "message": str(e)}
+    return {"ok": True, "input": inp.model_dump(), "defaults": table, "notes": notes}
 
 
 def quickstart(answers: dict, objective: Optional[str] = None) -> dict:
