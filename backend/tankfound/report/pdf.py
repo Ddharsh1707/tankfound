@@ -598,7 +598,26 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
     if inp.meta.improvement:
         s += ground_improvement_section(inp)
     doc.build(s, onFirstPage=on_page, onLaterPages=on_page)
-    return buf.getvalue()
+    return append_drawing_sheets(inp, buf.getvalue(), res)
+
+
+def append_drawing_sheets(inp: DesignInput, report: bytes, res: Optional[dict] = None) -> bytes:
+    """Add the construction drawing sheets (plan, anchor bolts, sections) as A3 pages at the end of the report."""
+    from .sheetset import build_sheet_pdf, supported
+    try:
+        if not supported(inp):
+            return report
+        sheets = build_sheet_pdf(inp, res)
+        from pypdf import PdfReader, PdfWriter
+    except Exception:
+        return report
+    w = PdfWriter()
+    for src in (report, sheets):
+        for pg in PdfReader(io.BytesIO(src)).pages:
+            w.add_page(pg)
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
 
 
 def ground_improvement_section(inp: DesignInput) -> list:

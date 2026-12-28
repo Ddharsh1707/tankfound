@@ -259,7 +259,14 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
         if str(a.opt("sbc_basis") or "") == "improved":
             comp = [l for l in layers if l["compressible"]]
             y_bot = min(l["y0"] for l in comp) if comp else y_f - min(depth, a.v("D") / 3)
-            r_out = max((r_["r_out"] for r_ in out["rings"]), default=a.v("D") / 2) + 1.0
+            if a.opt("improve_depth"):
+                y_bot = y_f - float(a.opt("improve_depth"))
+            beyond = a.opt("improve_beyond")
+            if beyond in (None, ""):
+                r_out = max((r_["r_out"] for r_ in out["rings"]), default=a.v("D") / 2) + 1.0
+            else:       # as on EPC drawings: measured from the outer edge of the footing concrete
+                r_out = max((r_["r_out"] for r_ in out["rings"] if r_["kind"] == "concrete"),
+                            default=a.v("D") / 2) + float(beyond)
             out_g["improved"] = {"r": r_out, "y0": y_bot, "y1": y_f, "sbc_net": a.opt("sbc_net")}
         return out_g
 

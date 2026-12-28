@@ -59,6 +59,11 @@ class Meta(BaseModel):
     # Ground-improvement targets from the advisor (present SBC, target SBC, settlement factor, limits), when the
     # design rests on improved ground; used by the guide and the report
     improvement: Optional[dict[str, Any]] = None
+    # Drawing-sheet details typed by the user (title block, elevations, coordinates, own notes). Printed on the
+    # drawings as given; never used by a check. Keys: client, consultant, contractor, epc, doc_no, drawn, checked,
+    # approved, dept, date, rev_desc, fgl_el, hpp_el, slope, leak_pipes_deg, ring_drain_w, n_tanks,
+    # coordinates [{tank, N, E}], reference_drawings [str], notes [str]
+    drawing: dict[str, Any] = Field(default_factory=dict)
 
 
 class DesignInput(BaseModel):

@@ -139,6 +139,17 @@ def design_drawing_zip(inp: design_run.DesignInput) -> Response:
                     headers={"Content-Disposition": f'attachment; filename="{name}_foundation_drawings.zip"'})
 
 
+@app.post("/design/drawing.pdf")
+def design_drawing_pdf(inp: design_run.DesignInput) -> Response:
+    """The drawing sheets (plan, anchor bolts, sections) as A3 PDF pages."""
+    from ..report.sheetset import build_sheet_pdf, supported
+    if not supported(inp):
+        raise HTTPException(status_code=422, detail="Drawing sheets are made for ringwall foundations; use the DXF.")
+    name = (inp.meta.tank_id or "tank").replace("&", "").replace(" ", "_")
+    return Response(build_sheet_pdf(inp), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}_foundation_drawings.pdf"'})
+
+
 @app.post("/design/report.xlsx")
 def design_report_xlsx(inp: design_run.DesignInput) -> Response:
     from ..report.excel import build_workbook

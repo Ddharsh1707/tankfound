@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { api, download, HOSTED, savesThroughClaude } from "@/lib/api";
 import { partsForCheck } from "@/lib/checkParts";
 import { onEngineProgress } from "@/lib/engine-browser";
-import type { QuickStartDefault, StandardChoice, ImprovementGuide, AdvisorOption, AdvisorResult, Check, DesignInput, DocFound, Geometry, Price, QuickStartItem, QuickStartResult, QuickStartSchema, RunResult, Schema, TownRow } from "@/lib/types";
+import type { QuickStartDefault, StandardChoice, ImprovementGuide, AdvisorOption, AdvisorResult, Check, DesignInput, DocFound, DrawingDetails, Geometry, Price, QuickStartItem, QuickStartResult, QuickStartSchema, RunResult, Schema, TownRow } from "@/lib/types";
 import { fmt } from "./ui";
 
 const Cutaway3D = dynamic(() => import("./Cutaway3D"), {
@@ -1065,15 +1065,25 @@ export default function Wizard() {
     const [rr, gg] = await Promise.all([api.run(inp), geometryToo ? api.geometry(inp) : Promise.resolve(null)]);
     setRun(rr); if (gg) setGeom(gg);
   };
-  const report = async (kind: "pdf" | "xlsx" | "dxf") => {
-    const inp = (cur ?? pick?.input ?? res?.input) as DesignInput | undefined;
-    if (!inp) return;
+  const [dwg, setDwgState] = useState<DrawingDetails>(() => {
+    try { return JSON.parse(localStorage.getItem("tf-drawing") || "{}") as DrawingDetails; } catch { return {}; }
+  });
+  const setDwg = (d: DrawingDetails) => {
+    setDwgState(d);
+    try { localStorage.setItem("tf-drawing", JSON.stringify(d)); } catch { /* storage may be unavailable */ }
+  };
+  const report = async (kind: "pdf" | "xlsx" | "dxf" | "sheets") => {
+    const base = (cur ?? pick?.input ?? res?.input) as DesignInput | undefined;
+    if (!base) return;
+    const inp = withDrawing(base, dwg);
     setDl(kind);
     try {
       // inside claude.ai the save button refuses .dxf, so the drawings come as a ZIP holding the .dxf
       const zip = kind === "dxf" && (await savesThroughClaude());
-      const b = kind === "pdf" ? await api.reportPdf(inp) : kind === "dxf" ? await (zip ? api.reportDxfZip(inp) : api.reportDxf(inp)) : await api.reportXlsx(inp);
-      await download(b, `tank_foundation_${kind === "dxf" ? "drawings_" : ""}${(a.city || "site").replace(/[^A-Za-z0-9]+/g, "_")}_D${a.D}m.${zip ? "zip" : kind}`);
+      const b = kind === "pdf" ? await api.reportPdf(inp) : kind === "sheets" ? await api.reportSheets(inp)
+        : kind === "dxf" ? await (zip ? api.reportDxfZip(inp) : api.reportDxf(inp)) : await api.reportXlsx(inp);
+      const ext = zip ? "zip" : kind === "sheets" ? "pdf" : kind;
+      await download(b, `tank_foundation_${kind === "dxf" || kind === "sheets" ? "drawings_" : ""}${(a.city || "site").replace(/[^A-Za-z0-9]+/g, "_")}_D${a.D}m.${ext}`);
     } catch (e) { setErr((e as Error).message); } finally { setDl(null); }
   };
 
@@ -1265,7 +1275,7 @@ export default function Wizard() {
       )}
 
       {stepKey === "result" && res?.advice && !busy && (
-        <Result res={res} pick={pick} run={run} geom={geom} onPick={(o) => choose(o)} onReport={report} dl={dl}
+        <Result res={res} pick={pick} run={run} geom={geom} onPick={(o) => choose(o)} onReport={report} dl={dl} dwg={dwg} setDwg={setDwg}
           cur={cur} onRecheck={recheck} schema={schema} ov={ov} onRecheckValues={recheckValues} onRedesignValues={redesignValues}
           onRestart={() => { setRes(null); setStep(0); }} onEdit={() => go(2)} />
       )}
@@ -1294,9 +1304,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit, cur, onRecheck, schema, ov, onRecheckValues, onRedesignValues }: {
+function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit, cur, onRecheck, schema, ov, onRecheckValues, onRedesignValues, dwg, setDwg }: {
   res: QuickStartResult; pick: AdvisorOption | null; run: RunResult | null; geom: Geometry | null;
-  onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx" | "dxf") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
+  onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx" | "dxf" | "sheets") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
+  dwg: DrawingDetails; setDwg: (d: DrawingDetails) => void;
   cur: DesignInput | null; onRecheck: (inp: DesignInput, geometryToo?: boolean) => Promise<void>; schema: Schema;
   ov: Record<string, number | string>; onRecheckValues: (o: Record<string, number | string>) => Promise<void>;
   onRedesignValues: (o: Record<string, number | string>, reserve?: number) => Promise<void>;
@@ -1362,11 +1373,15 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
             <button type="button" onClick={() => onReport("xlsx")} disabled={!!dl} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">{dl === "xlsx" ? "Preparing…" : "Excel"}</button>
             <button type="button" onClick={() => onReport("dxf")} disabled={!!dl} title="Plan, section with reinforcement, anchor detail and treated zone, real size in mm, for AutoCAD"
               className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">{dl === "dxf" ? "Preparing…" : "AutoCAD drawings (DXF)"}</button>
+            {ringwallSheets(inp) && <button type="button" onClick={() => onReport("sheets")} disabled={!!dl} title="Foundation plan, anchor bolt plan and detail, Section 1-1, Detail-A, Section 2-2: the same three sheets as the DXF, A3 PDF"
+              className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">{dl === "sheets" ? "Preparing…" : "Drawing sheets (PDF)"}</button>}
             <button type="button" onClick={onEdit} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper">Change answers</button>
             <button type="button" onClick={onRestart} className="rounded-lg px-4 py-2 text-sm font-medium text-accent hover:bg-paper">New tank</button>
           </div>
         </div>
       </section>
+
+      {inp && ringwallSheets(inp) && <DrawingPanel inp={inp} dwg={dwg} setDwg={setDwg} onRecheck={onRecheck} />}
 
       {/* 3D */}
       {geom ? <div ref={view3d} className="scroll-mt-4"><Cutaway3D g={geom} checks={checks} focus={focus} /></div> : <div className="grid h-[620px] place-items-center rounded-xl border border-line bg-white text-sm text-steel">Building the 3D model…</div>}
@@ -1448,5 +1463,103 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
         </div>
       </section>
     </div>
+  );
+}
+
+
+/** Ringwall foundations get the three-sheet EPC drawing set. */
+function ringwallSheets(inp?: DesignInput | null): boolean {
+  const m = inp?.meta.method ?? "";
+  return m === "ringwall_strip" || m === "ringwall" || m === "piled_ringwall";
+}
+
+/** The design input with the drawing-sheet details: title block text on meta, treated-zone size as values. */
+function withDrawing(inp: DesignInput, d: DrawingDetails): DesignInput {
+  const { project_name, tank_id, revision, improve_beyond, improve_depth, ...drawing } = d;
+  const values = { ...inp.values };
+  const improved = String(inp.values.sbc_basis?.value ?? "") === "improved";
+  for (const [k, v] of [["improve_beyond", improve_beyond], ["improve_depth", improve_depth]] as const) {
+    if (improved && v !== undefined && v !== "" && Number.isFinite(Number(v)))
+      values[k] = { value: Number(v), source: "Drawing details (your input)" } as DesignInput["values"][string];
+  }
+  return {
+    ...inp, values,
+    meta: { ...inp.meta, drawing, project_name: project_name || inp.meta.project_name, tank_id: tank_id || inp.meta.tank_id,
+            revision: revision || inp.meta.revision },
+  };
+}
+
+const DWG_FIELDS: [keyof DrawingDetails, string, string][] = [
+  ["project_name", "Project", "e.g. Storage terminal, phase 2"], ["tank_id", "Tank ID", "e.g. 112-TT-CR-019C&D"],
+  ["client", "Client", ""], ["consultant", "Client's consultant / PMC", ""], ["contractor", "Contractor", ""],
+  ["doc_no", "Drawing number", "e.g. ABC-123-STR-DTL-001"], ["revision", "Revision", "00"],
+  ["rev_desc", "Revision description", "ISSUED FOR REVIEW"], ["date", "Date", "21.12.26"], ["dept", "Department", "STR"],
+  ["drawn", "Drawn by", ""], ["checked", "Checked by", ""], ["approved", "Approved by", ""],
+];
+const DWG_NUM: [keyof DrawingDetails, string, string][] = [
+  ["fgl_el", "FGL elevation (m)", "e.g. 99.700"], ["hpp_el", "HPP elevation (m)", "e.g. 99.900"],
+  ["slope", "Tank pad slope", "e.g. 1:100"], ["leak_pipes_deg", "Leak detection pipes every (°)", "e.g. 45"],
+  ["ring_drain_w", "Ring drain width (m)", "e.g. 0.6"], ["n_tanks", "Number of identical tanks (BOQ)", "e.g. 2"],
+];
+
+function DrawingPanel({ inp, dwg, setDwg, onRecheck }: {
+  inp: DesignInput; dwg: DrawingDetails; setDwg: (d: DrawingDetails) => void;
+  onRecheck: (inp: DesignInput, geometryToo?: boolean) => Promise<void>;
+}) {
+  const [d, setD] = useState<DrawingDetails>(dwg);
+  const [saved, setSaved] = useState(false);
+  const improved = String(inp.values.sbc_basis?.value ?? "") === "improved";
+  const coordsTxt = (d.coordinates ?? []).map((c) => `${c.tank}, ${c.N}, ${c.E}`).join("\n");
+  const set = (k: keyof DrawingDetails, v: unknown) => { setSaved(false); setD({ ...d, [k]: v }); };
+  const apply = async () => {
+    setDwg(d);
+    setSaved(true);
+    if (improved && (d.improve_beyond !== undefined || d.improve_depth !== undefined)) await onRecheck(withDrawing(inp, d), true);
+  };
+  const box = "w-full rounded-md border border-line bg-white px-2 py-1.5 text-sm";
+  return (
+    <details className="rounded-2xl border border-line bg-white shadow-sm">
+      <summary className="cursor-pointer px-6 py-4 text-sm font-semibold">
+        Drawing sheet details <span className="font-normal text-steel">: title block, elevations, slope, coordinates, your notes (printed on the drawings as you type them)</span>
+      </summary>
+      <div className="space-y-5 border-t border-line px-6 py-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {DWG_FIELDS.map(([k, l, ph]) => (
+            <label key={k} className="text-xs text-steel">{l}
+              <input className={box} value={String(d[k] ?? "")} placeholder={ph} onChange={(e) => set(k, e.target.value)} /></label>
+          ))}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {DWG_NUM.map(([k, l, ph]) => (
+            <label key={k} className="text-xs text-steel">{l}
+              <input className={box} value={String(d[k] ?? "")} placeholder={ph} onChange={(e) => set(k, e.target.value)} /></label>
+          ))}
+        </div>
+        {improved && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-xs text-steel">Improved ground: extent beyond the footing edge (m; empty = 1.0)
+              <input className={box} value={String(d.improve_beyond ?? "")} placeholder="e.g. 2.0" onChange={(e) => set("improve_beyond", e.target.value)} /></label>
+            <label className="text-xs text-steel">Improved ground: depth below founding level (m; empty = to the bottom of the weak layer)
+              <input className={box} value={String(d.improve_depth ?? "")} placeholder="e.g. 3.5" onChange={(e) => set("improve_depth", e.target.value)} /></label>
+          </div>
+        )}
+        <div className="grid gap-3 lg:grid-cols-3">
+          <label className="text-xs text-steel">Tank coordinates: one per line, "tank, N, E"
+            <textarea className={`${box} h-24 font-mono`} defaultValue={coordsTxt} placeholder={"T-101, 1250.000, 3400.000"}
+              onChange={(e) => set("coordinates", e.target.value.split("\n").map((l) => l.split(",").map((x) => x.trim()))
+                .filter((p) => p[0]).map(([tank, N, E]) => ({ tank, N: N ?? "", E: E ?? "" })))} /></label>
+          <label className="text-xs text-steel">Reference drawings: one per line
+            <textarea className={`${box} h-24`} defaultValue={(d.reference_drawings ?? []).join("\n")}
+              onChange={(e) => set("reference_drawings", e.target.value.split("\n").filter((x) => x.trim()))} /></label>
+          <label className="text-xs text-steel">Your notes (added after the notes made from the design): one per line
+            <textarea className={`${box} h-24`} defaultValue={(d.notes ?? []).join("\n")}
+              onChange={(e) => set("notes", e.target.value.split("\n").filter((x) => x.trim()))} /></label>
+        </div>
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={apply} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-[#163d6c]">Use these on the drawings</button>
+          {saved && <span className="text-sm text-pass">Saved. The PDF report, drawing sheets and DXF now carry them.</span>}
+        </div>
+      </div>
+    </details>
   );
 }

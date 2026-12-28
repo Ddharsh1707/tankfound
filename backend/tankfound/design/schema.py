@@ -107,6 +107,10 @@ FIELDS: list[FieldDef] = [
     F("sbc_basis", "geotech", "Basis of the design SBC", "-", kind="choice", choices=("natural", "improved", "presumptive (IS 1904)"),
       help="natural: checked against IS 6403 from c, phi; improved: to be proven by plate load tests; "
            "presumptive: IS 1904 Table 1 or report value, to be confirmed by soil investigation"),
+    F("improve_beyond", "geotech", "Treated ground: extent beyond the outer edge of the footing", "m", kind="nonneg",
+      help="Improved ground only. Empty: 1.0 m. e.g. 2.0 m"),
+    F("improve_depth", "geotech", "Treated ground: thickness below founding level", "m",
+      help="Improved ground only. Empty: to the bottom of the compressible layers (or D/3). e.g. 3.5 m WMM"),
     F("gamma_soil", "geotech", "Soil unit weight", "kN/m3"),
     F("gamma_sat", "geotech", "Saturated soil unit weight", "kN/m3"),
     F("cohesion", "geotech", "Cohesion c (founding stratum)", "kPa", kind="nonneg"),

@@ -199,7 +199,8 @@ def measurements(inp: DesignInput, improvement: dict[str, Any], methods: list[di
                 "top_level": round(im["y1"], 3), "bottom_level": round(im["y0"], 3), "thickness": round(h, 2),
                 "volume": round(area * h, 0), "tank_diameter": round(2 * r_tank, 2),
                 "outer_foundation_diameter": round(2 * r_ftg, 2), "beyond_edge": round(im["r"] - r_ftg, 2),
-                "depth_basis": ("to the bottom of the compressible layer" + ("s" if len(comp) > 1 else "") + " in the soil data"
+                "depth_basis": (f"as given: {h:.2f} m below founding level" if _num(_v(inp, "improve_depth"))
+                                else "to the bottom of the compressible layer" + ("s" if len(comp) > 1 else "") + " in the soil data"
                                 if comp else "a third of the tank diameter below founding level (no layer data: confirm "
                                 "the depth of the weak soil by boreholes)"),
                 "note": "Minimum zone, as drawn: the contractor's design may extend it."}

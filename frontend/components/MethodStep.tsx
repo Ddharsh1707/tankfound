@@ -18,7 +18,7 @@ export function MethodStep({ schema, input, setInput }: {
           {metaFields.map(([k, label]) => (
             <label key={k} className="text-xs font-medium text-steel">
               {label}
-              <input value={meta[k]} onChange={(e) => setMeta(k, e.target.value)}
+              <input value={String(meta[k] ?? "")} onChange={(e) => setMeta(k, e.target.value)}
                 className="mt-1 w-full rounded border border-line px-2 py-1.5 text-sm text-ink" />
             </label>
           ))}

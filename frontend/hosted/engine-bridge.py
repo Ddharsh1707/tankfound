@@ -75,6 +75,11 @@ def report(kind, payload):
     if kind == "dxf":
         from tankfound.report.cad import build_dxf
         return build_dxf(inp)
+    if kind == "sheetspdf":
+        from tankfound.report.sheetset import build_sheet_pdf, supported
+        if not supported(inp):
+            raise ValueError("Drawing sheets are made for ringwall foundations; use the DXF.")
+        return build_sheet_pdf(inp)
     if kind == "dxfzip":
         from tankfound.report.cad import build_dxf_zip
         return build_dxf_zip(inp)

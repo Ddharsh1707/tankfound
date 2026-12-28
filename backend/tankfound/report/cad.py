@@ -28,6 +28,8 @@ LAYERS = {
     "TANK": (4, "CONTINUOUS"), "ANCHOR": (30, "CONTINUOUS"), "PILE": (6, "CONTINUOUS"),
     "REBAR": (1, "CONTINUOUS"), "CENTRE": (1, "CENTER"), "DIM": (140, "CONTINUOUS"),
     "TEXT": (7, "CONTINUOUS"), "LEVEL": (40, "CONTINUOUS"), "TABLE": (7, "CONTINUOUS"),
+    "HATCH": (8, "CONTINUOUS"), "WMM": (3, "CONTINUOUS"), "HIDDEN": (8, "DASHED"), "LEADER": (7, "CONTINUOUS"),
+    "DRAIN": (5, "DASHED"),
 }
 
 
@@ -43,6 +45,7 @@ def _a(s: str) -> str:
 class Dxf:
     def __init__(self) -> None:
         self.e: list[str] = []
+        self.ops: list[tuple] = []          # the same entities, for drawing the sheets into a PDF
         self.xmin = self.ymin = math.inf
         self.xmax = self.ymax = -math.inf
 
@@ -59,6 +62,7 @@ class Dxf:
 
     def line(self, layer, a, b) -> None:
         self._ext(a, b)
+        self.ops.append(("line", layer, (float(a[0]), float(a[1])), (float(b[0]), float(b[1]))))
         self._put((0, "LINE"), (8, layer), (10, float(a[0])), (20, float(a[1])), (30, 0.0),
                   (11, float(b[0])), (21, float(b[1])), (31, 0.0))
 
@@ -68,6 +72,7 @@ class Dxf:
     def poly(self, layer, pts, closed=False) -> None:
         pts = list(pts)
         self._ext(*pts)
+        self.ops.append(("poly", layer, [(float(x), float(y)) for x, y in pts], closed))
         self._put((0, "POLYLINE"), (8, layer), (66, 1), (10, 0.0), (20, 0.0), (30, 0.0), (70, 1 if closed else 0))
         for x, y in pts:
             self._put((0, "VERTEX"), (8, layer), (10, float(x)), (20, float(y)), (30, 0.0))
@@ -75,13 +80,22 @@ class Dxf:
 
     def circle(self, layer, c, r) -> None:
         self._ext((c[0] - r, c[1] - r), (c[0] + r, c[1] + r))
+        self.ops.append(("circle", layer, (float(c[0]), float(c[1])), float(r)))
         self._put((0, "CIRCLE"), (8, layer), (10, float(c[0])), (20, float(c[1])), (30, 0.0), (40, float(r)))
 
     def solid(self, layer, x0, y0, x1, y1) -> None:
         """Filled rectangle."""
         self._ext((x0, y0), (x1, y1))
+        self.ops.append(("solid", layer, [(float(x0), float(y0)), (float(x1), float(y0)), (float(x1), float(y1)), (float(x0), float(y1))]))
         self._put((0, "SOLID"), (8, layer), (10, float(x0)), (20, float(y0)), (30, 0.0), (11, float(x1)), (21, float(y0)),
                   (31, 0.0), (12, float(x0)), (22, float(y1)), (32, 0.0), (13, float(x1)), (23, float(y1)), (33, 0.0))
+
+    def tri(self, layer, a, b, c) -> None:
+        """Filled triangle (arrow heads, section marks)."""
+        self._ext(a, b, c)
+        self.ops.append(("solid", layer, [tuple(map(float, a)), tuple(map(float, b)), tuple(map(float, c))]))
+        self._put((0, "SOLID"), (8, layer), (10, float(a[0])), (20, float(a[1])), (30, 0.0), (11, float(b[0])), (21, float(b[1])),
+                  (31, 0.0), (12, float(c[0])), (22, float(c[1])), (32, 0.0), (13, float(c[0])), (23, float(c[1])), (33, 0.0))
 
     def dot(self, layer, c, r) -> None:
         """Filled circle (bar in section): a donut made of a zero-width polyline would need R13; use a circle
@@ -96,6 +110,7 @@ class Dxf:
             return
         w = len(s) * h * 0.8
         self._ext(p, (p[0] + (w if rot == 0 else 0), p[1] + (w if rot else h)))
+        self.ops.append(("text", layer, (float(p[0]), float(p[1])), float(h), s, align, float(rot), valign))
         hcode = {"left": 0, "center": 1, "right": 2}[align]
         vcode = {"base": 0, "bottom": 1, "middle": 2, "top": 3}[valign]
         pairs = [(0, "TEXT"), (8, layer), (10, float(p[0])), (20, float(p[1])), (30, 0.0), (40, float(h)), (1, s)]
@@ -105,7 +120,7 @@ class Dxf:
             pairs += [(72, hcode), (11, float(p[0])), (21, float(p[1])), (31, 0.0), (73, vcode)]
         self._put(*pairs)
 
-    def render(self) -> str:
+    def render(self, ltscale: float = 20.0) -> str:
         """Header, tables and blocks from the AutoCAD-tested template, then the entities."""
         import re
         from .dxf_template import HEAD, TAIL
@@ -125,7 +140,8 @@ class Dxf:
                 return out + "\n 30\n0.0" + txt[n:]
             return out + txt[k:]
 
-        head = setvar(HEAD, "$EXTMIN", self.xmin, self.ymin)
+        head = HEAD.replace("  9\n$LTSCALE\n 40\n20.0\n", f"  9\n$LTSCALE\n 40\n{ltscale:g}\n")
+        head = setvar(head, "$EXTMIN", self.xmin, self.ymin)
         head = setvar(head, "$EXTMAX", self.xmax, self.ymax)
         head = setvar(head, "$LIMMIN", self.xmin, self.ymin, z=False)
         head = setvar(head, "$LIMMAX", self.xmax, self.ymax, z=False)
@@ -629,7 +645,17 @@ def _treated(sh: Sheet, g: dict) -> None:
 
 
 def build_dxf(inp: DesignInput) -> bytes:
-    """All drawings in one DXF: plan, section with reinforcement and schedule, anchor detail, treated zone."""
+    """The construction drawing set. Ringwall foundations: three A1 sheets in the EPC layout (foundation plan,
+    anchor bolts, sections and reinforcement; see sheetset.py). Other methods: the real-size drawings below."""
+    from .sheetset import build_sheet_dxf, supported
+    if supported(inp):
+        return build_sheet_dxf(inp)
+    return build_dxf_model(inp)
+
+
+def build_dxf_model(inp: DesignInput) -> bytes:
+    """All drawings in one DXF at real size in model space: plan, section with reinforcement and schedule, anchor
+    detail, treated zone."""
     g = geometry(inp)
     dxf = Dxf()
     x = 0.0
@@ -672,8 +698,11 @@ README = """Tank foundation drawings (AutoCAD DXF)
 Open {name} in AutoCAD (File > Open, file type DXF), BricsCAD, DraftSight or LibreCAD.
 To get a DWG, open it in AutoCAD and use Save As > DWG.
 
-The file holds up to four A1 sheets side by side in model space: use Zoom > Extents.
-Model space is drawn 1:1 in millimetres; plot each frame to A1 at the scale in its title block.
+Ringwall foundations: three A1 sheets side by side (use Zoom > Extents):
+  1 FOUNDATION PLAN, 2 ANCHOR BOLT PLAN AND DETAIL, 3 SECTIONS AND REINFORCEMENT DETAILS.
+  Each sheet is drawn at paper size (1 unit = 1 mm on A1); plot each frame 1:1 on A1.
+  Every view is drawn to the scale written under it; every dimension figure is the real size in mm.
+Other foundation methods: model space at real size in mm; plot each frame to A1 at the scale in its title block.
 """
 
 

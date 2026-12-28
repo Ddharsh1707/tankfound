@@ -75,6 +75,16 @@ export interface Meta {
   method_notes: string;
   limits: Record<string, { allowed?: boolean; min?: number | string | null; max?: number | string | null }>;
   confirmations?: Record<string, boolean>;
+  /** Drawing-sheet details typed by the user: printed on the drawings as given, never used by a check. */
+  drawing?: DrawingDetails;
+}
+
+export interface DrawingDetails {
+  client?: string; consultant?: string; contractor?: string; doc_no?: string; drawn?: string; checked?: string;
+  approved?: string; dept?: string; date?: string; rev_desc?: string; fgl_el?: number | string; hpp_el?: number | string;
+  slope?: string; leak_pipes_deg?: number | string; ring_drain_w?: number | string; n_tanks?: number | string;
+  coordinates?: { tank: string; N: number | string; E: number | string }[]; reference_drawings?: string[]; notes?: string[];
+  project_name?: string; tank_id?: string; revision?: string; improve_beyond?: number | string; improve_depth?: number | string;
 }
 
 export interface DesignInput {
