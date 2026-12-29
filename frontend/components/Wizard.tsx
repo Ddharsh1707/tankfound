@@ -1,4 +1,5 @@
 "use client";
+import AskAssistant from "./AskAssistant";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { api, download, HOSTED, savesThroughClaude } from "@/lib/api";
@@ -1382,6 +1383,8 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
       </section>
 
       {inp && ringwallSheets(inp) && <DrawingPanel inp={inp} dwg={dwg} setDwg={setDwg} onRecheck={onRecheck} />}
+
+      {inp && <AskAssistant inp={inp} run={run} fields={schema.fields} onApply={(next) => onRecheck(next, true)} />}
 
       {/* 3D */}
       {geom ? <div ref={view3d} className="scroll-mt-4"><Cutaway3D g={geom} checks={checks} focus={focus} /></div> : <div className="grid h-[620px] place-items-center rounded-xl border border-line bg-white text-sm text-steel">Building the 3D model…</div>}
