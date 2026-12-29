@@ -281,7 +281,9 @@ def ringwall(a: Acc) -> dict:
         b, Dft, inner, hs = t, 0.0, 0.0, 0.0
     else:
         b, Dft = a.v("footing_b"), a.v("footing_D")
-        inner, hs = a.v("inner_proj"), a.v("soil_over_footing")
+        # soil over the outer projection: from the top of the footing up to FGL, always from the geometry, so it
+        # follows any change of founding depth or footing thickness
+        inner, hs = a.v("inner_proj"), max(Df - Dft, 0.0)
     gc, gs = a.v("gamma_c"), a.v("gamma_soil")
     outer = b - t - inner
     if outer < -1e-9:
@@ -545,10 +547,10 @@ def c_anchor(case: str) -> Callable[[Acc], CheckResult]:
             mw = wind_action(a, "moment")
             M, W = mw.value, shell_roof_kN(a)
         Upress = a.v("design_pressure") * math.pi * D ** 2 / 4.0
-        step = an.max_anchor_tension(M, n, a.v("bolt_circle"), W - Upress)
+        step = an.max_anchor_tension(M, n, D, W - Upress)
         pre = [mw] if case == "wind" else []
         return _chk(f"ANCH-{case.upper()}", f"Peak anchor tension, {case}{' (tank empty)' if case == 'wind' else ''}",
-                    step.value, a.v("anchor_allow"), "<=", "kN", C.STATICS, case.capitalize(), pre + [step],
+                    step.value, a.v("anchor_allow"), "<=", "kN", C.API650_E_ANCH, case.capitalize(), pre + [step],
                     ["Increase number of anchors", "Increase bolt diameter / grade",
                      "Increase bolt circle"] if step.value > a.v("anchor_allow") else [])
     return fn

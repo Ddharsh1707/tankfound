@@ -129,7 +129,7 @@ FIELDS: list[FieldDef] = [
     F("inner_proj", "foundation", "Footing inner projection (tank side)", "m", kind="nonneg", methods=STRIP),
     F("Df", "foundation", "Founding depth to underside of footing (or of ringwall)", "m", methods=WALL),
     F("soil_over_footing", "foundation", "Soil height over outer footing projection", "m", kind="nonneg",
-      help="Inside the ring the pad fill is taken up to the top of the ringwall", methods=STRIP),
+      help="Taken from the geometry (founding depth minus footing thickness); inside the ring the pad fill is taken up to the top of the ringwall", methods=STRIP),
     F("gamma_c", "foundation", "Concrete unit weight", "kN/m3"),
     F("fck", "foundation", "Concrete grade fck", "MPa"),
     F("fy", "foundation", "Reinforcement fy", "MPa"),

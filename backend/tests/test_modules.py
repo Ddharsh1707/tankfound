@@ -185,3 +185,11 @@ def test_every_step_has_unit_and_formula():
     for chk in (flex, sh):
         for st in chk.steps:
             assert st.unit and st.formula and st.substitution and st.clause is not None
+
+
+def test_anchor_tension_uses_tank_diameter_api650_e6212():
+    """PAB = (1.273 Mrw/D^2 - wt(1-0.4Av)) pi D / nA  ==  4 Mrw/(nA D) - W/nA with W = wt(1-0.4Av) pi D."""
+    Mrw, n, D, wt, Av = 124571.0, 32, 27.0, 21.97, 0.07
+    W = wt * (1 - 0.4 * Av) * math.pi * D
+    pab = (1.273 * Mrw / D ** 2 - wt * (1 - 0.4 * Av)) * math.pi * D / n
+    assert an.max_anchor_tension(Mrw, n, D, W).value == pytest.approx(pab, rel=2e-3)

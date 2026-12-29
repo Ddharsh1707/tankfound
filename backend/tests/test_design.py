@@ -249,3 +249,15 @@ def test_locked_variable_never_changed():
     assert not items["ANCH-SEISMIC"]["options"]
     assert "Locked by you" in items["ANCH-SEISMIC"]["message"]
     assert "n_anchors" not in auto_design(inp)["changes"]
+
+
+def test_soil_over_footing_follows_geometry():
+    """Soil over the outer projection is FGL down to the footing top, whatever value was stored."""
+    import json
+    from pathlib import Path
+    from tankfound.design.run import Acc, DesignInput, ringwall
+    d = json.loads((Path(__file__).resolve().parents[1] / "tankfound/design/presets/112_TT_CR_019CD_workbook_rev00_improved.json").read_text())
+    d["values"]["footing_D"]["value"] = 0.5
+    d["values"]["soil_over_footing"]["value"] = 0.4      # stale value from a 0.6 m footing
+    rw = ringwall(Acc(DesignInput.model_validate(d), {}))
+    assert rw["hs"] == pytest.approx(d["values"]["Df"]["value"] - 0.5)

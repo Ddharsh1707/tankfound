@@ -61,18 +61,16 @@ def anchorage_ratio(Mrw_kNm: float, D_m: float, wt_N_m: float, Av: float, wa_N_m
     return JResult(J, wa_N_m, cls, [step])
 
 
-def max_anchor_tension(M_kNm: float, n_anchors: int, bolt_circle_m: float,
-                       resisting_weight_kN: float) -> CalcStep:
-    """Peak bolt tension for a rigid base ring: T = 4M/(N d_bc) - W/N.
-
-    This is NOT total uplift / N: the extreme bolt carries the bending peak.
-    """
-    if n_anchors < 4 or bolt_circle_m <= 0:
-        raise ValueError("Need >= 4 anchors and a positive bolt circle")
-    T = 4.0 * M_kNm / (n_anchors * bolt_circle_m) - resisting_weight_kN / n_anchors
-    return CalcStep("Peak anchor tension", "Tb", "max(0, 4 M / (N d_bc) - W / N)",
-                    f"max(0, 4 x {M_kNm:.0f} / ({n_anchors} x {bolt_circle_m}) - {resisting_weight_kN:.0f} / {n_anchors})",
-                    max(T, 0.0), "kN", C.STATICS,
+def max_anchor_tension(M_kNm: float, n_anchors: int, D_m: float, resisting_weight_kN: float) -> CalcStep:
+    """Peak bolt tension: T = 4M/(N D) - W/N, D the tank diameter (API 650 E.6.2.1.2: PAB = (1.273 Mrw/D^2 -
+    wt(1 - 0.4Av)) pi D / nA, which is the same expression with W = wt(1 - 0.4Av) pi D; and 5.12 Table 5.21b
+    with 4M/D for wind). Not total uplift / N: the extreme bolt carries the bending peak."""
+    if n_anchors < 4 or D_m <= 0:
+        raise ValueError("Need >= 4 anchors and a positive tank diameter")
+    T = 4.0 * M_kNm / (n_anchors * D_m) - resisting_weight_kN / n_anchors
+    return CalcStep("Peak anchor tension", "Tb", "max(0, 4 M / (N D) - W / N)",
+                    f"max(0, 4 x {M_kNm:.0f} / ({n_anchors} x {D_m}) - {resisting_weight_kN:.0f} / {n_anchors})",
+                    max(T, 0.0), "kN", C.API650_E_ANCH,
                     note="weight exceeds the overturning pull: no anchor tension" if T <= 0 else "")
 
 
