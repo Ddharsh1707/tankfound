@@ -62,3 +62,19 @@ def test_safety_reserve_sizes_every_check_below_the_cap():
             assert c.utilisation <= 0.85 + 1e-9, (c.check_id, c.utilisation)
     assert r["best_value"] >= base["best_value"] - 1e-9          # a reserve never costs less concrete
     assert RESERVE_CAP.get() is None
+
+
+def test_coastal_wind_anchor_shear_thickens_wall_not_bolts():
+    """Empty tank, coastal wind: concrete breakout toward the outer face governs anchor shear. The sizing thickens
+    the ringwall (more edge distance) instead of adding bolts, and every check passes."""
+    from tankfound.design.quickstart import quickstart
+    from tankfound.design.run import DesignInput, run_checks
+    ans = {"city": "Visakhapatnam", "coast": "Yes", "D": 18, "H": 14, "HL": 13, "product": "Diesel / HSD", "roof": "cone",
+           "report": "Yes", "sbc": 250, "es": 60000, "soil": "Dense coarse sand (compact, dry)", "improve": "No",
+           "gwt": "Deep (more than 5 m down)"}
+    r = quickstart(ans, "cost")
+    o = next(o for o in r["advice"]["options"] if o["method"] == "ringwall_strip")
+    assert o["status"] == "safe"
+    v = o["input"]["values"]
+    assert v["n_anchors"]["value"] <= 60 and v["wall_t"]["value"] > 0.5
+    assert not [c for c in run_checks(DesignInput.model_validate(o["input"])) if c.status.value == "FAIL"]

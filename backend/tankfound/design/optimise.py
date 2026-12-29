@@ -178,10 +178,49 @@ def embed_fit(inp: DesignInput) -> Optional[float]:
     return math.floor((depth * 1000 - cov - 50) / 100 + 1e-9) / 10
 
 
+
+def _anchors_needed(inp: DesignInput, ids_: tuple[str, ...]) -> Optional[int]:
+    """Least anchor count (multiple of 4, at least 8) passing the given checks, None if none within the limit."""
+    for n in range(8, int(_limit(inp, "n_anchors", "max", 160.0)) + 1, 4):
+        r = _by_id(_rc(_set(inp, {"n_anchors": float(n)})))
+        if all(r[k].numeric_pass is not False and not over_reserve(r[k]) for k in ids_ if k in r):
+            return n
+    return None
+
+
+def _wall_for_anchor_shear(inp: DesignInput, notes: list[str]) -> DesignInput:
+    """When wind on the empty tank makes the anchors carry shear and concrete breakout toward the outer face governs
+    (ACI 318 17.7.2), a thicker wall moves that face out (edge distance ca1 grows with t/2) and breakout rises with
+    ca1^1.5. Thicken the wall in 50 mm steps until shear no longer needs more anchors than tension does."""
+    m = inp.meta.method
+    if m not in ("ringwall", "ringwall_strip", "piled_ringwall") or (_val(inp, "n_anchors") or 0) <= 0:
+        return inp
+    if not (allowed(inp, "wall_t") and allowed(inp, "n_anchors")):
+        return inp
+    r = _by_id(_rc(inp))
+    sh = r.get("ANCH-SHEAR")
+    if sh is None or sh.numeric_pass is not False:
+        return inp
+    n_t = _anchors_needed(inp, ("ANCH-SEISMIC", "ANCH-WIND")) or 8
+    t0 = _val(inp, "wall_t")
+    hi = _limit(inp, "wall_t", "max", FIELD_BY_KEY["wall_t"].bounds[1])
+    t = t0
+    while t <= hi + 1e-9:
+        cand = _set(inp, {"wall_t": round(t, 3), "n_anchors": float(n_t)})
+        rr = _by_id(_rc(cand))
+        if all(rr[k].numeric_pass is not False and not over_reserve(rr[k])
+               for k in ("ANCH-SHEAR", "WIND-SLIDE") if k in rr):
+            if t > t0 + 1e-9:
+                notes.append(f"Ringwall thickened from {t0:.2f} m to {t:.2f} m so anchor shear (concrete breakout "
+                             f"toward the outer face) does not need more anchors than tension")
+            return _set(inp, {"wall_t": round(t, 3)})
+        t += 0.05
+    return inp
+
 def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
     """Least-steel bar choices and least anchors for the current geometry."""
     notes: list[str] = []
-    cur = inp
+    cur = _wall_for_anchor_shear(inp, notes)
     ids = _by_id(_rc(cur))
     ch: dict[str, float] = {}
     f = ids.get("FTG-FLEX")
@@ -215,17 +254,21 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
         m = _cheapest_mesh(v.demand / (RESERVE_CAP.get() or 1.0) / 2, _limit(cur, "vert_bar_dia", "max", 25.0), _limit(cur, "vert_spacing", "min", 100.0))
         if m:
             ch.update({"vert_bar_dia": m[0], "vert_spacing": m[1]})
-    # anchors: least count (multiple of 4) meeting steel tension in both cases
+    # anchors: least count (multiple of 4) meeting steel tension in both cases and, when friction cannot hold the
+    # empty tank (coastal wind), anchor shear, tension + shear interaction and wind sliding. The bolt size is the
+    # vendor's and is not changed.
+    ANCH_IDS = ("ANCH-SEISMIC", "ANCH-WIND", "ANCH-SHEAR", "WIND-SLIDE")
     if (_val(cur, "n_anchors") or 0) > 0 and allowed(cur, "n_anchors"):
         cur2 = _set(cur, ch)
         for n in range(8, int(_limit(cur, "n_anchors", "max", 160.0)) + 1, 4):
             t = _set(cur2, {"n_anchors": float(n)})
             r = _by_id(_rc(t))
-            if all(r[k].numeric_pass is not False and not over_reserve(r[k]) for k in ("ANCH-SEISMIC", "ANCH-WIND") if k in r):
+            if all(r[k].numeric_pass is not False and not over_reserve(r[k]) for k in ANCH_IDS if k in r):
                 ch["n_anchors"] = float(n)
                 break
         else:
-            notes.append("Anchor steel tension cannot pass within the anchor-count limit")
+            notes.append("Anchor tension/shear cannot pass within the anchor-count limit; a larger bolt from the "
+                         "tank vendor is needed")
     cur = _set(cur, ch) if ch else cur
     # anchor concrete: more bars next to anchors, then embedment; pull-out: larger plate
     conc_seq = ("anchor_embedment", "raft_proj") if inp.meta.method in ("raft", "piled_raft") else \
@@ -260,6 +303,17 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
             if not moved:
                 notes.append(f"{cid} cannot pass within limits")
                 break
+    # tension + shear interaction depends on the anchor reinforcement sized above: add anchors only if it still fails
+    if (_val(cur, "n_anchors") or 0) > 0 and allowed(cur, "n_anchors"):
+        for _ in range(40):
+            r = _by_id(_rc(cur)).get("ANCH-INT")
+            if r is None or (r.numeric_pass is not False and not over_reserve(r)):
+                break
+            n = (_val(cur, "n_anchors") or 0) + 4
+            if n > _limit(cur, "n_anchors", "max", 160.0) + 1e-9:
+                notes.append("ANCH-INT cannot pass within the anchor-count limit")
+                break
+            cur = _set(cur, {"n_anchors": float(n)})
     return cur, notes
 
 
