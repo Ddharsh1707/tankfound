@@ -191,7 +191,7 @@ function SuggestionBox({ s, onApply }: { s: Suggestion; onApply: (o: SuggestionO
           {s.options.map((o) => (
             <div key={o.variable} className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span className="min-w-[12rem]">{o.label}</span>
-              <span className="num">{fmt(o.from, o.unit)} → <b>{fmt(o.to, o.unit)}</b></span>
+              <span className="num">{typeof o.from === "number" ? fmt(o.from, o.unit) : o.from} → <b>{typeof o.to === "number" ? fmt(o.to, o.unit) : o.to}</b></span>
               <span className="text-xs text-steel">this check then at {(o.check_after.utilisation * 100).toFixed(0)}% utilisation;
                 {" "}{o.still_failing.length === 0 ? "all other checks pass" : `${o.still_failing.length} other check${o.still_failing.length === 1 ? "" : "s"} still fail`}</span>
               <Button kind="secondary" onClick={() => onApply(o)}>Apply and recheck</Button>

@@ -42,6 +42,13 @@ class CalcStep:
     clause: Optional[Clause] = None
     note: str = ""
 
+    def __post_init__(self) -> None:
+        # long floats in the printed substitution (e.g. 427.5135289529169) are shown to 4 significant decimals;
+        # the value itself is untouched
+        import re
+        object.__setattr__(self, "substitution", re.sub(r"(-?\d+\.\d{5,})", lambda m: f"{float(m.group(1)):.4g}"
+                                   if abs(float(m.group(1))) < 1 else f"{float(m.group(1)):.2f}", self.substitution))
+
 
 @dataclass
 class CheckResult:

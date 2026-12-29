@@ -27,6 +27,9 @@ VARIABLES_FOR = [
     ("UPL-GLOBAL", ["footing_b", "footing_D"]),
     ("ANCH-CONC", ["vert_spacing", "vert_bar_dia", "anchor_embedment"]),
     ("ANCH-PULL", ["anchor_abrg"]),
+    ("ANCH-SHEAR", ["n_anchors", "wall_t"]),
+    ("ANCH-INT", ["n_anchors"]),
+    ("WIND-SLIDE", ["n_anchors"]),
     ("ANCH-SEISMIC", ["n_anchors"]),
     ("ANCH-WIND", ["n_anchors"]),
     ("ANCH-J", ["n_anchors"]),
@@ -204,12 +207,10 @@ def _search(inp: DesignInput, check_id: str, var: str) -> Optional[dict]:
         if r is None:
             return None
         if r.numeric_pass:
-            others = run_checks(trial)
             return {
                 "variable": var, "label": FIELD_BY_KEY[var].label, "unit": FIELD_BY_KEY[var].unit,
                 "from": _val(inp, var), "to": changes[var], "changes": changes,
                 "check_after": {"demand": r.demand, "capacity": r.capacity, "utilisation": r.utilisation},
-                "still_failing": [c.check_id for c in others if c.status is Status.FAIL],
             }
     return None
 
@@ -288,13 +289,133 @@ def _targets(inp: DesignInput, c: CheckResult) -> list[str]:
     return out
 
 
+# Checks fixed by a bar size together with a spacing (or a count): searched as pairs, least steel first
+PAIRS = {
+    "FTG-FLEX": ("bar_dia", "spacing", "footing"),
+    "RW-VERT": ("vert_bar_dia", "vert_spacing", "wall"),
+    "ANCH-CONC": ("vert_bar_dia", "vert_spacing", "wall"),
+    "RAFT-FLEX-BOT": ("raft_bot_dia", "raft_bot_spacing", "raft"),
+    "RAFT-FLEX-TOP": ("raft_top_dia", "raft_top_spacing", "raft"),
+    "RAFT-FLAT-BOT": ("raft_bot_dia", "raft_bot_spacing", "raft"),
+    "RAFT-FLAT-TOP": ("raft_top_dia", "raft_top_spacing", "raft"),
+}
+COUNT_PAIRS = {"RW-HOOP": ("hoop_bar_dia", "hoop_bar_count")}
+
+
+def _max_spacing(inp: DesignInput, member: str, dia: float) -> float:
+    """IS 456 detailing limit on bar spacing: slabs and footings 26.3.3(b)(1) min(3d, 300 mm); walls 32.5 min(3t, 450 mm)."""
+    cover = _val(inp, "cover") or 50.0
+    if member == "wall":
+        t = _val(inp, "wall_t")
+        return min(3 * t * 1000, 450.0) if t else 450.0
+    D = _val(inp, "footing_D" if member == "footing" else "raft_t")
+    return min(3 * (D * 1000 - cover - dia / 2), 300.0) if D else 300.0
+
+
+def _pair_candidates(inp: DesignInput, dk: str, sk: str, member: str) -> list[dict[str, float]]:
+    d0, s0 = _val(inp, dk), _val(inp, sk)
+    if d0 is None or s0 is None or not (allowed(inp, dk) or allowed(inp, sk)):
+        return []
+    area0 = 1000.0 / s0 * math.pi * d0 ** 2 / 4
+    dias = [d for d in BAR_DIAS if d <= _limit(inp, dk, "max", 32.0) + 1e-9] if allowed(inp, dk) else [d0]
+    lo = _limit(inp, sk, "min", 75.0 if sk == "spacing" else 100.0)
+    out = []
+    for d in dias:
+        sps = [s_ for s_ in SPACINGS if s_ >= lo - 1e-9] if allowed(inp, sk) else [s0]
+        for s_ in sps:
+            if s_ > _max_spacing(inp, member, d) + 1e-9 or s_ - d < d:     # IS 456 26.3.2: clear gap >= bar size
+                continue
+            a = 1000.0 / s_ * math.pi * d ** 2 / 4
+            if a > area0 + 1e-6:
+                out.append((a, -s_, {dk: d, sk: s_}))
+    return [c for _, _, c in sorted(out, key=lambda t: (t[0], t[1]))]
+
+
+def _count_candidates(inp: DesignInput, dk: str, nk: str) -> list[dict[str, float]]:
+    d0, n0 = _val(inp, dk), _val(inp, nk)
+    if d0 is None or n0 is None:
+        return []
+    area0 = n0 * math.pi * d0 ** 2 / 4
+    hi = _limit(inp, nk, "max", FIELD_BY_KEY[nk].bounds[1] if FIELD_BY_KEY[nk].bounds else 200)
+    dias = [d for d in BAR_DIAS if d <= _limit(inp, dk, "max", 32.0) + 1e-9] if allowed(inp, dk) else [d0]
+    out = []
+    for d in dias:
+        for n in range(2, int(hi) + 1, 2) if allowed(inp, nk) else [int(n0)]:
+            a = n * math.pi * d ** 2 / 4
+            if a > area0 + 1e-6:
+                out.append((a, n, {dk: d, nk: float(n)}))
+    return [c for _, _, c in sorted(out, key=lambda t: (t[0], t[1]))]
+
+
+def _bars(d: float, s: float) -> str:
+    return f"T{d:g} @ {s:g} mm"
+
+
+def _pair_search(inp: DesignInput, check_id: str) -> Optional[dict]:
+    """Least steel (bar size with spacing, or with count) that makes the check pass, within the detailing limits."""
+    pair = next((v for k, v in PAIRS.items() if check_id.startswith(k)), None)
+    cnt = next((v for k, v in COUNT_PAIRS.items() if check_id.startswith(k)), None)
+    if pair:
+        dk, sk, member = pair
+        cands = _pair_candidates(inp, dk, sk, member)
+        fmt_ = lambda c: _bars(c[dk], c[sk])
+        label = FIELD_BY_KEY[dk].label.split("(")[0].strip() + " and spacing"
+    elif cnt:
+        dk, sk = cnt
+        cands = _count_candidates(inp, dk, sk)
+        fmt_ = lambda c: f"{c[sk]:g} x T{c[dk]:g}"
+        label = "Hoop bar size and number"
+    else:
+        return None
+    for ch in cands[:80]:
+        r = _check_only(_set(inp, ch), check_id)
+        if r is not None and r.numeric_pass:
+            ch = {k: v for k, v in ch.items() if _val(inp, k) is None or abs(_val(inp, k) - v) > 1e-9} or ch
+            if len(ch) == 1:          # only one of the pair changes: the single-variable search gives the same fix
+                return None
+            return {"variable": f"{dk}+{sk}", "label": label, "unit": "",
+                    "from": fmt_({dk: _val(inp, dk), sk: _val(inp, sk)}), "to": fmt_({**{dk: _val(inp, dk), sk: _val(inp, sk)}, **ch}),
+                    "changes": ch,
+                    "check_after": {"demand": r.demand, "capacity": r.capacity, "utilisation": r.utilisation}}
+    return None
+
+
+def _finish(inp: DesignInput, opt: dict, base_fails: set[str], check_id: str) -> dict:
+    """Run every check with the change: what still fails, and which checks it newly breaks."""
+    after = run_checks(_set(inp, opt["changes"]))
+    fails = [c.check_id for c in after if c.status is Status.FAIL]
+    opt["still_failing"] = fails
+    opt["new_failures"] = [f for f in fails if f not in base_fails]
+    opt["fixes_this"] = check_id not in fails
+    opt["all_pass"] = not fails
+    fr, to = opt["from"], opt["to"]
+    u = f" {opt['unit']}" if opt.get("unit") and opt["unit"] != "-" else ""
+    opt["text"] = (f"{opt['label']}: {fr:g}{u} -> {to:g}{u}" if isinstance(fr, (int, float)) and isinstance(to, (int, float))
+                   else f"{opt['label']}: {fr} -> {to}")
+    extra = [f"{FIELD_BY_KEY[k].label} {v:g}" for k, v in opt["changes"].items()
+             if k not in opt["variable"].split("+") and k in FIELD_BY_KEY]
+    if extra:
+        opt["text"] += " (with " + ", ".join(extra) + ")"
+    return opt
+
+
 def suggest(inp: DesignInput) -> list[dict]:
     out = []
-    for c in run_checks(inp):
+    base = run_checks(inp)
+    base_fails = {c.check_id for c in base if c.status is Status.FAIL}
+    for c in base:
         if c.status is not Status.FAIL:
             continue
         variables = variables_for(inp.meta.method, c.check_id)
-        options = [o for o in (_search(inp, c.check_id, v) for v in variables) if o]
+        options = [o for o in [_pair_search(inp, c.check_id)] + [_search(inp, c.check_id, v) for v in variables] if o]
+        seen, uniq = set(), []
+        for o in options:
+            key = tuple(sorted(o["changes"].items()))
+            if key not in seen:
+                seen.add(key)
+                uniq.append(_finish(inp, o, base_fails, c.check_id))
+        # no new failure first; then the pair (least steel) before single changes
+        options = sorted(uniq, key=lambda o: (bool(o["new_failures"]), not o["fixes_this"]))
         out.append({"check_id": c.check_id, "name": c.name, "options": options, "targets": _targets(inp, c),
                     "no_design_variable": not variables,
                     "blocked": [v for v in variables if not allowed(inp, v)],

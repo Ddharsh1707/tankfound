@@ -1,11 +1,11 @@
 "use client";
 import AskAssistant from "./AskAssistant";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { api, download, HOSTED, savesThroughClaude } from "@/lib/api";
 import { partsForCheck } from "@/lib/checkParts";
 import { onEngineProgress } from "@/lib/engine-browser";
-import type { QuickStartDefault, StandardChoice, ImprovementGuide, AdvisorOption, AdvisorResult, Check, DesignInput, DocFound, DrawingDetails, Geometry, Price, QuickStartItem, QuickStartResult, QuickStartSchema, RunResult, Schema, TownRow } from "@/lib/types";
+import type { QuickStartDefault, StandardChoice, ImprovementGuide, AdvisorOption, AdvisorResult, Check, DesignInput, DocFound, DrawingDetails, Geometry, Price, QuickStartItem, QuickStartResult, QuickStartSchema, RunResult, Schema, Suggestion, SuggestionOption, TownRow } from "@/lib/types";
 import { fmt } from "./ui";
 
 const Cutaway3D = dynamic(() => import("./Cutaway3D"), {
@@ -247,8 +247,20 @@ const GROUPS: [string, string[]][] = [
   ["Stability: sliding, overturning, uplift", ["SEIS-", "WIND-", "OVT-", "UPL-"]], ["Site", ["SITE-", "FOUNDATION"]],
 ];
 
-function CheckCard({ c, onShow }: { c: Check; onShow?: () => void }) {
+function CheckCard({ c, onShow, getFix, onApplyFix }: {
+  c: Check; onShow?: () => void;
+  getFix?: (id: string) => Promise<Suggestion | undefined>;
+  onApplyFix?: (o: SuggestionOption) => Promise<void>;
+}) {
   const [open, setOpen] = useState(false);
+  const [fix, setFix] = useState<Suggestion | null | undefined>(undefined);
+  const [applying, setApplying] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || c.status !== "FAIL" || !getFix || fix !== undefined) return;
+    let off = false;
+    getFix(c.check_id).then((f) => { if (!off) setFix(f ?? null); }).catch(() => { if (!off) setFix(null); });
+    return () => { off = true; };
+  }, [open, c.status, c.check_id, getFix, fix]);
   const e = c.explanation ?? { headline: "", why: "" };
   const tone = c.status === "FAIL" ? "border-fail/40 bg-fail-bg/40" : c.status === "NOT_CHECKED" ? "border-line bg-paper" : e.near_limit ? "border-review/40" : "border-line";
   return (
@@ -273,7 +285,36 @@ function CheckCard({ c, onShow }: { c: Check; onShow?: () => void }) {
           {e.purpose && <p><span className="font-medium">What this checks: </span>{e.purpose}</p>}
           {e.headline && <p className={c.status === "FAIL" ? "text-fail" : "text-steel"}>{e.headline}</p>}
           {e.why && <p><span className="font-medium">Why it fails: </span>{e.why}</p>}
-          {(e.actions ?? c.corrective_actions ?? []).length > 0 && c.status === "FAIL" && (
+          {c.status === "FAIL" && getFix && (
+            <div className="rounded-lg border border-pass/40 bg-pass-bg/40 p-3">
+              <p className="font-medium">Values that make this pass</p>
+              {fix === undefined && <p className="text-xs text-steel">Trying sizes and re-running the checks…</p>}
+              {fix && fix.options.length > 0 && (
+                <ul className="mt-2 space-y-2">
+                  {fix.options.map((o, i) => (
+                    <li key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-white px-3 py-2">
+                      <div>
+                        <div><b>{o.text ?? `${o.label}: ${o.from} → ${o.to} ${o.unit}`}</b>{i === 0 && !o.new_failures?.length ? <span className="ml-2 rounded-full bg-pass-bg px-2 py-0.5 text-[10px] font-semibold text-pass">BEST</span> : null}</div>
+                        <div className="text-xs text-steel">
+                          This check then at {Math.round((o.check_after?.utilisation ?? 0) * 100)}% of its limit
+                          {o.new_failures?.length ? <span className="text-fail"> · but then fails: {o.new_failures.join(", ")}</span>
+                            : <span className="text-pass"> · no other check fails because of it</span>}
+                          {o.all_pass ? <span className="text-pass"> · every check passes</span> : ` · ${o.still_failing.length} other check${o.still_failing.length === 1 ? "" : "s"} still to fix`}
+                        </div>
+                      </div>
+                      {onApplyFix && <button type="button" disabled={!!applying} onClick={async () => { setApplying(o.text ?? o.variable); try { await onApplyFix(o); } finally { setApplying(null); } }}
+                        className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{applying === (o.text ?? o.variable) ? "Re-checking…" : "Apply and re-check"}</button>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {fix && fix.targets.length > 0 && <ul className="ml-5 mt-2 list-disc text-sm">{fix.targets.map((t) => <li key={t}>{t}</li>)}</ul>}
+              {fix && !fix.options.length && !fix.targets.length && <p className="mt-1 text-sm">{fix.message || "No size within your limits makes this pass."}</p>}
+              {fix === null && <p className="text-xs text-steel">Could not work out a value here.</p>}
+              <p className="mt-2 text-[11px] text-steel">Each value was found by trying sizes in order (least steel or smallest change first), re-running this check, then re-running every check with it. Bar spacings follow IS 456 detailing limits.</p>
+            </div>
+          )}
+          {(e.actions ?? c.corrective_actions ?? []).length > 0 && c.status === "FAIL" && !getFix && (
             <div><span className="font-medium">How to fix:</span><ul className="ml-5 list-disc">{(e.actions ?? c.corrective_actions).map((x) => <li key={x}>{x}</li>)}</ul></div>
           )}
           {c.steps.length > 0 && (
@@ -1313,6 +1354,22 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
   ov: Record<string, number | string>; onRecheckValues: (o: Record<string, number | string>) => Promise<void>;
   onRedesignValues: (o: Record<string, number | string>, reserve?: number) => Promise<void>;
 }) {
+  // exact values that make each failing check pass: worked out once per design, on first use
+  const fixCache = useRef<{ key: unknown; p: Promise<Suggestion[]> } | null>(null);
+  const getFix = useCallback(async (id: string) => {
+    const base = (cur ?? pick?.input ?? res.input) as DesignInput | undefined;
+    if (!base) return undefined;
+    if (!fixCache.current || fixCache.current.key !== base) fixCache.current = { key: base, p: api.suggest(base) };
+    return (await fixCache.current.p).find((x) => x.check_id === id);
+  }, [cur, pick, res]);
+  const applyFix = useCallback(async (o: SuggestionOption) => {
+    const base = (cur ?? pick?.input ?? res.input) as DesignInput | undefined;
+    if (!base) return;
+    const values = { ...base.values };
+    for (const [k, v] of Object.entries(o.changes))
+      values[k] = { ...(values[k] ?? {}), value: v, source: `Fix applied: ${o.text ?? o.label}` } as DesignInput["values"][string];
+    await onRecheck({ ...base, values }, true);
+  }, [cur, pick, res, onRecheck]);
   const adv = res.advice!;
   const inp = (cur ?? pick?.input ?? res.input) as DesignInput | undefined;
   const rd = run?.readiness;
@@ -1413,7 +1470,8 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
                 return (
                   <div key={title}>
                     <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-nc">{title}</h4>
-                    <div className="grid gap-2 md:grid-cols-2">{cs.map((c) => <CheckCard key={c.check_id} c={c} onShow={geom && partsForCheck(c.check_id, geom).length ? () => show3d(c) : undefined} />)}</div>
+                    <div className="grid gap-2 md:grid-cols-2">{cs.map((c) => <CheckCard key={`${c.check_id}-${c.status}-${c.utilisation}`} c={c} onShow={geom && partsForCheck(c.check_id, geom).length ? () => show3d(c) : undefined}
+                      getFix={inp ? getFix : undefined} onApplyFix={inp ? applyFix : undefined} />)}</div>
                   </div>
                 );
               })}

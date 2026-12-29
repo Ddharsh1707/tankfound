@@ -573,18 +573,21 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
         from ..design.suggest import suggest
         rows = [["Failing check", "Fix"]]
         for sg in suggest(inp):
-            lines = [f"Change <b>{esc(o.get('label', o['variable']))}</b> from {fmt(o.get('from'))} to "
-                     f"<b>{fmt(o.get('to'))}</b> {esc(o.get('unit', ''))}"
-                     + (f" (check then at {o['check_after']['utilisation']:.0%})"
+            lines = [f"<b>{esc(o.get('text', o['variable']))}</b>"
+                     + (f": this check then at {o['check_after']['utilisation']:.0%}"
                         if (o.get("check_after") or {}).get("utilisation") is not None else "")
+                     + ("; no other check fails because of it" if not o.get("new_failures")
+                        else "; but then fails: " + esc(", ".join(o["new_failures"])))
                      for o in sg.get("options") or []]
             lines += [esc(t) for t in sg.get("targets") or []]
             if not lines and sg.get("message"):
                 lines.append(esc(sg["message"]))
             rows.append([P(esc(sg["name"]), SMALL), P("<br/>".join(lines) or "-", SMALL)])
         s.append(tbl(rows, [60 * mm, 115 * mm]))
-        s.append(P("Each design-variable value was found by rerunning the check with that value; where no design "
-                   "variable can fix a check, the value the ground or the input has to reach is given instead.", SMALL))
+        s.append(P("Each value was found by trying the sizes in order (least steel or smallest change first), rerunning the "
+                   "check with each, and then rerunning every check with the passing value. Bar spacings respect IS 456 "
+                   "26.3.2 and 26.3.3 / 32.5. Where no design value can fix a check, the value the ground or the input "
+                   "has to reach is given instead.", SMALL))
     # ---------------- 25 screening and scope
     s.append(Paragraph("25. Site screening and items checked by others", H1))
     s.append(Paragraph("Site screening", H2))

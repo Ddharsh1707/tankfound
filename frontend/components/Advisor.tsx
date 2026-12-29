@@ -162,7 +162,7 @@ export function AdvisorResults({ res, onUse, labelOf }: { res: AdvisorResult; on
                       <td className="py-1 pr-2 w-64">{f.name}</td>
                       <td className="py-1">
                         {f.values.map((v) => (
-                          <div key={v.variable}>Change <b>{v.label}</b> from {fmt(v.from)} to <b>{fmt(v.to)}</b> {v.unit}
+                          <div key={v.variable}>Change <b>{v.label}</b> from {typeof v.from === "string" ? v.from : fmt(v.from)} to <b>{typeof v.to === "string" ? v.to : fmt(v.to)}</b> {v.unit}
                             {v.utilisation_after != null && <span className="text-steel"> (check then at {(v.utilisation_after * 100).toFixed(0)}%)</span>}</div>
                         ))}
                         {f.targets.map((t) => <div key={t} className="text-review">{t}</div>)}

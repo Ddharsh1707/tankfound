@@ -196,10 +196,26 @@ def test_auto_design_reports_remaining_failures_and_recommendation():
     assert any("not feasible" in r for r in out["recommendations"])
 
 
-def test_flexure_suggestion_reduces_spacing_first():
-    items = {i["check_id"]: i for i in suggest(preset())}
-    opt = items["FTG-FLEX"]["options"][0]
-    assert opt["variable"] == "spacing" and opt["to"] < opt["from"]
+def test_flexure_suggestion_least_steel_that_passes():
+    """The first option is the bar size and spacing with the least steel that passes, verified by every check."""
+    import math
+    from tankfound.design.run import run_checks as rc
+    from tankfound.design.suggest import _set
+    inp = preset()
+    items = {i["check_id"]: i for i in suggest(inp)}
+    opts = items["FTG-FLEX"]["options"]
+    first = opts[0]
+    assert not first["new_failures"]
+    after = {c.check_id: c for c in rc(_set(inp, first["changes"]))}
+    assert after["FTG-FLEX"].status.value == "PASS"
+    area = lambda ch: 1000 / ch["spacing"] * math.pi * ch["bar_dia"] ** 2 / 4
+    for o in opts[1:]:
+        ch = {"bar_dia": o["changes"].get("bar_dia", inp.values["bar_dia"].value),
+              "spacing": o["changes"].get("spacing", inp.values["spacing"].value)}
+        f = {"bar_dia": first["changes"].get("bar_dia", inp.values["bar_dia"].value),
+             "spacing": first["changes"].get("spacing", inp.values["spacing"].value)}
+        if "footing_D" not in o["changes"]:
+            assert area(ch) >= area(f) - 1e-6
 
 
 # ------------------------------------------------------------------ verification gate

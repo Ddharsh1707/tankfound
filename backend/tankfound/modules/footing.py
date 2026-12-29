@@ -99,7 +99,7 @@ def design_footing(f: FootingInput, load_case: str = "Operating") -> list[CheckR
         raise ValueError("Effective depth is not positive: footing thinner than cover + bar")
     M = f.p_net_kPa * L ** 2 / 2.0
     Mu = f.load_factor * M
-    s_M = CalcStep("Cantilever moment (service)", "M", "p L^2 / 2", f"{f.p_net_kPa} x {L:.3f}^2 / 2",
+    s_M = CalcStep("Cantilever moment (service)", "M", "p L^2 / 2", f"{f.p_net_kPa:.1f} x {L:.3f}^2 / 2",
                    M, "kNm/m", C.STATICS)
     s_Mu = CalcStep("Factored moment", "Mu", "gamma_f M", f"{f.load_factor} x {M:.2f}", Mu, "kNm/m", C.STATICS)
     Mlim = mu_limit(f.fck, f.fy, 1000.0, d)

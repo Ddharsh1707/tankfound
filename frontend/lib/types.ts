@@ -56,7 +56,7 @@ export interface AdvisorOption {
 export interface Price { total: number | null; breakdown: Record<string, number>; unpriced: string[]; missing: string[]; quantities: Record<string, number>; concrete?: number; steel?: number; excavation?: number }
 export interface AdvisorFix {
   check_id: string; name: string; targets: string[];
-  values: { variable: string; label: string; unit: string; from: number | null; to: number | null; utilisation_after: number | null }[];
+  values: { variable: string; label: string; unit: string; from: number | string | null; to: number | string | null; utilisation_after: number | null }[];
 }
 export interface AdvisorResult {
   ready: boolean; missing?: string[]; message?: string; options: AdvisorOption[]; recommendation: string | null;
@@ -141,10 +141,15 @@ export interface RunResult {
 }
 
 export interface SuggestionOption {
-  variable: string; label: string; unit: string; from: number; to: number;
+  variable: string; label: string; unit: string; from: number | string; to: number | string;
   changes: Record<string, number>;
   check_after: { demand: number; capacity: number; utilisation: number };
   still_failing: string[];
+  /** checks that pass now but would fail with this change */
+  new_failures?: string[];
+  fixes_this?: boolean; all_pass?: boolean;
+  /** the fix in words, e.g. "Footing bottom bar diameter and spacing: T12 @ 150 mm -> T12 @ 100 mm" */
+  text?: string;
 }
 
 export interface Suggestion {
