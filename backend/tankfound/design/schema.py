@@ -176,6 +176,11 @@ FIELDS: list[FieldDef] = [
     F("stirrup_legs", "ringbeam", "Stirrup legs", "-", kind="int", methods=("piled_ringwall",)),
     F("stirrup_spacing", "ringbeam", "Stirrup spacing", "mm", design_variable=True, methods=("piled_ringwall",)),
     # ringwall reinforcement
+    F("rw_pressure", "ringwall", "Soil pressure under the ringwall footing", "-", kind="choice",
+      choices=("uniform (ring action)", "eccentric (free strip)"),
+      help="uniform: the closed ring takes the eccentric moment by ring bending (M = m R, checked as RW-RING) and the "
+           "soil pressure is P/b; eccentric: each metre treated as a free strip, P/b (1 + 6e/b) or partial contact. "
+           "Empty: uniform for a circular ringwall", methods=WALL),
     F("K_lateral", "ringwall", "Lateral pressure coefficient on ringwall (K0 or Ka)", "-", methods=WALL),
     F("rw_tension_basis", "ringwall", "Ringwall hoop design basis", "-", kind="choice",
       choices=("uncracked (IS 3370)", "cracked (steel only)"),
@@ -204,8 +209,10 @@ FIELDS: list[FieldDef] = [
     F("pcc_t", "quantities", "PCC thickness", "m"),
     F("pcc_offset", "quantities", "PCC projection beyond footing (each side)", "m", kind="nonneg"),
     F("work_space", "quantities", "Excavation working space (each side)", "m", kind="nonneg"),
-    F("dist_bar_dia", "quantities", "Footing distribution bar diameter", "mm", methods=STRIP),
-    F("dist_spacing", "quantities", "Footing distribution bar spacing", "mm", methods=STRIP),
+    F("dist_bar_dia", "quantities", "Footing circumferential (distribution) bar diameter", "mm", design_variable=True,
+      help="Bottom of the footing, around the ring: also the hoop steel for ring bending (RW-RING)", methods=STRIP),
+    F("dist_spacing", "quantities", "Footing circumferential (distribution) bar spacing", "mm", design_variable=True,
+      methods=STRIP),
     F("lap_percent", "quantities", "Lap allowance on circumferential bars", "%", kind="nonneg"),
     # cost rates
     F("rate_rcc", "cost", "RCC incl. formwork", "per m3"),

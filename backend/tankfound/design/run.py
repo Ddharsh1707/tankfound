@@ -315,6 +315,99 @@ def ring_total(a: Acc, rw: dict, names: Optional[set[str]] = None, buoyant: bool
     return tot
 
 
+def ring_action(a: Acc) -> bool:
+    """Closed circular ringwall: the eccentric moment of the strip loads is taken by ring bending (default)."""
+    if method_of(a) not in ("ringwall_strip", "ringwall"):
+        return False
+    return str(a.opt("rw_pressure") or "uniform (ring action)").startswith("uniform")
+
+
+def strip_eccentric_moment(a: Acc, case: str) -> tuple[float, float, float, list[CalcStep]]:
+    """Twisting couple per metre m = P e about the footing centre line, for ring-action design."""
+    rw = ringwall(a)
+    D, xw, b = a.v("D"), rw["xw"], rw["b"]
+    loads: list[tuple[str, float, float]] = [("shell + roof DL", shell_roof_kN(a) / (math.pi * D), xw)]
+    liq_w = rw["t"] / 2.0 + rw["inner"]
+    if case == "hydrotest":
+        loads.append(("hydrotest water on inner strip", GW * a.v("HL_hydro") * liq_w, liq_w / 2.0))
+    else:
+        loads.append(("liquid on inner strip", gammaL(a) * a.v("HL") * liq_w, liq_w / 2.0))
+    for c in rw["comps"]:
+        loads.append((c.name, c.area * c.gamma, c.x))
+    if case == "seismic":
+        loads.append(("seismic Mrw line load 1.273 Mrw/D^2", 1.273 * Mrw(a).value / D ** 2, xw))
+    P = sum(w for _, w, _ in loads)
+    xbar = sum(w * x for _, w, x in loads) / P
+    e = xbar - b / 2.0
+    steps = [CalcStep("Vertical load on strip", "P", "sum of line loads",
+                      "; ".join(f"{n} {w:.1f}" for n, w, _ in loads), P, "kN/m", C.STATICS),
+             CalcStep("Eccentricity of P from the footing centre", "e", "x_bar - b/2 (negative = towards the tank)",
+                      f"{xbar:.3f} - {b / 2:.3f}", e, "m", C.STATICS),
+             CalcStep("Twisting couple per metre of ring", "m", "P e", f"{P:.1f} x {e:.3f}", P * e, "kNm/m", C.STATICS)]
+    return P, e, P * e, steps
+
+
+def c_ring_bending(a: Acc) -> CheckResult:
+    """RW-RING: the closed ring carries the strip eccentricity as ring bending M = m R (hoop stress varying over the
+    height of the section). Inward eccentricity puts the bottom of the footing in hoop tension (footing bottom
+    circumferential bars); outward puts the top of the ringwall in tension (wall hoops, net of the hoop tension)."""
+    if not ring_action(a):
+        return CheckResult("RW-RING", "Ring bending from strip eccentricity", None, None, "<=", "mm2", C.RING_TWIST,
+                           "Operating", missing_inputs=["not used: soil pressure taken as eccentric (free strip)"])
+    rw = ringwall(a)
+    D, b, t, Dft = a.v("D"), rw["b"], rw["t"], rw["Dft"]
+    hw = a.v("wall_h")
+    H = hw + Dft
+    R = D / 2.0 + (b / 2.0 - rw["xw"])        # radius of the footing centre line
+    cover, fck, fy = a.v("cover"), a.v("fck"), a.v("fy")
+    worst: Optional[CheckResult] = None
+    for case, lf_key in (("operating", "lf_static"), ("hydrotest", "lf_static"), ("seismic", "lf_seismic")):
+        P, e, m, steps = strip_eccentric_moment(a, case)
+        M = abs(m) * R
+        Mu = a.v(lf_key) * M
+        inward = e < 0
+        if inward:     # tension at the footing bottom: circumferential bars across the footing width
+            dd, sp = a.v("dist_bar_dia"), a.v("dist_spacing")
+            nbar = math.floor(max(b * 1000 - 2 * cover - dd, 0) / sp) + 1
+            As_prov = nbar * math.pi * dd ** 2 / 4
+            bc = t * 1000                        # compression at the top, in the wall
+            d = H * 1000 - cover - dd / 2
+            prov = CalcStep("Hoop steel provided (footing bottom)", "As,prov", "n pi phi^2 / 4, bars across the footing",
+                            f"{nbar} x pi x {dd:g}^2 / 4", As_prov, "mm2", C.IS456_FLEX)
+            where = "bottom of the footing"
+        else:          # tension at the top of the wall: hoops left over after the liquid hoop tension
+            hd, hn = a.v("hoop_bar_dia"), a.v("hoop_bar_count")
+            h = hoop(a)
+            hoop_req = rwm.hoop_steel_required(a.v("lf_static") * h["T"], a.v("fy")).value
+            As_prov = max(hn * math.pi * hd ** 2 / 4 / 2 - hoop_req / 2, 0.0)
+            bc = b * 1000
+            d = H * 1000 - cover - hd / 2
+            prov = CalcStep("Hoop steel left in the upper half", "As,prov",
+                            "(hoops in the upper half) - (half the hoop-tension steel)",
+                            f"{hn:g} x pi x {hd:g}^2 / 4 / 2 - {hoop_req:.0f} / 2", As_prov, "mm2", C.IS456_FLEX)
+            where = "top of the ringwall"
+        Ast = ftg.ast_required(Mu, fck, fy, bc, d)
+        steps = steps + [
+            CalcStep("Ring radius (footing centre line)", "R", "D/2 + (b/2 - x_wall)", f"{D / 2:.3f} + ({b / 2:.3f} - {rw['xw']:.3f})",
+                     R, "m", C.STATICS),
+            CalcStep("Ring bending moment", "M", "|m| R", f"{abs(m):.1f} x {R:.3f}", M, "kNm", C.RING_TWIST),
+            CalcStep("Factored moment", "Mu", "gamma_f M", f"{a.v(lf_key)} x {M:.0f}", Mu, "kNm", C.IS456_LOADS),
+            CalcStep("Ring section", "b x d", "compression width x effective depth",
+                     f"{bc:.0f} x {d:.0f} (tension at the {where})", d, "mm", C.STATICS),
+            CalcStep("Hoop steel required", "Ast,req", "0.5 fck/fy [1 - sqrt(1 - 4.6 Mu/(fck b d^2))] b d",
+                     f"fck = {fck}, fy = {fy}, Mu = {Mu:.0f}, b = {bc:.0f}, d = {d:.0f}", Ast, "mm2", C.IS456_FLEX),
+            prov]
+        r = _chk("RW-RING", "Ring bending from strip eccentricity", Ast, As_prov, "<=", "mm2", C.RING_TWIST,
+                 case.capitalize(), steps,
+                 (["More / larger circumferential bars at the footing bottom", "Centre the footing under the load "
+                   "(less inner or more outer projection changes e)"] if inward else
+                  ["More / larger hoop bars in the ringwall", "Centre the footing under the load"]) if Ast > As_prov else [])
+        if worst is None or (r.utilisation or 0) > (worst.utilisation or 0):
+            worst = r
+    assert worst is not None
+    return worst
+
+
 def strip_pressure(a: Acc, case: str) -> tuple[float, float, float, list[CalcStep]]:
     """Gross pressure under the footing strip for a load case.
     Returns (q_max, q_min, P, steps)."""
@@ -339,6 +432,14 @@ def strip_pressure(a: Acc, case: str) -> tuple[float, float, float, list[CalcSte
     P = sum(w for _, w, _ in loads)
     xbar = sum(w * x for _, w, x in loads) / P
     e = xbar - b / 2.0
+    if ring_action(a):
+        qmax = qmin = P / b
+        steps.append(CalcStep("Vertical load on strip", "P", "sum of line loads",
+                              "; ".join(f"{n} {w:.1f}" for n, w, _ in loads), P, "kN/m", C.STATICS))
+        steps.append(CalcStep("Eccentricity", "e", "x_bar - b/2", f"{xbar:.3f} - {b / 2:.3f}", e, "m", C.STATICS,
+                              note="taken by the closed ring (RW-RING), not by uneven soil pressure"))
+        steps.append(CalcStep("Gross pressure (ring action)", "q", "P / b", f"{P:.1f} / {b}", qmax, "kPa", C.STATICS))
+        return qmax, qmin, P, steps
     if abs(e) <= b / 6.0:
         qmax, qmin = P / b * (1 + 6 * abs(e) / b), P / b * (1 - 6 * abs(e) / b)
         form = "P/b (1 + 6e/b)"
@@ -944,6 +1045,7 @@ def check_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckRe
         ("SEIS-SLIDE", "Seismic sliding", c_slide),
         ("WIND-SLIDE", "Wind sliding, tank empty", c_wind_slide),
         ("RW-HOOP", "Ringwall hoop steel", c_hoop),
+        ("RW-RING", "Ring bending from strip eccentricity", c_ring_bending),
         ("RW-TENSION", "Ringwall concrete direct tension", c_tension),
         ("RW-VERT", "Ringwall minimum vertical steel", c_vert),
         ("OVT-ANCH", "Overturning stability (E.6.2.3)", c_overturning),

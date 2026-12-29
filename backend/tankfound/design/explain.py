@@ -47,6 +47,11 @@ CAUSES = {
     "RW-TENSION": ("Under service hoop tension the concrete itself is in direct tension. IS 3370 limits this stress "
                    "so the ring does not crack. Steel barely helps (it adds (m-1) As to the area); the effective "
                    "fix is a thicker wall."),
+    "RW-RING": ("The loads on the ringwall strip do not act at the centre of the footing (the liquid over the inner "
+                "projection pulls the resultant towards the tank). A closed ring cannot tilt like a loose strip: it "
+                "takes this twisting couple m = P e by ring bending M = m R around the circumference, which keeps the "
+                "soil pressure even but puts hoop tension in the bottom of the footing (inward e) or the top of the "
+                "wall (outward e). The circumferential bars there are not enough for the factored ring moment."),
     "RW-VERT": "The vertical bars on the two faces are below the minimum wall reinforcement of 0.12%.",
     "WIND-SLIDE": ("With the tank empty, the friction under the bottom (mu x shell, roof and bottom weight, less "
                    "internal pressure uplift) does not give the required factor against the wind shear."),
@@ -108,6 +113,7 @@ PURPOSE = {
     "SEIS-SLIDE": "Friction under the tank must resist the earthquake base shear (API 650 E.7.6); otherwise the anchors take it.",
     "WIND-SLIDE": "Friction under the empty tank must resist the wind shear with a factor of safety; otherwise the anchors take it.",
     "RW-HOOP": "The fill and liquid inside push the ringwall outward; hoop bars must carry this ring tension (IS 456).",
+    "RW-RING": "The closed ring carries the off-centre load by ring bending; circumferential bars must carry the hoop tension it causes.",
     "RW-TENSION": "The concrete ring must not crack in direct tension under service loads (IS 3370 Table 1).",
     "RW-VERT": "The wall needs at least the minimum vertical steel on both faces (IS 456).",
     "OVT-ANCH": "The foundation with the tank must resist the earthquake overturning moment with the required margin (API 650 E.6.2.3).",
@@ -156,7 +162,7 @@ def purpose_of(cid: str) -> str:
 def _cause(c: CheckResult) -> str:
     for prefix in ("BRG-SBC-SUPPORT", "BRG-RW", "BRG-PAD", "FTG-FLEX", "FTG-SHEAR", "ANCH-SEISMIC", "ANCH-WIND",
                    "ANCH-CONC", "ANCH-PULL", "ANCH-SHEAR", "ANCH-INT",
-                   "ANCH-J", "SEIS-SLIDE", "WIND-SLIDE", "RW-HOOP", "RW-TENSION", "RW-VERT", "OVT-ANCH",
+                   "ANCH-J", "SEIS-SLIDE", "WIND-SLIDE", "RW-HOOP", "RW-RING", "RW-TENSION", "RW-VERT", "OVT-ANCH",
                    "UPL-GLOBAL", "RAFT-BRG", "RAFT-ECC", "RAFT-FLEX", "RAFT-SHEAR", "RAFT-PUNCH", "RAFT-FLAT",
                    "PILE-COMP", "PILE-TENSION", "PILE-LAT", "PILE-SET", "RB-SHEAR-MAX", "RB-SHEAR", "RB-FLEX",
                    "SET"):

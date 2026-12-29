@@ -202,6 +202,7 @@ def test_flexure_suggestion_least_steel_that_passes():
     from tankfound.design.run import run_checks as rc
     from tankfound.design.suggest import _set
     inp = preset()
+    inp.values["spacing"].value, inp.values["bar_dia"].value = 300.0, 10.0      # make the footing steel fail
     items = {i["check_id"]: i for i in suggest(inp)}
     opts = items["FTG-FLEX"]["options"]
     first = opts[0]
@@ -277,3 +278,26 @@ def test_soil_over_footing_follows_geometry():
     d["values"]["soil_over_footing"]["value"] = 0.4      # stale value from a 0.6 m footing
     rw = ringwall(Acc(DesignInput.model_validate(d), {}))
     assert rw["hs"] == pytest.approx(d["values"]["Df"]["value"] - 0.5)
+
+
+def test_ring_action_uniform_pressure_and_ring_bending():
+    """Closed ringwall: soil pressure P/b; the eccentric couple m = P e is carried as ring bending M = m R."""
+    import json
+    from pathlib import Path
+    from tankfound.design.run import Acc, DesignInput, ringwall, strip_eccentric_moment, strip_pressure
+    d = json.loads((Path(__file__).resolve().parents[1] / "tankfound/design/presets/112_TT_CR_019CD_workbook_rev00_improved.json").read_text())
+    inp = DesignInput.model_validate(d)
+    a = Acc(inp, {})
+    q, qmin, P, _ = strip_pressure(a, "operating")
+    rw = ringwall(a)
+    assert q == pytest.approx(P / rw["b"]) and qmin == q
+    P2, e, m, _ = strip_eccentric_moment(a, "operating")
+    assert P2 == pytest.approx(P) and m == pytest.approx(P * e)
+    ring = {c.check_id: c for c in run_checks(inp)}["RW-RING"]
+    M = next(s for s in ring.steps if s.symbol == "M").value
+    R = d["values"]["D"]["value"] / 2 + (rw["b"] / 2 - rw["xw"])
+    P3, e3, m3, _ = strip_eccentric_moment(a, ring.load_case.lower())
+    assert M == pytest.approx(abs(m3) * R)
+    d["values"]["rw_pressure"] = {"value": "eccentric (free strip)", "source": "test"}
+    q2, _, _, _ = strip_pressure(Acc(DesignInput.model_validate(d), {}), "operating")
+    assert q2 > q       # free strip puts the load on the inner edge

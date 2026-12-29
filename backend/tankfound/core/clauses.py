@@ -50,6 +50,10 @@ API650_E_J = _reg(Clause("API650.E.6.2.1.1.1", "API 650", "13th ed. (2020)", "E.
                          "Anchorage ratio J"))
 API650_E_WA = _reg(Clause("API650.E.6.2.1.1", "API 650", "13th ed. (2020)", "E.6.2.1.1",
                           "Resisting force of annulus wa"))
+RING_TWIST = _reg(Clause("THEORY.RING", "Ring theory", "Timoshenko, Strength of Materials Part II",
+                        "Ring under uniformly distributed twisting couples",
+                        "A closed ring loaded by a twisting couple m per unit length bends with M = m R about the "
+                        "horizontal axis of its section; hoop stress = M y / I"))
 API650_E_ANCH = _reg(Clause("API650.E.6.2.1.2", "API 650", "13th ed. (2020)", "E.6.2.1.2",
                            "Anchorage design load: PAB = (1.273 Mrw / D^2 - wt (1 - 0.4 Av)) pi D / nA"))
 API650_E_OVT = _reg(Clause("API650.E.6.2.3", "API 650", "13th ed. (2020)", "E.6.2.3",

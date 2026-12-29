@@ -427,14 +427,14 @@
    "source": "ASSUMED for example - replace with project value"
   },
   "dist_bar_dia": {
-   "value": 10.0,
+   "value": 25.0,
    "verified": false,
-   "source": "ASSUMED for example - replace with project value"
+   "source": "Sized for ring bending (RW-RING): least steel that passes"
   },
   "dist_spacing": {
-   "value": 200.0,
+   "value": 300.0,
    "verified": false,
-   "source": "ASSUMED for example - replace with project value"
+   "source": "Sized for ring bending (RW-RING): least steel that passes"
   },
   "lap_percent": {
    "value": 5.0,

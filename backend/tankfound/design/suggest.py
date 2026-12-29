@@ -34,6 +34,7 @@ VARIABLES_FOR = [
     ("ANCH-WIND", ["n_anchors"]),
     ("ANCH-J", ["n_anchors"]),
     ("RW-HOOP", ["hoop_bar_count", "hoop_bar_dia"]),
+    ("RW-RING", ["dist_spacing", "dist_bar_dia"]),
     ("RW-TENSION", ["wall_t", "hoop_bar_count"]),
     ("RW-VERT", ["vert_spacing", "vert_bar_dia"]),
 ]
@@ -126,16 +127,16 @@ def _candidates(inp: DesignInput, var: str) -> Iterator[dict[str, float]]:
             yield {"footing_b": cur + n * fd.step}
             n += 1
     elif var == "footing_D":
-        wall_h, soil = _val(inp, "wall_h"), _val(inp, "soil_over_footing")
-        if wall_h is None or soil is None:
+        wall_h = _val(inp, "wall_h")
+        if wall_h is None:
             return
         n = 1
         while cur + n * fd.step <= hi + 1e-9:
             d = n * fd.step
             if wall_h - d <= 0.1:
                 return
-            # founding level and top of concrete stay fixed: wall and soil cover shorten
-            yield {"footing_D": cur + d, "wall_h": wall_h - d, "soil_over_footing": max(soil - d, 0.0)}
+            # founding level and top of concrete stay fixed: the wall shortens (the soil cover follows the geometry)
+            yield {"footing_D": round(cur + d, 4), "wall_h": round(wall_h - d, 4)}
             n += 1
     elif var in ("spacing", "vert_spacing", "raft_bot_spacing", "raft_top_spacing", "stirrup_spacing"):
         lo = _limit(inp, var, "min", 75.0 if var == "spacing" else 100.0)
@@ -293,6 +294,7 @@ def _targets(inp: DesignInput, c: CheckResult) -> list[str]:
 PAIRS = {
     "FTG-FLEX": ("bar_dia", "spacing", "footing"),
     "RW-VERT": ("vert_bar_dia", "vert_spacing", "wall"),
+    "RW-RING": ("dist_bar_dia", "dist_spacing", "footing"),
     "ANCH-CONC": ("vert_bar_dia", "vert_spacing", "wall"),
     "RAFT-FLEX-BOT": ("raft_bot_dia", "raft_bot_spacing", "raft"),
     "RAFT-FLEX-TOP": ("raft_top_dia", "raft_top_spacing", "raft"),

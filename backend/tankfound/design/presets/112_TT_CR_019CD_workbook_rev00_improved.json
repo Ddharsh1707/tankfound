@@ -367,14 +367,14 @@
    "source": "Suggested by design engine"
   },
   "dist_bar_dia": {
-   "value": 12.0,
+   "value": 16.0,
    "verified": false,
-   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!H480"
+   "source": "Sized for ring bending (RW-RING): least steel that passes"
   },
   "dist_spacing": {
-   "value": 150.0,
+   "value": 200.0,
    "verified": false,
-   "source": "Workbook CAL-003 rev 00 (18-12-2026), Calculations!H480"
+   "source": "Sized for ring bending (RW-RING): least steel that passes"
   },
   "mu": {
    "value": 0.4,

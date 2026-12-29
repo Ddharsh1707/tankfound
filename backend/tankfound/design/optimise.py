@@ -254,6 +254,32 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
         m = _cheapest_mesh(v.demand / (RESERVE_CAP.get() or 1.0) / 2, _limit(cur, "vert_bar_dia", "max", 25.0), _limit(cur, "vert_spacing", "min", 100.0))
         if m:
             ch.update({"vert_bar_dia": m[0], "vert_spacing": m[1]})
+    # ring bending (RW-RING): circumferential bars at the footing bottom, least steel across the footing width,
+    # spacing within IS 456 26.3.3(b) min(3d, 300 mm) and a clear gap of at least one bar diameter
+    rr = ids.get("RW-RING")
+    if rr and rr.demand is not None and allowed(cur, "dist_spacing") and allowed(cur, "dist_bar_dia") \
+            and any(st.symbol == "As,prov" and "footing" in st.name for st in rr.steps):
+        b = (_val(cur, "footing_b") or 0) * 1000
+        Dmm = (_val(cur, "footing_D") or 0) * 1000
+        cov = _val(cur, "cover") or 50.0
+        need = rr.demand / (RESERVE_CAP.get() or 1.0)
+        best = None
+        for d in BAR_DIAS:
+            if d > _limit(cur, "dist_bar_dia", "max", 32.0) + 1e-9:
+                continue
+            for sp in (300.0, 250.0, 200.0, 175.0, 150.0, 125.0, 100.0, 75.0):
+                if sp < _limit(cur, "dist_spacing", "min", 75.0) - 1e-9 or sp > min(3 * (Dmm - cov - d / 2), 300.0) + 1e-9 \
+                        or sp - d < d:
+                    continue
+                n = math.floor(max(b - 2 * cov - d, 0) / sp) + 1
+                area = n * math.pi * d * d / 4
+                if area >= need and (best is None or area < best[0] - 1e-6):
+                    best = (area, d, sp)
+        if best:
+            ch.update({"dist_bar_dia": best[1], "dist_spacing": best[2]})
+        else:
+            notes.append("No footing circumferential bars within limits carry the ring bending; centre the footing "
+                         "under the load or deepen the ring")
     # anchors: least count (multiple of 4) meeting steel tension in both cases and, when friction cannot hold the
     # empty tank (coastal wind), anchor shear, tension + shear interaction and wind sliding. The bolt size is the
     # vendor's and is not changed.
