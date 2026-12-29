@@ -102,7 +102,7 @@ async function mainCall(op: string, input?: unknown, extra?: unknown): Promise<u
   if (!mainReady) mainReady = bootMain().catch((e) => { mainReady = null; throw e; });
   await mainReady;
   await tick();
-  if (op === "pdf" || op === "xlsx") {
+  if (["pdf", "xlsx", "dxf", "dxfzip", "sheetspdf", "calcpdf"].includes(op)) {
     const proxy = mpy.globals.get("report")(op, JSON.stringify(input));
     const bytes = proxy.toJs(); proxy.destroy();
     return bytes;

@@ -80,6 +80,11 @@ def report(kind, payload):
         if not supported(inp):
             raise ValueError("Drawing sheets are made for ringwall foundations; use the DXF.")
         return build_sheet_pdf(inp)
+    if kind == "calcpdf":
+        if inp.meta.method != "ringwall_strip":
+            raise ValueError("The calculation sheet format is made for a ringwall with footing.")
+        from tankfound.report.calcsheet_pdf import build_calcsheet_pdf
+        return build_calcsheet_pdf(inp)
     if kind == "dxfzip":
         from tankfound.report.cad import build_dxf_zip
         return build_dxf_zip(inp)

@@ -1115,7 +1115,7 @@ export default function Wizard() {
     setDwgState(d);
     try { localStorage.setItem("tf-drawing", JSON.stringify(d)); } catch { /* storage may be unavailable */ }
   };
-  const report = async (kind: "pdf" | "xlsx" | "dxf" | "sheets") => {
+  const report = async (kind: "pdf" | "xlsx" | "dxf" | "sheets" | "calc") => {
     const base = (cur ?? pick?.input ?? res?.input) as DesignInput | undefined;
     if (!base) return;
     const inp = withDrawing(base, dwg);
@@ -1124,9 +1124,10 @@ export default function Wizard() {
       // inside claude.ai the save button refuses .dxf, so the drawings come as a ZIP holding the .dxf
       const zip = kind === "dxf" && (await savesThroughClaude());
       const b = kind === "pdf" ? await api.reportPdf(inp) : kind === "sheets" ? await api.reportSheets(inp)
+        : kind === "calc" ? await api.reportCalc(inp)
         : kind === "dxf" ? await (zip ? api.reportDxfZip(inp) : api.reportDxf(inp)) : await api.reportXlsx(inp);
-      const ext = zip ? "zip" : kind === "sheets" ? "pdf" : kind;
-      await download(b, `tank_foundation_${kind === "dxf" || kind === "sheets" ? "drawings_" : ""}${(a.city || "site").replace(/[^A-Za-z0-9]+/g, "_")}_D${a.D}m.${ext}`);
+      const ext = zip ? "zip" : kind === "sheets" || kind === "calc" ? "pdf" : kind;
+      await download(b, `tank_foundation_${kind === "dxf" || kind === "sheets" ? "drawings_" : kind === "calc" ? "calculation_sheets_" : ""}${(a.city || "site").replace(/[^A-Za-z0-9]+/g, "_")}_D${a.D}m.${ext}`);
     } catch (e) { setErr((e as Error).message); } finally { setDl(null); }
   };
 
@@ -1349,7 +1350,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit, cur, onRecheck, schema, ov, onRecheckValues, onRedesignValues, dwg, setDwg }: {
   res: QuickStartResult; pick: AdvisorOption | null; run: RunResult | null; geom: Geometry | null;
-  onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx" | "dxf" | "sheets") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
+  onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx" | "dxf" | "sheets" | "calc") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
   dwg: DrawingDetails; setDwg: (d: DrawingDetails) => void;
   cur: DesignInput | null; onRecheck: (inp: DesignInput, geometryToo?: boolean) => Promise<void>; schema: Schema;
   ov: Record<string, number | string>; onRecheckValues: (o: Record<string, number | string>) => Promise<void>;
@@ -1431,6 +1432,9 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
           </div>
           <div className="ml-auto flex flex-wrap gap-2">
             <button type="button" onClick={() => onReport("pdf")} disabled={!!dl} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-[#163d6c] disabled:opacity-50">{dl === "pdf" ? "Preparing…" : "Download calculation report (PDF)"}</button>
+            {inp?.meta.method === "ringwall_strip" && <button type="button" onClick={() => onReport("calc")} disabled={!!dl}
+              title="The calculation section by section (A.1 basic data, A.2 seismic, A.3 wind ... A.9 settlement, 9.4 bearing capacity), each line with formula, substitution and value; for an issued design, its issued values beside ours with the reason for each difference"
+              className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">{dl === "calc" ? "Preparing…" : "Calculation sheets (PDF)"}</button>}
             <button type="button" onClick={() => onReport("xlsx")} disabled={!!dl} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">{dl === "xlsx" ? "Preparing…" : "Excel"}</button>
             <button type="button" onClick={() => onReport("dxf")} disabled={!!dl} title="Plan, section with reinforcement, anchor detail and treated zone, real size in mm, for AutoCAD"
               className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">{dl === "dxf" ? "Preparing…" : "AutoCAD drawings (DXF)"}</button>

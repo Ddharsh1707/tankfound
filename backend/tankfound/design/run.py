@@ -64,6 +64,9 @@ class Meta(BaseModel):
     # approved, dept, date, rev_desc, fgl_el, hpp_el, slope, leak_pipes_deg, ring_drain_w, n_tanks,
     # coordinates [{tank, N, E}], reference_drawings [str], notes [str]
     drawing: dict[str, Any] = Field(default_factory=dict)
+    # Set on a reference design that was issued with its own calculation ("issued-rev00"): the calculation in
+    # issued format then lists the issued value of each line beside the value calculated here. Never used by a check.
+    reference: str = ""
 
 
 class DesignInput(BaseModel):

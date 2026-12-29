@@ -150,6 +150,18 @@ def design_drawing_pdf(inp: design_run.DesignInput) -> Response:
                     headers={"Content-Disposition": f'attachment; filename="{name}_foundation_drawings.pdf"'})
 
 
+@app.post("/design/calcsheet.pdf")
+def design_calcsheet_pdf(inp: design_run.DesignInput) -> Response:
+    """The calculation in sheet format (A.1 basic data ... 9.4 bearing capacity), with the issued values beside
+    it for a reference design."""
+    from ..report.calcsheet_pdf import build_calcsheet_pdf
+    if inp.meta.method != "ringwall_strip":
+        raise HTTPException(status_code=422, detail="The calculation sheet format is made for a ringwall with footing.")
+    name = (inp.meta.tank_id or "tank").replace("&", "").replace(" ", "_")
+    return Response(build_calcsheet_pdf(inp), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}_calculation_sheets.pdf"'})
+
+
 @app.post("/design/report.xlsx")
 def design_report_xlsx(inp: design_run.DesignInput) -> Response:
     from ..report.excel import build_workbook

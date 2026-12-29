@@ -79,6 +79,7 @@ export interface Meta {
   confirmations?: Record<string, boolean>;
   /** Drawing-sheet details typed by the user: printed on the drawings as given, never used by a check. */
   drawing?: DrawingDetails;
+  reference?: string;
 }
 
 export interface DrawingDetails {
