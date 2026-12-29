@@ -218,8 +218,9 @@ def _interp(xs: list[float], ys: list[float], x: float) -> float:
 
 
 def seismic(Z: float, site: str, I: float, D: float, HL: float, anchored: bool = True) -> dict:
-    """API 650 Annex E coefficients for a site defined by a peak ground acceleration Sp (= Z, IS 1893)."""
-    Sp = Z
+    """API 650 Annex E coefficients for a site defined by a design-level peak ground acceleration Sp (E.4.3).
+    IS 1893-1:2016 Z is the MCE zone factor; the design basis earthquake is Z/2 (6.4.2), so Sp = Z/2."""
+    Sp = Z / 2.0
     Ss, S1 = 2.5 * Sp, 1.25 * Sp
     Fa, Fv = _interp(_SS, FA[site], Ss), _interp(_S1, FV[site], S1)
     So = 0.4 * Ss
@@ -497,14 +498,16 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     site = SITE_FOR_REPORT.get(a.get("site") or "", "D") if report else SOILS.get(a.get("soil") or "", {}).get("site", "D")
     s = seismic(Z, site, I, D, HL, anchored=True)
     put("seismic_zone", zone, zone_basis, S, "Seismic zone")
-    put("Ai", round(s["Ai"], 4), f"API 650 E.4.6.1: 2.5 Q Fa So I/Rwi; zone {zone} Z = {Z} (IS 1893-1:2016) as Sp, "
+    put("Ai", round(s["Ai"], 4), f"API 650 E.4.6.1: 2.5 Q Fa So I/Rwi; zone {zone} Z = {Z} (IS 1893-1:2016), "
+        f"design-level Sp = Z/2 = {s['Sp']:.3f} (IS 1893-1 6.4.2), "
         f"Ss = 2.5 Sp, S1 = 1.25 Sp (E.4.3), site class {site} Fa = {s['Fa']:.2f}, SUG {sug} I = {I}, Rwi = {s['Rwi']} "
         f"(anchored, Table E-4), Q = 1", S, "Impulsive acceleration Ai")
     put("Ac", round(s["Ac"], 4), f"API 650 E.4.6.1: Tc = {s['Tc']:.2f} s, Ts = {s['Ts']:.2f} s, TL = 4 s, K = 1.5, "
         f"Fv = {s['Fv']:.2f}, Rwc = 2", S, "Convective acceleration Ac")
     put("Av", 0.0, "API 650 E.6.1.3: vertical acceleration only when specified by the purchaser", S, "Vertical acceleration Av")
-    notes.append(f"Seismic: zone {zone} Z = {Z} is used as the peak ground acceleration Sp (conservative; Z/2 is the "
-                 "design-basis level). Ai is taken on the constant-acceleration plateau, the usual case for steel tanks.")
+    notes.append(f"Seismic: zone {zone} Z = {Z} is the MCE zone factor; API 650 E.4.3 needs the design-level peak ground "
+                 f"acceleration, Sp = Z/2 = {Z / 2:g} (IS 1893-1:2016 6.4.2). Ai is taken on the constant-acceleration "
+                 "plateau, the usual case for steel tanks.")
     life100 = (a.get("life") or "100 years").startswith("100")
     k1 = K1_100[int(vb)] if life100 else 1.0
     cat = {"1": 1, "2": 2, "3": 3, "4": 4}[next(ch for ch in (a.get("terrain") or "category 2") if ch.isdigit())] \

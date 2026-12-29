@@ -12,11 +12,15 @@ def test_city_tables():
     assert all(v.get("state") for v in CITIES.values())
 
 
-def test_seismic_matches_project_workbook():
-    # workbook CAL-003 rev 00: zone III, site D, SUG III (I 1.5), self-anchored Rwi 3.5 -> Ai 0.2537
+def test_seismic_design_level_and_project_workbook():
+    # API 650 E.4.3: Sp is the design-level peak ground acceleration; IS 1893-1:2016 6.4.2: design = Z/2
     s = seismic(0.16, "D", 1.5, 27, 18, anchored=False)
-    assert s["Fa"] == pytest.approx(1.48) and s["Fv"] == pytest.approx(2.0)
-    assert s["Ai"] == pytest.approx(0.2537, abs=1e-4)
+    assert s["Sp"] == pytest.approx(0.08) and s["Fa"] == pytest.approx(1.6)
+    assert s["Ai"] == pytest.approx(2.5 * 1.6 * 0.08 * 1.5 / 3.5, abs=1e-4)
+    # workbook CAL-003 rev 00 took the MCE value Z = 0.16 itself as Sp (Ai 0.2537): reproduced with Sp = 0.16
+    w = seismic(0.32, "D", 1.5, 27, 18, anchored=False)
+    assert w["Fa"] == pytest.approx(1.48) and w["Fv"] == pytest.approx(2.0)
+    assert w["Ai"] == pytest.approx(0.2537, abs=1e-4)
 
 
 def test_k2_and_shell():
