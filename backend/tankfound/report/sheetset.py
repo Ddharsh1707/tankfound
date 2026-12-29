@@ -1117,7 +1117,8 @@ def supported(inp: DesignInput) -> bool:
 
 def build(inp: DesignInput, result: Optional[dict] = None) -> tuple[Dxf, list[tuple[float, str]]]:
     """Draw the sheet set; returns the DXF and the x origin and title of each sheet."""
-    cx = Ctx(inp, result)
+    from ..design.run import with_derived
+    cx = Ctx(with_derived(inp), result)
     d = Dxf()
     out = []
     gap = 60.0

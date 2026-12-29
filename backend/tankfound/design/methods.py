@@ -247,6 +247,9 @@ def c_raft_shear(a: Acc) -> CheckResult:
 def c_raft_sbc(a: Acc) -> CheckResult:
     if str(a.opt("sbc_basis") or "").startswith("presumptive"):
         return R.presumptive_sbc_check(a)
+    rep = R.report_sbc_check(a)
+    if rep is not None:
+        return rep
     if a.opt("sbc_basis") == "improved":
         return R.c_sbc_support(a)
     rf = raft(a)

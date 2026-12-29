@@ -30,6 +30,8 @@ def _sheet(wb, title, header, rows, widths):
 
 
 def build_workbook(inp: DesignInput) -> bytes:
+    from ..design.run import with_derived
+    inp = with_derived(inp)
     res = run_design(inp)
     wb = Workbook()
     wb.remove(wb.active)

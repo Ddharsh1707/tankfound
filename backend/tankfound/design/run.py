@@ -458,9 +458,22 @@ def presumptive_sbc_check(a: Acc) -> CheckResult:
                                        f"{a.v('sbc_net'):.0f} kPa before construction"])
 
 
+def report_sbc_check(a: Acc) -> Optional[CheckResult]:
+    """SBC from the soil report: the IS 6403 cross-check runs when c and phi are given, else it is listed as not done."""
+    if a.opt("sbc_basis") != "soil report" or (a.opt("cohesion") is not None and a.opt("phi") is not None):
+        return None
+    return CheckResult("BRG-SBC-SUPPORT", "SBC from the soil report: IS 6403 cross-check", None, None, "<=", "kPa",
+                       C.IS6403_BC, "Soil parameters",
+                       missing_inputs=[f"cohesion c and friction angle phi from the soil report, to cross-check its net "
+                                       f"SBC {a.v('sbc_net'):.0f} kPa by IS 6403 (optional)"])
+
+
 def c_sbc_support(a: Acc) -> CheckResult:
     if str(a.opt("sbc_basis") or "").startswith("presumptive"):
         return presumptive_sbc_check(a)
+    rep = report_sbc_check(a)
+    if rep is not None:
+        return rep
     if a.opt("sbc_basis") == "improved" and a.opt("plt_sbc") is not None:
         return _chk("BRG-SBC-SUPPORT", "Improved-ground SBC proven by plate load tests (IS 1888)", a.v("sbc_net"),
                     a.v("plt_sbc"), "<=", "kPa", C.IS6403_BC, "Soil parameters",
@@ -1042,7 +1055,28 @@ def warnings_for(inp: DesignInput, errors: dict) -> list[str]:
     return w
 
 
+def with_derived(inp: DesignInput) -> DesignInput:
+    """Copy of the input whose derived values show what the checks use (for reports and the app): the soil over the
+    outer footing projection is the founding depth minus the footing thickness."""
+    v = inp.values
+    if inp.meta.method in ("ringwall_strip",) and all(v.get(k) is not None and v[k].value not in (None, "")
+                                                       for k in ("Df", "footing_D")):
+        try:
+            hs = round(max(float(v["Df"].value) - float(v["footing_D"].value), 0.0), 3)
+        except (TypeError, ValueError):
+            return inp
+        cur = v.get("soil_over_footing")
+        if cur is None or cur.value in (None, "") or abs(float(cur.value) - hs) > 1e-9:
+            nv = dict(v)
+            base = cur.model_dump() if cur is not None else {}
+            base.update({"value": hs, "source": "From the geometry: founding depth minus footing thickness"})
+            nv["soil_over_footing"] = type(next(iter(v.values())))(**base)
+            return inp.model_copy(update={"values": nv})
+    return inp
+
+
 def run_design(inp: DesignInput, explain: bool = True) -> dict:
+    inp = with_derived(inp)
     method = next((m for m in METHODS if m.key == inp.meta.method), None)
     errors = validate_inputs(inp)
     result: dict[str, Any] = {"meta": inp.meta.model_dump(), "input_errors": errors, "checks": [],

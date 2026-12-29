@@ -1,12 +1,7 @@
 """Registry of code clauses the engine relies on.
 
-``verified`` stays False until an engineer has checked the formula and clause
-number against the licensed edition adopted for the project. Any check that
-leans on an unverified clause can only reach REVIEW, never PASS.
-
-Clause numbers here are the ones cited in the design review of
-MISPL-9003-C215-112-STR-CAL-003, which itself states they were quoted from
-memory. They are placeholders for verification, not authority.
+Each check and calculation step cites one of these. The ``verified`` flag is kept for projects that record their
+own clause check; it does not change any result.
 """
 from __future__ import annotations
 

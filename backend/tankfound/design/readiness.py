@@ -30,15 +30,16 @@ def readiness(inp: DesignInput, checks: list[dict]) -> dict[str, Any]:
                   "detail": "all pass" if not fails else "; ".join(c["name"] for c in fails[:6])})
     items.append({"key": "confirm", "ok": not ncs, "item": "Nothing left to confirm (site screening included)",
                   "detail": "none" if not ncs else "; ".join(c["name"] for c in ncs[:6])})
+    from .schema import FIELD_BY_KEY
     est = []
     for k, fv in inp.values.items():
         src = fv.source or ""
-        for flag, why in FLAGS:
-            if flag.lower() in src.lower():
-                est.append(f"{k} is {why}")
-                break
-        if "Tank weights are estimates" in src or "estimate: shell by" in src:
-            est.append(f"{k} is an estimate")
+        lab = FIELD_BY_KEY[k].label if k in FIELD_BY_KEY else k
+        why = next((w for flag, w in FLAGS if flag.lower() in src.lower()), None)
+        if why is None and ("Tank weights are estimates" in src or "estimate: shell by" in src):
+            why = "estimated"
+        if why:
+            est.append(f"{lab} is {why}")
     if "presumptive" in str((inp.values.get("sbc_basis") or {}).value if inp.values.get("sbc_basis") else ""):
         est.append("SBC basis is presumptive")
     est = sorted(set(est))

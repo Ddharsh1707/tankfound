@@ -534,7 +534,7 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
         if not sbc or not es:
             raise ValueError("Give the SBC and the soil modulus from the report, or answer 'No' to the soil report")
         put("sbc_net", sbc, "soil report (your answer)", O, "Net safe bearing capacity", "kPa")
-        put("sbc_basis", "presumptive (IS 1904)", "soil report value: IS 6403 cross-check needs c and phi", O, "SBC basis")
+        put("sbc_basis", "soil report", "your soil investigation report; IS 6403 cross-check when c and phi are given", O, "SBC basis")
         put("Es", es, "soil report (your answer)", O, "Soil elastic modulus", "kPa")
         put("nu", 0.35, "typical soil Poisson's ratio", O, "Poisson's ratio")
         put("gamma_soil", 18.0, "typical", O, "Soil unit weight", "kN/m3")

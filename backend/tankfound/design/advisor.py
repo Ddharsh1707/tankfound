@@ -243,7 +243,8 @@ def _margin(checks) -> dict:
 def _blocking_nc(checks) -> list:
     return [c for c in checks if c.status.value == "NOT_CHECKED" and not c.check_id.startswith("SITE-")
             and not (c.check_id == "BRG-SBC-SUPPORT" and not any(m.startswith("error:") for m in c.missing_inputs)
-                     and any(("plate load test" in m or "soil investigation" in m) for m in c.missing_inputs))]
+                     and any(("plate load test" in m or "soil investigation" in m or "(optional)" in m)
+                             for m in c.missing_inputs))]
 
 
 def _fixes(inp: DesignInput) -> list[dict]:

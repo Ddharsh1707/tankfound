@@ -156,7 +156,9 @@ def geometry(inp: DesignInput) -> dict[str, Any]:
         pos = [[rb * math.cos(2 * math.pi * i / n), rb * math.sin(2 * math.pi * i / n)] for i in range(n)]
         ab = a.opt("anchor_abrg")
         return {"n": n, "radius": rb, "dia": d, "positions": pos, "y_bottom": y0 - emb,
-                "y_top": y0 + 0.3, "plate": math.sqrt(ab) / 1000.0 if ab else None,
+                "y_top": y0 + 0.3,
+                # Abrg is the NET bearing area (ACI 318 17.6.3): square plate side = sqrt(Abrg + pi d^2 / 4)
+                "plate": math.sqrt(ab + math.pi * (d * 1000) ** 2 / 4) / 1000.0 if ab else None,
                 "label": f"{n} M{a.v('anchor_dia'):.0f} bolts, embedment {emb * 1000:.0f} mm",
                 "note": "projection above concrete drawn at 0.3 m (display only)"}
 

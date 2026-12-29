@@ -104,8 +104,9 @@ FIELDS: list[FieldDef] = [
     F("seismic_zone", "seismic", "Seismic zone (IS 1893)", "-", kind="choice", choices=("II", "III", "IV", "V")),
     F("soil_type", "geotech", "Soil type at founding level (for the drawing)", "-", kind="choice",
       choices=("clay", "soft clay", "sand", "gravel", "rock", "fill")),
-    F("sbc_basis", "geotech", "Basis of the design SBC", "-", kind="choice", choices=("natural", "improved", "presumptive (IS 1904)"),
-      help="natural: checked against IS 6403 from c, phi; improved: to be proven by plate load tests; "
+    F("sbc_basis", "geotech", "Basis of the design SBC", "-", kind="choice", choices=("natural", "soil report", "improved", "presumptive (IS 1904)"),
+      help="natural: checked against IS 6403 from c, phi; soil report: the report's SBC (IS 6403 cross-check when c, "
+           "phi are given); improved: to be proven by plate load tests; "
            "presumptive: IS 1904 Table 1 or report value, to be confirmed by soil investigation"),
     F("improve_beyond", "geotech", "Treated ground: extent beyond the outer edge of the footing", "m", kind="nonneg",
       help="Improved ground only. Empty: 1.0 m. e.g. 2.0 m"),

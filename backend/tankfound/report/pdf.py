@@ -25,7 +25,7 @@ from reportlab.platypus import (KeepTogether, PageBreak, Paragraph, SimpleDocTem
 from .. import __version__
 from ..core import clauses as C
 from ..design.geometry import geometry
-from ..design.run import DesignInput, run_design
+from ..design.run import DesignInput, run_design, with_derived
 from ..design.schema import FIELDS, GROUPS, METHODS, TABLES
 from . import drawings as DW
 
@@ -274,6 +274,7 @@ def derived_rows(derived: list[dict], symbols: tuple[str, ...]) -> list[list]:
 # ------------------------------------------------------------------ main
 def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario_notes: Optional[list[str]] = None,
                  git_sha: str = "", title_suffix: str = "") -> bytes:
+    inp = with_derived(inp)
     res = run_design(inp)
     g = geometry(inp)
     checks = res["checks"]
@@ -330,6 +331,9 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
                            "inputs listed in sections 4–7. PASS and FAIL follow the numbers; values marked ASSUMED in the "
                            "source column are placeholders to be replaced with project data. The readiness badge follows "
                            "the criteria on the next page.", NOTE), PageBreak()]
+
+    # ---------------- design summary
+    s += design_summary(inp, res, g)
 
     # ---------------- readiness
     s.append(Paragraph("Design readiness", H1))
@@ -392,8 +396,8 @@ def build_report(inp: DesignInput, optimisation: Optional[dict] = None, scenario
     for c in C.all_clauses():
         rows.append([c.standard, c.edition, P(esc(c.reference)), P(esc(c.title))])
     s.append(tbl(rows, [32 * mm, 24 * mm, 34 * mm, 85 * mm]))
-    s.append(P("Formulas were implemented from the design review of MISPL-9003-C215-112-STR-CAL-003 and standard "
-               "references; clause references are to be checked against the licensed editions.", SMALL))
+    s.append(P("Each check in sections 9 to 18 shows the formula, the numbers put into it, the result and the clause "
+               "it comes from.", SMALL))
     s.append(PageBreak())
     # ---------------- 4-7 inputs
     for num, title, groups in ((4, "Tank input data", ("tank", "product")), (5, "Vendor input data", ("vendor",)),
@@ -669,3 +673,99 @@ def ground_improvement_section(inp: DesignInput) -> list:
     s.append(Paragraph("Step by step", H2))
     s += [P(f"{i}. <b>{esc(st['title'])}</b>: {esc(st['text'])}") for i, st in enumerate(g["steps"], start=1)]
     return s
+
+
+
+def design_summary(inp: DesignInput, res: dict, g: dict) -> list:
+    """One page with the final design: what was chosen, every main size, bars, bolts, ground, results, quantities."""
+    out: list = [Paragraph("Design summary", H1)]
+    v = {k: fv.value for k, fv in inp.values.items()}
+    num = lambda k: (float(v[k]) if v.get(k) not in (None, "") else None)
+    mm_ = lambda x: f"{x * 1000:,.0f} mm"
+    m_ = lambda x: f"{x:,.2f} m"
+    method = next((m.label for m in METHODS if m.key == inp.meta.method), inp.meta.method)
+    checks = res["checks"]
+    fails = [c for c in checks if c["status"] == "FAIL"]
+    rated = [c for c in checks if c.get("utilisation") is not None and c["status"] != "NOT_CHECKED"]
+    gov = max(rated, key=lambda c: c["utilisation"]) if rated else None
+    out.append(P(f"<b>Foundation:</b> {esc(method)}. <b>Result:</b> PASS {res['summary']['counts'].get('PASS', 0)}, "
+                 f"FAIL {res['summary']['counts'].get('FAIL', 0)}, NOT CHECKED {res['summary']['counts'].get('NOT_CHECKED', 0)}."
+                 + (f" <b>Governing check:</b> {esc(gov['name'])}, {gov['utilisation'] * 100:.0f}% of its limit "
+                    f"({gov['demand']:.4g} {esc(gov['comparator'])} {gov['capacity']:.4g} {esc(gov['unit'])})." if gov else ""), BODY))
+    if fails:
+        out.append(P("<b>Must be fixed before building:</b> " + "; ".join(
+            f"{esc(c['name'])} ({c['demand']:.4g} vs {c['capacity']:.4g} {esc(c['unit'])})" for c in fails[:8])
+            + ". Section 24 gives the fixes and suggested values.", BODY))
+    rows = [["Item", "Size / value", "Item", "Size / value"]]
+    pairs: list[tuple[str, str]] = []
+    for k, lab in (("D", "Tank diameter"), ("H_shell", "Shell height"), ("HL", "Design liquid height"),
+                   ("rho", "Liquid density")):
+        if num(k) is not None:
+            pairs.append((lab, f"{num(k):g} {'kg/m3' if k == 'rho' else 'm'}"))
+    rings = {r["name"]: r for r in g.get("rings", [])}
+    wall, ftg, raft, pcc = rings.get("ringwall"), rings.get("footing"), rings.get("raft"), rings.get("PCC")
+    if wall:
+        pairs += [("Ringwall thickness", mm_(wall["r_out"] - wall["r_in"])),
+                  ("Ringwall inner / outer dia", f"{mm_(2 * wall['r_in'])} / {mm_(2 * wall['r_out'])}"),
+                  ("Ringwall centre-line dia", mm_(wall["r_in"] + wall["r_out"])),
+                  ("Ringwall height", mm_(wall["y1"] - wall["y0"])),
+                  ("Top of ringwall above FGL", mm_(wall["y1"]))]
+    if ftg:
+        pairs += [("Footing width x thickness", f"{mm_(ftg['r_out'] - ftg['r_in'])} x {mm_(ftg['y1'] - ftg['y0'])}"),
+                  ("Footing inner / outer dia", f"{mm_(2 * ftg['r_in'])} / {mm_(2 * ftg['r_out'])}")]
+        if wall:
+            pairs.append(("Footing projection inner / outer", f"{mm_(wall['r_in'] - ftg['r_in'])} / {mm_(ftg['r_out'] - wall['r_out'])}"))
+    if raft:
+        pairs += [("Raft diameter x thickness", f"{mm_(2 * raft['r_out'])} x {mm_(raft['y1'] - raft['y0'])}")]
+    if num("Df") is not None:
+        pairs.append(("Founding depth below FGL", m_(num("Df"))))
+    if pcc:
+        pairs.append(("PCC (lean concrete)", f"{mm_(pcc['y1'] - pcc['y0'])} thick, dia {mm_(2 * pcc['r_out'])}"))
+    if num("fck"):
+        pairs.append(("Concrete / steel", f"M{num('fck'):g} / Fe{num('fy') or 0:g}"))
+    if num("cover"):
+        pairs.append(("Clear cover", f"{num('cover'):g} mm"))
+    rb = g.get("rebar") or {}
+    if rb.get("hoop_label"):
+        pairs.append(("Ringwall hoops", rb["hoop_label"]))
+    if rb.get("vertical"):
+        pairs.append(("Ringwall verticals", rb["vertical"].get("label", "")))
+    if rb.get("footing_radial"):
+        pairs.append(("Footing bottom bars", rb["footing_radial"].get("label", "")))
+    if num("dist_bar_dia") and num("dist_spacing"):
+        pairs.append(("Footing distribution bars", f"T{num('dist_bar_dia'):g} @ {num('dist_spacing'):g}"))
+    an = g.get("anchors") or {}
+    if an.get("n"):
+        pairs += [("Anchor bolts", f"{an['n']} x M{an['dia'] * 1000:.0f} on {mm_(2 * an['radius'])} bolt circle"),
+                  ("Anchor embedment / head plate", f"{mm_(top_of(g) - an['y_bottom'])} / {an.get('plate', 0) * 1000:.0f} mm square")]
+    if num("sbc_net") is not None:
+        pairs.append(("Design net SBC", f"{num('sbc_net'):g} kPa ({esc(str(v.get('sbc_basis') or '-'))})"))
+    im = (g.get("ground") or {}).get("improved")
+    if im:
+        edge = max(r["r_out"] for r in g["rings"] if r["kind"] == "concrete")
+        pairs += [("Ground improvement zone", f"dia {mm_(2 * im['r'])} ({mm_(im['r'] - edge)} beyond the footing)"),
+                  ("Improvement depth / target", f"{mm_(im['y1'] - im['y0'])} below founding level / net SBC {im['sbc_net']:g} kPa")]
+    for i in range(0, len(pairs), 2):
+        a = pairs[i]
+        b = pairs[i + 1] if i + 1 < len(pairs) else ("", "")
+        rows.append([P(esc(a[0])), P(esc(a[1])), P(esc(b[0])), P(esc(b[1]))])
+    out.append(tbl(rows, [38 * mm, 50 * mm, 38 * mm, 49 * mm]))
+    q = (res.get("quantities") or {}).get("lines", [])
+    if q:
+        out += [Spacer(1, 6), Paragraph("Quantities", H2)]
+        out.append(tbl([["Item", "Quantity", "Unit"]] + [[P(esc(l["item"])), f"{l['quantity']:,.2f}", l["unit"]] for l in q[:12]],
+                       [100 * mm, 40 * mm, 35 * mm]))
+    close = sorted([c for c in rated if c["status"] == "PASS"], key=lambda c: -c["utilisation"])[:5]
+    if close:
+        out += [Spacer(1, 6), Paragraph("Checks closest to their limit", H2)]
+        out.append(tbl([["Check", "Demand", "Limit", "Used"]] + [[P(esc(c["name"])), f"{c['demand']:.4g} {c['unit']}",
+                       f"{c['capacity']:.4g} {c['unit']}", f"{c['utilisation'] * 100:.0f}%"] for c in close],
+                       [85 * mm, 32 * mm, 32 * mm, 26 * mm]))
+    out.append(P("Every size above is the one used in the checks, the 3D model and the drawings. Sections 4 to 7 list "
+                 "every input with its source; sections 9 to 18 show each calculation step by step.", NOTE))
+    out.append(PageBreak())
+    return out
+
+
+def top_of(g: dict) -> float:
+    return max((r["y1"] for r in g.get("rings", []) if r["kind"] == "concrete"), default=0.0)
