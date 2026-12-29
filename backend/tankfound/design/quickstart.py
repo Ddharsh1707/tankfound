@@ -23,7 +23,7 @@ import math
 from typing import Any, Optional
 
 from .costing import OBJECTIVES, suggested
-from .standards import CHOICE_OF, CHOICES, SIGMA_CT, classify, tensile_area
+from .standards import CHOICE_OF, CHOICES, SIGMA_CT, anchor_allow_api, classify, root_area, tensile_area
 from .advisor import advise
 from .run import DesignInput
 
@@ -592,11 +592,11 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     da = float(put("anchor_dia", 48.0, "M48 anchor bolts", B, "Anchor bolt diameter", "mm"))
     afy = float(put("anchor_fy", 250.0, "anchor bolts IS 2062 E250", B, "Anchor bolt yield strength", "MPa"))
     put("anchor_fu", 410.0, "anchor bolts IS 2062 E250", B, "Anchor bolt tensile strength", "MPa")
-    At = tensile_area(da)
-    if At is None:
+    Ar = root_area(da)
+    if Ar is None:
         raise ValueError(f"Anchor bolt diameter {da:g} mm is not a standard metric size (M20 to M64): pick a standard size")
-    put("anchor_allow", round(0.8 * afy * At / 1000, 1), f"API 650 Table 5.21: 0.8 Fy x tensile area "
-        f"({At:.0f} mm2 for M{da:g}), Fy {afy:g} MPa bolts", B, "Allowable tension per anchor", "kN")
+    put("anchor_allow", round(anchor_allow_api(da, afy), 1), f"API 650 Table 5.21: 0.8 Fy x root area "
+        f"({Ar:.0f} mm2 for M{da:g}), Fy {afy:g} MPa bolts", B, "Allowable tension per anchor", "kN")
     put("concrete_condition", "cracked", "ACI 318 17.6.2.5 default (conservative)", B, "Concrete at anchors")
     put("lf_anchor", 1.43, "API 650 Annex E forces are allowable-stress level: x 1/0.7 to strength level for ACI 318",
         B, "Anchor load factor for ACI 318")

@@ -40,13 +40,16 @@ def bars_area(n: float, dia: float) -> CalcStep:
 
 
 def direct_tension_stress(T_kN: float, t: float, h: float, As_mm2: float, fck: float) -> list[CalcStep]:
-    """Service direct tensile stress on the transformed section:
-    sigma = T / (Ac + (m - 1) As), m = Es / Ec, Ec = 5000 sqrt(fck)."""
-    Ec = 5000.0 * math.sqrt(fck)
-    m = 200000.0 / Ec
+    """Service direct tensile stress on the uncracked transformed section (IS 3370-2 4.5.1):
+    sigma = T / (Ac + (m - 1) As), modular ratio m = 280 / (3 sigma_cbc) as IS 456 B-1.3(d)."""
+    from ..design.standards import SIGMA_CBC
+    g = max(k for k in SIGMA_CBC if k <= max(15.0, min(fck, 50.0)))
+    scbc = SIGMA_CBC[g]
+    m = 280.0 / (3.0 * scbc)
     Ac = t * h * 1e6
     s = T_kN * 1000.0 / (Ac + (m - 1.0) * As_mm2)
-    return [CalcStep("Modular ratio", "m", "Es / (5000 sqrt(fck))", f"200000 / {Ec:.0f}", m, "-", C.IS456_EC),
+    return [CalcStep("Modular ratio", "m", "280 / (3 sigma_cbc), IS 456 B-1.3(d)", f"280 / (3 x {scbc:g})", m, "-",
+                     C.IS456_EC),
             CalcStep("Direct tensile stress in concrete", "sigma_ct", "T / (Ac + (m-1) As)",
                      f"{T_kN:.0f}e3 / ({Ac:.0f} + {m - 1:.2f} x {As_mm2:.0f})", s, "MPa", C.IS3370_TENSION)]
 

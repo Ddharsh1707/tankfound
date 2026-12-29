@@ -43,8 +43,8 @@ def test_hoop_steel_and_tension_stress():
     req = rw.hoop_steel_required(3000, 500)
     assert req.value == pytest.approx(3000e3 / 435)
     m, s = rw.direct_tension_stress(2000, 0.6, 1.7, 4000, 25)
-    assert m.value == pytest.approx(200000 / 25000)
-    assert s.value == pytest.approx(2000e3 / (0.6 * 1.7e6 + 7 * 4000))
+    assert m.value == pytest.approx(280 / (3 * 8.5))          # IS 456 B-1.3(d), M25 sigma_cbc 8.5
+    assert s.value == pytest.approx(2000e3 / (0.6 * 1.7e6 + (280 / 25.5 - 1) * 4000))
 
 
 def test_more_steel_reduces_tension_stress_only_slightly():

@@ -41,7 +41,8 @@ class TestC1BearingCapacity:
 
     def test_ngamma_term_included(self):
         r = b.is6403_strip(B=2.25, Df=1.0, gamma=18, c=0.0, phi_deg=30, mode="general")
-        assert r.terms["gamma_term"] == pytest.approx(0.5 * 2.25 * 18 * 22.40, rel=1e-3)
+        dg = 1 + 0.1 * (1.0 / 2.25) * 3 ** 0.5          # IS 6403 5.1.2.2, N_phi = tan^2(60) = 3
+        assert r.terms["gamma_term"] == pytest.approx(0.5 * 2.25 * 18 * 22.40 * dg, rel=1e-3)
 
     def test_adopted_sbc_not_supported_by_workbook_soil_parameters(self):
         # SBC Shear-4 parameters: phi = 6 deg, c = 0.43 kPa. With q = gamma Df the

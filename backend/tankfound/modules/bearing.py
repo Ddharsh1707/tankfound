@@ -62,8 +62,8 @@ def is6403_strip(B: float, Df: float, gamma: float, c: float, phi_deg: float,
 
     q_nu = c Nc + q (Nq - 1) + 0.5 B gamma Ngamma W'
     with q = gamma_above * Df. Local shear: c' = 2c/3, tan phi' = 2/3 tan phi.
-    Depth and inclination factors are left at 1.0 (conservative); add them only
-    once verified against the adopted edition.
+    Depth factors (IS 6403 5.1.2.2): dc = 1 + 0.2 (Df/B) sqrt(N_phi); dq = d_gamma = 1 for phi < 10 deg, else
+    1 + 0.1 (Df/B) sqrt(N_phi), N_phi = tan^2(45 + phi/2). Inclination factors are 1 (vertical load).
     """
     if B <= 0 or Df < 0 or gamma <= 0 or FS <= 0:
         raise ValueError("B, gamma, FS must be > 0 and Df >= 0")
@@ -80,9 +80,12 @@ def is6403_strip(B: float, Df: float, gamma: float, c: float, phi_deg: float,
     Nc, Nq, Ng = bearing_factors(phi_use)
     q = ga * Df
     sc, sq, sg = shape
-    t_c = c_use * Nc * sc
-    t_q = q * (Nq - 1.0) * sq
-    t_g = 0.5 * B * gamma * Ng * water_factor * sg
+    nphi = math.tan(math.radians(45.0 + phi_use / 2.0)) ** 2
+    dc = 1.0 + 0.2 * (Df / B) * math.sqrt(nphi)
+    dq = dg = 1.0 if phi_use < 10.0 else 1.0 + 0.1 * (Df / B) * math.sqrt(nphi)
+    t_c = c_use * Nc * sc * dc
+    t_q = q * (Nq - 1.0) * sq * dq
+    t_g = 0.5 * B * gamma * Ng * water_factor * sg * dg
     q_nu = t_c + t_q + t_g
     q_ns = q_nu / FS
     steps = [
@@ -90,9 +93,11 @@ def is6403_strip(B: float, Df: float, gamma: float, c: float, phi_deg: float,
                  f"phi = {phi_use:.2f} deg ({mode} shear)", Nq, "-", C.IS6403_FACTORS,
                  note=f"Nc = {Nc:.2f}, Nq = {Nq:.2f}, Ngamma = {Ng:.2f}"),
         CalcStep("Overburden at founding level", "q", "gamma * Df", f"{ga} x {Df}", q, "kPa", C.IS6403_BC),
+        CalcStep("Depth factors", "dc, dq = dg", "1 + 0.2 (Df/B) sqrt(N_phi); 1 (phi < 10) or 1 + 0.1 (Df/B) sqrt(N_phi)",
+                 f"Df/B = {Df / B:.3f}, N_phi = {nphi:.3f}", dc, "-", C.IS6403_BC, note=f"dc = {dc:.3f}, dq = dg = {dq:.3f}"),
         CalcStep("Net ultimate bearing capacity", "q_nu",
-                 "c Nc + q(Nq-1) + 0.5 B gamma Ngamma W'" if shape == (1.0, 1.0, 1.0) else
-                 "c Nc sc + q(Nq-1) sq + 0.5 B gamma Ngamma sg W'  (circle: sc 1.3, sq 1.2, sg 0.6)",
+                 "c Nc dc + q(Nq-1) dq + 0.5 B gamma Ngamma dg W'" if shape == (1.0, 1.0, 1.0) else
+                 "c Nc sc dc + q(Nq-1) sq dq + 0.5 B gamma Ngamma sg dg W'  (circle: sc 1.3, sq 1.2, sg 0.6)",
                  f"{t_c:.1f} + {t_q:.1f} + {t_g:.1f}", q_nu, "kPa", C.IS6403_BC if shape == (1.0, 1.0, 1.0) else C.IS6403_SHAPE),
         CalcStep("Net safe bearing capacity", "q_ns", "q_nu / FS", f"{q_nu:.1f} / {FS}", q_ns, "kPa", C.IS6403_BC),
         CalcStep("Gross safe bearing capacity", "q_gs", "q_ns + gamma Df", f"{q_ns:.1f} + {q:.1f}",

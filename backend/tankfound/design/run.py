@@ -654,6 +654,30 @@ def _seis_friction(a: Acc) -> CheckResult:
                           "Confirm base friction coefficient with test data"] if V.value > Vs.value else [])
 
 
+def anchor_allow(a: Acc) -> float:
+    """Allowable tension per anchor. A value taken from API 650 Table 5.21 follows the bolt size and grade now in
+    the design; a value typed by the engineer is used as given."""
+    fv = a.inp.values.get("anchor_allow")
+    if fv is not None and "API 650 Table 5.21" in str(fv.source):
+        from .standards import anchor_allow_api
+        v = anchor_allow_api(a.v("anchor_dia"), a.v("anchor_fy"))
+        if v is not None:
+            a.used.add("anchor_allow")
+            return v
+    return a.v("anchor_allow")
+
+
+def sigma_ct_allow(a: Acc) -> float:
+    """Permissible direct tension. A value taken from IS 3370-2 Table 1 follows the concrete grade now in the design;
+    a value typed by the engineer is used as given."""
+    fv = a.inp.values.get("sigma_ct_allow")
+    if fv is not None and "IS 3370-2 Table 1" in str(fv.source):
+        from .standards import SIGMA_CT
+        a.used.add("sigma_ct_allow")
+        return SIGMA_CT[max(g for g in SIGMA_CT if g <= max(20.0, min(a.v("fck"), 40.0)))]
+    return a.v("sigma_ct_allow")
+
+
 def c_anchor(case: str) -> Callable[[Acc], CheckResult]:
     def fn(a: Acc) -> CheckResult:
         n = int(a.v("n_anchors"))
@@ -667,9 +691,9 @@ def c_anchor(case: str) -> Callable[[Acc], CheckResult]:
         step = an.max_anchor_tension(M, n, D, W - Upress)
         pre = [mw] if case == "wind" else []
         return _chk(f"ANCH-{case.upper()}", f"Peak anchor tension, {case}{' (tank empty)' if case == 'wind' else ''}",
-                    step.value, a.v("anchor_allow"), "<=", "kN", C.API650_E_ANCH, case.capitalize(), pre + [step],
+                    step.value, anchor_allow(a), "<=", "kN", C.API650_E_ANCH, case.capitalize(), pre + [step],
                     ["Increase number of anchors", "Increase bolt diameter / grade",
-                     "Increase bolt circle"] if step.value > a.v("anchor_allow") else [])
+                     "Increase bolt circle"] if step.value > anchor_allow(a) else [])
     return fn
 
 
@@ -837,10 +861,11 @@ def c_tension(a: Acc) -> CheckResult:
                                "crack width to be checked to the project specification"])
     h = hoop(a)
     st_ = rwm.direct_tension_stress(h["T"], a.v("wall_t"), a.v("wall_h"), h["As"].value, a.v("fck"))
-    return _chk("RW-TENSION", "Ringwall concrete direct tension (uncracked)", st_[1].value, a.v("sigma_ct_allow"),
+    lim = sigma_ct_allow(a)
+    return _chk("RW-TENSION", "Ringwall concrete direct tension (uncracked)", st_[1].value, lim,
                 "<=", "MPa", C.IS3370_TENSION, h["case"], h["steps"] + [h["As"]] + st_,
                 ["Increase ringwall thickness", "Add hoop steel (small effect)"]
-                if st_[1].value > a.v("sigma_ct_allow") else [])
+                if st_[1].value > lim else [])
 
 
 def c_vert(a: Acc) -> CheckResult:

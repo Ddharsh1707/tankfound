@@ -149,6 +149,8 @@ def _candidates(inp: DesignInput, var: str) -> Iterator[dict[str, float]]:
             if cur + 1e-9 < dia <= _limit(inp, var, "max", 32.0) + 1e-9:
                 yield {var: dia}
     elif var in ("hoop_bar_count", "beam_bot_n", "beam_top_n"):
+        if var == "hoop_bar_count" and _val(inp, "hoop_bar_dia") is not None:
+            hi = min(hi, _max_hoop_bars(inp, float(_val(inp, "hoop_bar_dia"))))
         n = int(cur) + 2
         while n <= hi + 1e-9:
             yield {var: float(n)}
@@ -333,6 +335,15 @@ def _pair_candidates(inp: DesignInput, dk: str, sk: str, member: str) -> list[di
     return [c for _, _, c in sorted(out, key=lambda t: (t[0], t[1]))]
 
 
+def _max_hoop_bars(inp: DesignInput, dia: float) -> float:
+    """Most hoop bars (both faces) that fit the wall height with the IS 456 26.3.2 clear gap max(bar dia, 25 mm)."""
+    h = _val(inp, "wall_h")
+    if h is None:
+        return math.inf
+    per_face = int(h * 1000.0 // (dia + max(dia, 25.0)))
+    return float(2 * max(per_face, 1))
+
+
 def _count_candidates(inp: DesignInput, dk: str, nk: str) -> list[dict[str, float]]:
     d0, n0 = _val(inp, dk), _val(inp, nk)
     if d0 is None or n0 is None:
@@ -342,7 +353,8 @@ def _count_candidates(inp: DesignInput, dk: str, nk: str) -> list[dict[str, floa
     dias = [d for d in BAR_DIAS if d <= _limit(inp, dk, "max", 32.0) + 1e-9] if allowed(inp, dk) else [d0]
     out = []
     for d in dias:
-        for n in range(2, int(hi) + 1, 2) if allowed(inp, nk) else [int(n0)]:
+        top = min(hi, _max_hoop_bars(inp, d)) if nk == "hoop_bar_count" else hi
+        for n in range(2, int(top) + 1, 2) if allowed(inp, nk) else [int(n0)]:
             a = n * math.pi * d ** 2 / 4
             if a > area0 + 1e-6:
                 out.append((a, n, {dk: d, nk: float(n)}))

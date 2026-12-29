@@ -1,6 +1,6 @@
 """Values used: user changes flow through the calculation; every value carries its standard."""
 from tankfound.design.quickstart import EXAMPLES, build, questions, rebuild
-from tankfound.design.standards import CHOICES, SIGMA_CT, classify, tensile_area
+from tankfound.design.standards import CHOICES, SIGMA_CT, classify, root_area, tensile_area
 
 EX = dict(next(iter(EXAMPLES.values())))
 
@@ -10,7 +10,8 @@ def test_overrides_recalculate_dependents():
     v = inp.values
     assert v["fck"].value == 40 and "changed by you" in v["fck"].source
     assert v["sigma_ct_allow"].value == SIGMA_CT[40.0]
-    assert abs(v["anchor_allow"].value - round(0.8 * 640 * tensile_area(42) / 1000, 1)) < 1e-9
+    # API 650 5.12.2 / Table 5.21: 0.8 Fy on the root area, bolt Fy limited to 380 MPa
+    assert abs(v["anchor_allow"].value - round(0.8 * 380 * root_area(42) / 1000, 1)) < 1e-9
     assert v["D"].value == 30 and v["bolt_circle"].value == 30.3 and v["limit_diff"].value == 30.0
     assert v["mu"].value == 0.5
 

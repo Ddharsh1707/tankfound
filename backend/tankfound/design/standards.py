@@ -74,6 +74,26 @@ def classify(key: str, basis: str) -> dict:
                                                              "change it."}
 
 
+def root_area(d_mm: float) -> Optional[float]:
+    """Net (root) area of a metric coarse bolt, mm2: minor diameter d3 = d - 1.22687 p (ISO 724). API 650 5.12.2
+    applies the allowable anchor stress to this area."""
+    p = PITCH.get(int(round(d_mm)))
+    if p is None or abs(d_mm - round(d_mm)) > 1e-6:
+        return None
+    import math
+    return math.pi / 4 * (d_mm - 1.22687 * p) ** 2
+
+
+def anchor_allow_api(d_mm: float, fy: float) -> Optional[float]:
+    """API 650 Table 5.21 allowable tension per anchor for wind and seismic: 0.8 Fy on the root area, Fy <= 380 MPa."""
+    Ar = root_area(d_mm)
+    return None if Ar is None else 0.8 * min(fy, 380.0) * Ar / 1000.0
+
+
+# IS 456 Table 21 permissible bending compression (MPa), for the modular ratio m = 280 / (3 sigma_cbc), B-1.3(d)
+SIGMA_CBC = {15.0: 5.0, 20.0: 7.0, 25.0: 8.5, 30.0: 10.0, 35.0: 11.5, 40.0: 13.0, 45.0: 14.5, 50.0: 16.0}
+
+
 def tensile_area(d_mm: float) -> Optional[float]:
     """Tensile stress area of a metric coarse bolt (mm2), or None for a size without a standard coarse pitch."""
     p = PITCH.get(int(round(d_mm)))
