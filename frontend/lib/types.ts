@@ -52,6 +52,8 @@ export interface AdvisorOption {
   guide?: ImprovementGuide; input?: DesignInput; fixes?: AdvisorFix[];
   breakdown?: Record<string, number> | null; unpriced?: string[]; quantities?: Record<string, number> | null; what_happens?: string[];
   max_util?: number; governing?: string; reserve_pct?: number;
+  /** a design given with fixed sizes (e.g. an issued calculation), checked exactly as given */
+  given?: boolean;
 }
 export interface Price { total: number | null; breakdown: Record<string, number>; unpriced: string[]; missing: string[]; quantities: Record<string, number>; concrete?: number; steel?: number; excavation?: number }
 export interface AdvisorFix {

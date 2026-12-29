@@ -16,6 +16,8 @@ Values entered by the user always win over these defaults.
 """
 from __future__ import annotations
 
+import json
+
 import bisect
 import math
 from typing import Any, Optional
@@ -265,7 +267,8 @@ def anchor_tensile_area(d_mm: float) -> float:
 
 
 # Answers read from workbook MISPL-9003-C215-112-STR-CAL-003 rev 00 (18-12-2026), tank 112-TT-CR-019C&D at Dahej.
-EXAMPLES = {"112-TT-CR-019C&D (workbook CAL-003 rev 00)": {"city": "Dahej (Bharuch)", "zone": "III", "vb": "44", "coast": "No", "terrain": "Sea coast / flat open land (category 1)", "D": "27", "H": "20", "HL": "18", "product": "Other (enter density)", "rho": "1020", "roof": "cone", "pressure": "1.0", "uplift": "6747", "hazard": "Essential / toxic (SUG III)", "life": "100 years", "report": "Yes", "sbc": "150", "es": "20000", "site": "Stiff soil (N 15-50)", "gwt": "Shallow (at ground level)", "pad": "1.7", "Df": "1.0", "material": "IS 2062 E250", "empty_t": "262", "operating_t": "11974", "hydrotest_t": "11713.1", "piles": "No"}}
+EXAMPLES = {"112-TT-CR-019C&D (workbook CAL-003 rev 00)": {"city": "Dahej (Bharuch)", "zone": "III", "vb": "44", "coast": "No", "terrain": "Sea coast / flat open land (category 1)", "D": "27", "H": "20", "HL": "18", "product": "Other (enter density)", "rho": "1020", "roof": "cone", "pressure": "1.0", "uplift": "6747", "hazard": "Essential / toxic (SUG III)", "life": "100 years", "report": "Yes", "sbc": "150", "es": "20000", "site": "Stiff soil (N 15-50)", "gwt": "Shallow (at ground level)", "pad": "1.7", "Df": "1.0", "material": "IS 2062 E250", "empty_t": "262", "operating_t": "11974", "hydrotest_t": "11713.1", "piles": "No"},
+            "112-TT-CR-019C&D (calculation and drawing rev 00, 21-12-2026)": {"city": "Dahej (Bharuch)", "zone": "III", "vb": "44", "coast": "No", "terrain": "Sea coast / flat open land (category 1)", "D": "27", "H": "20", "HL": "18", "product": "Other (enter density)", "rho": "1020", "roof": "cone", "pressure": "1.0", "uplift": "6747", "hazard": "Essential / toxic (SUG III)", "life": "100 years", "report": "Yes", "sbc": "150", "es": "20000", "site": "Stiff soil (N 15-50)", "gwt": "Shallow (at ground level)", "pad": "1.7", "Df": "1.0", "material": "IS 2062 E250", "empty_t": "262", "operating_t": "11974", "hydrotest_t": "11713.1", "piles": "No", "improve": "Yes", "_given": "{\"label\": \"Design as issued: calculation and drawing rev 00 (21-12-2026)\", \"method\": \"ringwall_strip\", \"values\": {\"wall_t\": 0.6, \"wall_h\": 2.2, \"footing_b\": 2.25, \"footing_D\": 0.5, \"inner_proj\": 0.825, \"Df\": 1.0, \"pcc_t\": 0.05, \"fck\": 35.0, \"fy\": 500.0, \"cover\": 75.0, \"hoop_bar_dia\": 25.0, \"hoop_bar_count\": 36.0, \"vert_bar_dia\": 20.0, \"vert_spacing\": 150.0, \"bar_dia\": 12.0, \"spacing\": 150.0, \"dist_bar_dia\": 12.0, \"dist_spacing\": 150.0, \"n_anchors\": 32.0, \"anchor_dia\": 48.0, \"bolt_circle\": 27.206, \"anchor_embedment\": 1.35, \"anchor_abrg\": 18926.4, \"sbc_net\": 150.0, \"sbc_basis\": \"improved\", \"improve_beyond\": 2.0, \"improve_depth\": 3.5}}"}}
 
 # ------------------------------------------------------------------ questions
 def questions() -> dict:
@@ -680,8 +683,11 @@ def quickstart(answers: dict, objective: Optional[str] = None) -> dict:
     reserve = _num(answers, "_reserve")
     adv = advise(inp, 1.0 if top is None else top, objective, improvement=(answers.get("improve") or "Yes") == "Yes",
                  reserve_pct=reserve or None)
+    given = _given_option(inp, answers.get("_given"))
+    if given:
+        adv["options"] = [given] + list(adv.get("options", []))
     safe = [o for o in adv.get("options", []) if o["status"] in ("safe", "tank", "improve")]
-    chosen = safe[0]["input"] if safe else inp.model_dump()
+    chosen = given["input"] if given else (safe[0]["input"] if safe else inp.model_dump())
     from .improvement import guide_for
     for o in adv.get("options", []):
         g = guide_for(o)
@@ -689,3 +695,30 @@ def quickstart(answers: dict, objective: Optional[str] = None) -> dict:
             o["guide"] = g
     return {"ok": True, "input": inp.model_dump(), "chosen_input": chosen, "defaults": table, "notes": notes,
             "advice": adv}
+
+
+
+def _given_option(inp, given) -> Optional[dict]:
+    """A design given with fixed sizes (an issued calculation and drawing): checked exactly as given, not resized."""
+    if not given:
+        return None
+    if isinstance(given, str):
+        given = json.loads(given)
+    from .schema import METHODS
+    from .run import FieldValue, run_checks
+    from .advisor import _fixes
+    d = inp.model_copy(deep=True)
+    d.meta.method = given.get("method") or d.meta.method
+    for k, v in (given.get("values") or {}).items():
+        d.values[k] = FieldValue(value=v, verified=False, source=given.get("label", "Design as given"))
+    checks = run_checks(d)
+    fails = [c for c in checks if c.status.value == "FAIL"]
+    label = next((m.label for m in METHODS if m.key == d.meta.method), d.meta.method)
+    return {"method": d.meta.method, "label": f"{label}: {given.get('label', 'design as given')}", "given": True,
+            "status": "safe" if not fails else "no",
+            "headline": ("Every check passes as issued." if not fails else
+                         f"As issued, {len(fails)} check{'s' if len(fails) != 1 else ''} fail: the fixes below give the "
+                         f"exact values that pass."),
+            "reasons": [f"{c.name}: {c.demand:.4g} vs {c.capacity:.4g} {c.unit}" for c in fails if c.demand is not None][:12],
+            "counts": {st: sum(1 for c in checks if c.status.value == st) for st in ("PASS", "FAIL", "NOT_CHECKED")},
+            "input": d.model_dump(), "fixes": _fixes(d) if fails else []}

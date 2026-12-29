@@ -1089,7 +1089,8 @@ export default function Wizard() {
       const r = await api.quickstart(send);
       if (!r.ok) { setErr(r.message ?? "Could not design"); setStep(r.message?.includes("zone") || r.message?.includes("wind") ? 0 : 1); return; }
       setRes(r);
-      const best = r.advice?.options.find((o) => ["safe", "tank", "improve"].includes(o.status)) ?? r.advice?.options[0] ?? null;
+      // an example with fixed sizes (a design as issued) is shown first, exactly as given
+      const best = r.advice?.options.find((o) => o.given) ?? r.advice?.options.find((o) => ["safe", "tank", "improve"].includes(o.status)) ?? r.advice?.options[0] ?? null;
       await choose(best, r);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
@@ -1167,9 +1168,9 @@ export default function Wizard() {
               {Object.keys(examples).length > 0 && (
                 <div className="rounded-lg bg-paper px-4 py-3 text-sm">
                   <span className="text-steel">Try an example: </span>
-                  {Object.entries(examples).map(([n, ex]) => (
-                    <button key={n} type="button" className="font-medium text-accent hover:underline"
-                      onClick={() => { setA((x) => ({ ...x, ...ex, city: ex.city || "Dahej (Bharuch)", zone_override: ex.zone ? "1" : "", vb_override: ex.vb ? "1" : "" })); }}>{n}</button>
+                  {Object.entries(examples).map(([n, ex], i) => (
+                    <button key={n} type="button" className={`font-medium text-accent hover:underline ${i ? "ml-3 border-l border-line pl-3" : ""}`}
+                      onClick={() => { setA((x) => ({ ...x, _given: "", ...ex, city: ex.city || "Dahej (Bharuch)", zone_override: ex.zone ? "1" : "", vb_override: ex.vb ? "1" : "" })); }}>{n}</button>
                   ))}
                 </div>
               )}
@@ -1401,9 +1402,11 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
       <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line bg-gradient-to-r from-[#0f3460] to-[#1d4e89] px-6 py-5 text-white">
           <div>
-            <div className="text-xs uppercase tracking-widest text-white/70">Recommended foundation</div>
+            <div className="text-xs uppercase tracking-widest text-white/70">{pick?.given ? "Your design as issued" : "Recommended foundation"}</div>
             <h2 className="mt-1 text-2xl font-semibold">{pick?.label ?? "No foundation found"}</h2>
-            <p className="mt-1 max-w-3xl text-sm text-white/85">{adv.recommendation}</p>
+            <p className="mt-1 max-w-3xl text-sm text-white/85">{pick?.given
+              ? `${pick.headline} Open "All foundation options" for the app's own design: ${adv.recommendation ?? ""}`
+              : adv.recommendation}</p>
           </div>
           <div className="flex flex-col items-end gap-2">
             <span className={`rounded-full px-3 py-1 text-xs font-semibold ${st.cls}`}>{st.t}</span>
