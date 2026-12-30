@@ -85,8 +85,8 @@ ISSUED_REV00: list[dict[str, Any]] = [
     {"key": "FS_wind_sl", "item": "Wind sliding FOS", "page": "8", "issued": 5.18, "unit": "-",
      "why": "divided by the IS 875 force 721 kN although 1,190 kN is the shear adopted; weights as for overturning"},
     {"key": "q_op", "item": "Ringwall footing pressure, DL + LL", "page": "9", "issued": 76.46, "unit": "kPa",
-     "why": "wall height 1.7 m used for 2.2 m, soil over the projections 15.75 kN/m, and the moment of the liquid "
-            "alone (e = 0.083 m); here every eccentric load is in the moment"},
+     "why": "wall height 1.7 m used for 2.2 m (1.7 above + 0.5 below ground); liquid e = 0.083 m where the inner "
+            "half of the wall is 0.15 m from the footing centre. The soil below ground balances on both sides"},
     {"key": "q_seis", "item": "Ringwall footing pressure, DL + LL + EL", "page": "9", "issued": 140.72, "unit": "kPa",
      "why": "vendor line load 93.3 kN/m used instead of the line load from the moment (A.4); base-shear lever arm "
             "2.2 m instead of 2.7 m to the footing base; DL part as above"},
@@ -116,7 +116,8 @@ ISSUED_REV00: list[dict[str, Any]] = [
      "why": "the dry case was used although the sheet puts the water at ground level (its own wet case is 50.66 mm "
             "consolidation); operating load 90,420 kN"},
     {"key": "S_edge", "item": "Total settlement, edge", "page": "15", "issued": 26.46, "unit": "mm",
-     "why": "as for the centre (the sheet's own wet case gives 3.32 + 35.69 = 39.0 mm)"},
+     "why": "as for the centre (the sheet's own wet case gives 3.32 + 35.69 = 39.0 mm). The initial stress also "
+            "leaves out the 1.0 m of soil above the footing level (gamma H of the layer alone)"},
     {"key": "S_diff", "item": "Differential settlement", "page": "15", "issued": 12.4, "unit": "mm",
      "why": "as for the centre"},
     {"key": "q_sbc", "item": "Bearing capacity achieved (settlement criterion)", "page": "20", "issued": 285.9,

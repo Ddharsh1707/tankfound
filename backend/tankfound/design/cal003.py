@@ -136,13 +136,26 @@ def strip(a: Acc) -> dict:
         W1 = R.shell_roof_kN(a) / (math.pi * D)
         steps.append(_s("Shell + roof load per metre", "W1", "(Ws + Wr) / (pi D)", "", W1, "kN/m"))
     loads = [("tank shell + roof", W1, inner + t / 2.0)]
+    # Each part split at ground level (FGL). Below ground the soil sits on both projections to the same height, so
+    # it balances about the wall. Above ground the fill inside the ring is the tank pad: it carries the tank bottom
+    # pressure and is checked with it in A.9 (as the issued calculation does), not in this strip check.
     for c in rw["comps"]:
-        w = c.area * c.gamma
-        loads.append((c.name, w, c.x))
-        steps.append(_s(f"Self weight per metre: {c.name}", "W", "area x gamma",
-                        f"{c.area:.4f} x {c.gamma}", w, "kN/m",
-                        note="ringwall height from the top of the footing to the top of the wall" if c.name ==
-                        "ringwall" else ""))
+        width = c.area / (c.zbot - c.ztop)
+        for part, z0, z1 in (("above ground", c.ztop, min(c.zbot, 0.0)), ("below ground", max(c.ztop, 0.0), c.zbot)):
+            h = z1 - z0
+            if h <= 1e-9:
+                continue
+            label = f"{c.name}, {part}"
+            if c.name.startswith("soil") and part == "above ground":
+                steps.append(_s(f"Tank pad fill over the inner projection, above ground (not in this check)", "W",
+                                "width x h x gamma", f"{width:.3f} x {h:.2f} x {c.gamma}", width * h * c.gamma, "kN/m",
+                                note="part of the tank pad: checked with the tank pressure in A.9"))
+                continue
+            w = width * h * c.gamma
+            loads.append((label, w, c.x))
+            steps.append(_s(f"Self weight per metre: {label}", "W", "width x h x gamma",
+                            f"{width:.3f} x {h:.2f} x {c.gamma}", w, "kN/m",
+                            note=f"h = {h:.2f} m {'above' if part == 'above ground' else 'below'} ground level"))
     wl_op = gL * HL * t / 2.0 * (1 + 0.4 * Av)
     wl_hy = GW * a.v("HL_hydro") * t / 2.0
     Wl = max(wl_op, wl_hy)
@@ -157,7 +170,7 @@ def strip(a: Acc) -> dict:
                     P, "kN/m"))
     steps.append(_s("Moment about the footing centre line", "M", "sum W (b/2 - x)",
                     " + ".join(f"{w:.2f} x {b / 2 - x:+.3f}" for _, w, x in loads), M, "kNm/m",
-                    note="every eccentric load is included (the issued sheet took the liquid alone, e = 0.083 m)"))
+                    note="every load in the strip, about the footing centre; the soil below ground balances on both sides"))
     Z = b ** 2 / 6.0
     p0, pm = P / b, abs(M) / Z
     steps.append(_s("Pressure from the vertical load", "P/A", "P / b", f"{P:.2f} / {b}", p0, "kPa"))
@@ -643,8 +656,16 @@ def settlement(a: Acc) -> Optional[dict]:
         raise Missing(["improve_depth"])
     w = wet(a)
     dq, rsteps = ring_pressure(a, buoyant=w, case="operating")
-    gf = a.v("fill_gamma") - (GW if w else 0.0)
-    s0 = gf * H
+    # initial effective stress at the depth where the stress increase is taken (bottom of the layer, z = H below the
+    # footing): the soil above the footing level counts too (the issued sheet took the layer alone, gamma H)
+    Df, zw, gs, gfill = a.v("Df"), a.v("gwt_depth"), a.v("gamma_soil"), a.v("fill_gamma")
+
+    def eff(g, z0, z1):
+        dry = max(min(z1, zw) - z0, 0.0)
+        sub = max(z1 - max(z0, zw), 0.0)
+        return g * dry + (g - GW) * sub
+    s_over, s_lay = eff(gs, 0.0, Df), eff(gfill, Df, Df + H)
+    s0 = s_over + s_lay
     ds_c = dq * (B / (B + H)) ** 2
     ds_e = 0.65 * ds_c
     f = cc * H / (1 + e0) * 1000.0
@@ -656,9 +677,10 @@ def settlement(a: Acc) -> Optional[dict]:
            f"{q:.1f} x {B} x (1 - {nu}^2) x (1 - {n:.3f}^2) / {Es:.0f} x 1000", si_c, "mm", C.IS8009_IMM),
         _s("Immediate settlement, edge", "Si,e", "0.64 Si,c", f"0.64 x {si_c:.2f}", si_e, "mm", C.IS8009_IMM)] \
         + rsteps + [
-        _s("Initial effective stress in the layer", "sigma0", "gamma' H",
-           f"({a.v('fill_gamma')}{' - ' + str(GW) if w else ''}) x {H}", s0, "kPa",
-           note="water table at or above founding level: effective weights" if w else "above the water table"),
+        _s("Initial effective stress at the bottom of the layer", "sigma0", "gamma'_soil Df + gamma'_layer H",
+           f"{s_over:.2f} + {s_lay:.2f}", s0, "kPa",
+           note=("effective weights below the water table; " if w else "") + "includes the soil above the footing "
+                "level (the issued sheet took gamma H of the layer alone)"),
         _s("Stress increase, centre", "d_sigma,c", "q (B / (B + H))^2", f"{dq:.1f} x ({B} / ({B} + {H}))^2", ds_c,
            "kPa", C.BOUSSINESQ),
         _s("Stress increase, edge", "d_sigma,e", "0.65 d_sigma,c", f"0.65 x {ds_c:.2f}", ds_e, "kPa"),

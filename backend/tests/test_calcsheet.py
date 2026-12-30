@@ -102,7 +102,7 @@ def test_every_failure_has_one_cause(issued):
     ids = [i for w in r["why"] for i in w["ids"]]
     assert len(ids) == len(set(ids)) == r["counts"]["FAIL"]
     kinds = {w["title"]: w["kind"] for w in r["why"]}
-    assert kinds == {"Ringwall footing pressure": "input", "Settlement": "input"}
+    assert kinds == {"Settlement": "input"}
 
 
 def test_only_the_checks_of_the_issued_calculation(issued):
@@ -123,16 +123,26 @@ def test_issued_method_with_corrected_arithmetic(issued):
     assert c["BRG-RW-EL"].capacity == pytest.approx(150 * 1.25)             # IS 1893 Table 1 increase
     assert c["BRG-PAD-HYDROTEST"].capacity == pytest.approx(288.75)        # (150 + 18 x 4.5) x 1.25, A.9
     assert c["BRG-SBC-SUPPORT"].status.value == "PASS"
-    assert {k for k, v in c.items() if v.status.value == "FAIL"} == {"BRG-RW-EL", "SET-EDGE"}
+    assert {k for k, v in c.items() if v.status.value == "FAIL"} == {"SET-EDGE"}
 
 
 def test_trying_the_option_removes_only_that_failure(issued):
     r0 = build(issued)
-    r = explain(issued, "Ringwall footing pressure", "soil report allows 30% increase in bearing for seismic")
-    assert r["accepted"] and r["changes"][0]["to"] == pytest.approx(1.3)
+    r = explain(issued, "Settlement", "soil report gives Cc 0.09, e0 0.70")
+    assert r["accepted"]
     r1 = build(DesignInput.model_validate(r["input"]))
     assert r1["counts"]["FAIL"] == r0["counts"]["FAIL"] - 1
-    assert all("BRG-RW-EL" not in w["ids"] for w in r1["why"])
+    assert all("SET-EDGE" not in w["ids"] for w in r1["why"])
+
+
+def test_strip_soil_split_at_ground_level(issued):
+    """Below ground the soil sits on both projections to the same height and balances; the pad fill above ground
+    is part of the tank pad (A.9), not of the strip check."""
+    c = {x.check_id: x for x in run_checks(with_derived(issued))}["BRG-RW-EL"]
+    names = [s.name for s in c.steps]
+    assert any("soil (inner), below ground" in n for n in names) and any("soil (outer), below ground" in n for n in names)
+    assert any("Tank pad fill" in n and "not in this check" in n for n in names)
+    assert c.status.value == "PASS"
 
 
 # ------------------------------------------------------------------ engineer's explanations
