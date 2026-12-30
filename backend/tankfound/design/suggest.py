@@ -27,11 +27,11 @@ VARIABLES_FOR = [
     ("UPL-GLOBAL", ["footing_b", "footing_D"]),
     ("ANCH-CONC", ["vert_spacing", "vert_bar_dia", "anchor_embedment"]),
     ("ANCH-PULL", ["anchor_abrg"]),
-    ("ANCH-SHEAR", ["n_anchors", "wall_t"]),
-    ("ANCH-INT", ["n_anchors"]),
-    ("WIND-SLIDE", ["n_anchors"]),
-    ("ANCH-SEISMIC", ["n_anchors"]),
-    ("ANCH-WIND", ["n_anchors"]),
+    ("ANCH-SHEAR", ["anchor_dia", "n_anchors", "wall_t"]),
+    ("ANCH-INT", ["anchor_dia", "n_anchors"]),
+    ("WIND-SLIDE", ["anchor_dia", "n_anchors"]),
+    ("ANCH-SEISMIC", ["anchor_dia", "n_anchors"]),
+    ("ANCH-WIND", ["anchor_dia", "n_anchors"]),
     ("ANCH-J", ["n_anchors"]),
     ("RW-HOOP", ["hoop_bar_count", "hoop_bar_dia"]),
     ("RW-RING", ["dist_spacing", "dist_bar_dia"]),
@@ -106,8 +106,13 @@ def _limit(inp: DesignInput, var: str, which: str, default: Optional[float]) -> 
         return default
 
 
+# Variables the app never changes unless the engineer unlocks them in the search limits: the anchor bolt count is
+# a company standard (standards.STANDARD_ANCHORS).
+LOCKED_BY_DEFAULT = {"n_anchors"}
+
+
 def allowed(inp: DesignInput, var: str) -> bool:
-    return bool(inp.meta.limits.get(var, {}).get("allowed", True))
+    return bool(inp.meta.limits.get(var, {}).get("allowed", var not in LOCKED_BY_DEFAULT))
 
 
 def _candidates(inp: DesignInput, var: str) -> Iterator[dict[str, float]]:
@@ -188,6 +193,11 @@ def _candidates(inp: DesignInput, var: str) -> Iterator[dict[str, float]]:
                 return
             yield {"wall_t": cur + d, "inner_proj": inner - d / 2}
             n += 1
+    elif var == "anchor_dia":
+        from .standards import BOLT_SIZES
+        for d in BOLT_SIZES:
+            if cur + 1e-9 < d <= hi + 1e-9:
+                yield {"anchor_dia": d}
     elif var == "n_anchors":
         start = int(cur) + 4 if cur > 0 else 8
         for n in range(start - start % 4, int(hi) + 1, 4):
@@ -410,6 +420,8 @@ def _finish(inp: DesignInput, opt: dict, base_fails: set[str], check_id: str) ->
              if k not in opt["variable"].split("+") and k in FIELD_BY_KEY]
     if extra:
         opt["text"] += " (with " + ", ".join(extra) + ")"
+    if opt["variable"] == "anchor_dia":
+        opt["text"] += "; anchor count kept at the standard; confirm the bolt size with the tank vendor"
     return opt
 
 

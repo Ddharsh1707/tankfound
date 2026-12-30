@@ -193,9 +193,13 @@ FIELDS: list[FieldDef] = [
     F("vert_spacing", "ringwall", "Vertical bar spacing (each face)", "mm", design_variable=True, methods=WALL),
     # anchors
     F("n_anchors", "anchors", "Number of anchor bolts (0 = unanchored)", "-", kind="int",
-      design_variable=True, bounds=(0, 160), step=4),
+      design_variable=True, bounds=(0, 160), step=4,
+      help="Company standard: 32 bolts. The app never changes the count unless it is unlocked in the search limits."),
     F("bolt_circle", "anchors", "Anchor bolt circle diameter", "m"),
-    F("anchor_dia", "anchors", "Anchor bolt diameter", "mm"),
+    F("anchor_dia", "anchors", "Anchor bolt diameter", "mm", design_variable=True, bounds=(20, 64),
+      help="Standard metric size (M24 to M64). With the bolt count fixed at the standard, the app may pick a larger "
+           "size where tension or shear needs it; confirm the size with the tank vendor, or lock it in the search "
+           "limits if the vendor has fixed it."),
     F("anchor_embedment", "anchors", "Anchor embedment hef below top of ringwall", "m", design_variable=True,
       bounds=(0.3, 3.0), step=0.1),
     F("anchor_abrg", "anchors", "Anchor head / plate net bearing area Abrg", "mm2", design_variable=True,

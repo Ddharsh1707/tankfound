@@ -23,7 +23,7 @@ import math
 from typing import Any, Optional
 
 from .costing import OBJECTIVES, suggested
-from .standards import CHOICE_OF, CHOICES, SIGMA_CT, anchor_allow_api, classify, root_area, tensile_area
+from .standards import CHOICE_OF, CHOICES, SIGMA_CT, STANDARD_ANCHORS, anchor_allow_api, classify, root_area, tensile_area
 from .advisor import advise
 from .run import DesignInput
 
@@ -589,7 +589,10 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
         put("sigma_ct_allow", SIGMA_CT[40.0], f"IS 3370-2 Table 1 value for M40 (the table stops at M40; M{float(fck_v):g} "
             "taken as M40)", B, "Permissible direct tension", "MPa")
     put("bolt_circle", round(D + 0.3, 3), "anchor chairs 150 mm outside the shell", B, "Anchor bolt circle", "m")
-    da = float(put("anchor_dia", 48.0, "M48 anchor bolts", B, "Anchor bolt diameter", "mm"))
+    put("n_anchors", float(STANDARD_ANCHORS), f"company standard: {STANDARD_ANCHORS} anchor bolts per tank (fixed)", B,
+        "Number of anchor bolts", "nos")
+    da = float(put("anchor_dia", 48.0, "M48 anchor bolts (size may be increased; confirm with the tank vendor)", B,
+                   "Anchor bolt diameter", "mm"))
     afy = float(put("anchor_fy", 250.0, "anchor bolts IS 2062 E250", B, "Anchor bolt yield strength", "MPa"))
     put("anchor_fu", 410.0, "anchor bolts IS 2062 E250", B, "Anchor bolt tensile strength", "MPa")
     Ar = root_area(da)
@@ -647,7 +650,9 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     d = {"meta": {"project_name": a.get("project") or "New tank", "project_number": "", "tank_id": a.get("tank") or "TK-01",
                   "revision": "Quick start", "method": "ringwall_strip",
                   "method_notes": f"Quick start for {city or 'site'}: zone {zone}, Vb {vb:g} m/s, D {D:g} m x H {H:g} m.",
-                  "limits": {"footing_D": {"allowed": True, "max": round(max(Df - 0.1, 0.4), 2)}}},
+                  "limits": {"footing_D": {"allowed": True, "max": round(max(Df - 0.1, 0.4), 2)},
+                             "n_anchors": {"allowed": False, "note": f"company standard {STANDARD_ANCHORS} bolts"},
+                             "anchor_dia": {"allowed": True, "min": 24.0, "max": 64.0}}},
          "values": out,
          "shell_courses": {"rows": courses, "verified": False,
                            "source": f"Quick start: API 650 one-foot method, {mat}, 2.5 m courses, CA 0"},

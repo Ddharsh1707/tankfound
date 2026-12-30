@@ -195,13 +195,14 @@ def _wall_for_anchor_shear(inp: DesignInput, notes: list[str]) -> DesignInput:
     m = inp.meta.method
     if m not in ("ringwall", "ringwall_strip", "piled_ringwall") or (_val(inp, "n_anchors") or 0) <= 0:
         return inp
-    if not (allowed(inp, "wall_t") and allowed(inp, "n_anchors")):
+    if not allowed(inp, "wall_t"):
         return inp
     r = _by_id(_rc(inp))
     sh = r.get("ANCH-SHEAR")
     if sh is None or sh.numeric_pass is not False:
         return inp
-    n_t = _anchors_needed(inp, ("ANCH-SEISMIC", "ANCH-WIND")) or 8
+    n_t = (_anchors_needed(inp, ("ANCH-SEISMIC", "ANCH-WIND")) or 8) if allowed(inp, "n_anchors") \
+        else int(_val(inp, "n_anchors"))
     t0 = _val(inp, "wall_t")
     hi = _limit(inp, "wall_t", "max", FIELD_BY_KEY["wall_t"].bounds[1])
     t = t0
@@ -284,6 +285,40 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
     # empty tank (coastal wind), anchor shear, tension + shear interaction and wind sliding. The bolt size is the
     # vendor's and is not changed.
     ANCH_IDS = ("ANCH-SEISMIC", "ANCH-WIND", "ANCH-SHEAR", "WIND-SLIDE")
+    if (_val(cur, "n_anchors") or 0) > 0 and not allowed(cur, "n_anchors"):
+        # the count is the standard: size the bolt (standard metric sizes) when the engineer allowed it, tension
+        # first, then shear and wind sliding if a larger bolt helps them
+        if cur.meta.limits.get("anchor_dia", {}).get("allowed") is True:
+            from .standards import BOLT_SIZES
+            cur2 = _set(cur, ch)
+            n_std = int(_val(cur, "n_anchors"))
+            d0 = _val(cur, "anchor_dia") or 0.0
+            lo = _limit(cur, "anchor_dia", "min", 24.0)
+            hi = _limit(cur, "anchor_dia", "max", 64.0)
+            sizes = [d for d in BOLT_SIZES if lo - 1e-9 <= d <= hi + 1e-9 and d >= d0 - 1e-9] or [d0]
+
+            def first(ids_):
+                for d in sizes:
+                    r = _by_id(_rc(_set(cur2, {"anchor_dia": d})))
+                    if all(r[k].numeric_pass is not False and not over_reserve(r[k]) for k in ids_ if k in r):
+                        return d
+                return None
+            dt = first(("ANCH-SEISMIC", "ANCH-WIND"))
+            if dt is None:
+                notes.append(f"Anchor tension cannot pass with the standard {n_std} bolts up to M{hi:g} (E250 bolts): "
+                             "a higher bolt grade from the tank vendor, or unlocking the bolt count, is needed")
+                dt = sizes[-1]
+            ds = first(ANCH_IDS)
+            d = ds if ds is not None and ds > dt else dt
+            if ds is None:
+                notes.append(f"Anchor shear / wind sliding cannot pass with the standard {n_std} bolts up to "
+                             f"M{hi:g}: anchor reinforcement round the bolts or shear lugs are needed")
+            if abs(d - d0) > 1e-9:
+                ch["anchor_dia"] = d
+                notes.append(f"Anchor bolts kept at the standard {n_std}; bolt size M{d0:g} -> M{d:g} "
+                             "(confirm with the tank vendor)")
+        else:
+            notes.append("Anchor bolt count and size are fixed; anchor checks are reported as they are")
     if (_val(cur, "n_anchors") or 0) > 0 and allowed(cur, "n_anchors"):
         cur2 = _set(cur, ch)
         for n in range(8, int(_limit(cur, "n_anchors", "max", 160.0)) + 1, 4):
@@ -329,7 +364,17 @@ def size_reinforcement(inp: DesignInput) -> tuple[DesignInput, list[str]]:
             if not moved:
                 notes.append(f"{cid} cannot pass within limits")
                 break
-    # tension + shear interaction depends on the anchor reinforcement sized above: add anchors only if it still fails
+    # tension + shear interaction depends on the anchor reinforcement sized above: add anchors (or, with the count
+    # fixed, a larger standard bolt) only if it still fails
+    if (_val(cur, "n_anchors") or 0) > 0 and not allowed(cur, "n_anchors") \
+            and cur.meta.limits.get("anchor_dia", {}).get("allowed") is True:
+        from .standards import BOLT_SIZES
+        for d in BOLT_SIZES:
+            r = _by_id(_rc(cur)).get("ANCH-INT")
+            if r is None or (r.numeric_pass is not False and not over_reserve(r)):
+                break
+            if d > (_val(cur, "anchor_dia") or 0) + 1e-9 and d <= _limit(cur, "anchor_dia", "max", 64.0) + 1e-9:
+                cur = _set(cur, {"anchor_dia": d})
     if (_val(cur, "n_anchors") or 0) > 0 and allowed(cur, "n_anchors"):
         for _ in range(40):
             r = _by_id(_rc(cur)).get("ANCH-INT")

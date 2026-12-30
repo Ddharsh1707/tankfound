@@ -1050,7 +1050,19 @@ def anchor_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckR
             ("ANCH-CONC", "Anchor concrete breakout (ACI 318)", c_anchor_concrete("breakout")),
             ("ANCH-PULL", "Anchor pull-out / blowout (ACI 318)", c_anchor_concrete("pullout")),
             ("ANCH-SHEAR", "Anchor bolt shear (ACI 318)", c_anchor_shear),
-            ("ANCH-INT", "Anchor tension + shear interaction (ACI 318)", c_anchor_interaction)]
+            ("ANCH-INT", "Anchor tension + shear interaction (ACI 318)", c_anchor_interaction),
+            ("ANCH-SPACE", "Anchor spacing (API 650)", c_anchor_spacing)]
+
+
+def c_anchor_spacing(a: Acc) -> CheckResult:
+    """API 650 5.12.3: anchors not more than 3 m apart round the bolt circle."""
+    n, bcd = a.v("n_anchors"), a.v("bolt_circle")
+    s = math.pi * bcd / n
+    st = CalcStep("Anchor spacing on the bolt circle", "s", "pi BCD / n", f"pi x {bcd:g} / {n:g}", s, "m",
+                  C.API650_ANCH_SPACING)
+    return _chk("ANCH-SPACE", "Anchor spacing (API 650)", s, 3.0, "<=", "m", C.API650_ANCH_SPACING, "Geometry", [st],
+                [f"At least {math.ceil(math.pi * bcd / 3.0)} anchors are needed on a {bcd:g} m bolt circle; the "
+                 f"{n:g}-bolt standard does not meet the 3 m limit for this diameter"] if s > 3.0 + 1e-9 else [])
 
 
 def check_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckResult]]]:
@@ -1094,6 +1106,7 @@ def check_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckRe
         plan.insert(11, ("ANCH-PULL", "Anchor pull-out / blowout (ACI 318)", c_anchor_concrete("pullout")))
         plan.insert(12, ("ANCH-SHEAR", "Anchor bolt shear (ACI 318)", c_anchor_shear))
         plan.insert(13, ("ANCH-INT", "Anchor tension + shear interaction (ACI 318)", c_anchor_interaction))
+        plan.insert(14, ("ANCH-SPACE", "Anchor spacing (API 650)", c_anchor_spacing))
     return plan
 
 

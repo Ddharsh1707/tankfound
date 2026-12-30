@@ -174,7 +174,8 @@ def _trial(inp: DesignInput, method: str, top: Optional[float]) -> DesignInput:
     df = _num(inp, "Df") or 1.0
     for k in NO_INCREASE:
         put(k, 1.0, "Advisor: no capacity increase (conservative; enter a documented value to use one)")
-    put("n_anchors", 48)
+    from .standards import STANDARD_ANCHORS
+    put("n_anchors", float(STANDARD_ANCHORS), f"Company standard: {STANDARD_ANCHORS} anchor bolts per tank (fixed)")
     put("anchor_embedment", 0.5)
     put("anchor_abrg", 15000)
     for k, v in (("hoop_bar_dia", 20), ("hoop_bar_count", 20), ("vert_bar_dia", 12), ("vert_spacing", 150)):
@@ -218,7 +219,8 @@ def _trial(inp: DesignInput, method: str, top: Optional[float]) -> DesignInput:
         if f.methods and method not in f.methods:
             continue
         cur = dict(lim.get(k) or {})
-        cur["allowed"] = True
+        from .suggest import LOCKED_BY_DEFAULT
+        cur.setdefault("allowed", k not in LOCKED_BY_DEFAULT)   # a locked variable stays locked
         cur.setdefault(which, default)
         lim[k] = cur
     d["meta"]["method_notes"] = (f"Advisor trial for {method}. " + (d["meta"].get("method_notes") or "")).strip()

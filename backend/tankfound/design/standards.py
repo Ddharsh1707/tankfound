@@ -74,6 +74,14 @@ def classify(key: str, basis: str) -> dict:
                                                              "change it."}
 
 
+# Company standard: number of anchor bolts per tank. The app never changes it on its own; the engineer can lock or
+# unlock it in the search limits (meta.limits["n_anchors"]).
+STANDARD_ANCHORS = 32
+# Standard metric anchor bolt sizes the app may offer when the count is fixed (bolt size to be confirmed with the
+# tank vendor)
+BOLT_SIZES = (24.0, 30.0, 36.0, 42.0, 48.0, 56.0, 64.0)
+
+
 def root_area(d_mm: float) -> Optional[float]:
     """Net (root) area of a metric coarse bolt, mm2: minor diameter d3 = d - 1.22687 p (ISO 724). API 650 5.12.2
     applies the allowable anchor stress to this area."""
