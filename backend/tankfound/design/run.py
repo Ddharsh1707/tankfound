@@ -1076,6 +1076,13 @@ def check_plan(inp: DesignInput) -> list[tuple[str, str, Callable[[Acc], CheckRe
             n = int(float(fv.value))
         except ValueError:
             n = None
+    from .cal003 import plan as cal003_plan
+    return cal003_plan(inp)
+
+
+def extended_plan(n: Optional[int]) -> list[tuple[str, str, Callable[[Acc], CheckResult]]]:
+    """The earlier, wider ringwall check set (ACI anchors, IS 3370 tension, ring bending, ...). Not used: the
+    ringwall with footing is checked exactly as the issued calculation CAL-003 does (cal003.py)."""
     plan = [
         ("BRG-SBC-SUPPORT", "Design SBC supported by IS 6403", c_sbc_support),
         ("BRG-RW-OPERATING", "Ringwall footing bearing, operating", c_bearing_strip("operating", None)),
@@ -1336,7 +1343,7 @@ def run_checks(inp: DesignInput, skip: tuple[str, ...] = ()) -> list[CheckResult
     """All checks of the plan; `skip` drops check ids by prefix (the optimiser skips ground checks
     such as settlement while it searches, and verifies the final design with every check)."""
     errors = validate_inputs(inp)
-    return [_run_one(inp, errors, cid, name, fn) for cid, name, fn in check_plan(inp) + _site_plan(inp)
+    return [_run_one(inp, errors, cid, name, fn) for cid, name, fn in check_plan(inp) + (_site_plan(inp) if inp.meta.method != "ringwall_strip" else [])
             if not (skip and cid.startswith(skip))]
 
 

@@ -64,30 +64,30 @@ def test_missing_input_gives_not_checked_naming_it():
     inp = preset()
     inp.values["wind_moment"] = FieldValue(value=None)
     inp.values["Vb"] = FieldValue(value=None)
-    c = by_id(run_design(inp))["ANCH-WIND"]
+    c = by_id(run_design(inp))["WIND-OT"]
     assert c["status"] == "NOT_CHECKED"
-    assert any("wind_moment" in m for m in c["missing_inputs"]) and any("Vb" in m for m in c["missing_inputs"])
+    assert any("Vb" in m for m in c["missing_inputs"])
 
 
-def test_wind_uses_vendor_moment_when_given_else_is875():
+def test_wind_uses_the_higher_of_vendor_and_is875():
+    """CAL-003 A.3.2: the higher of the IS 875 value and the vendor value is considered."""
     inp = preset()
-    c = by_id(run_design(inp))["ANCH-WIND"]
-    assert "IS 875" in c["steps"][0]["note"]
-    inp.values["wind_moment"] = FieldValue(value=12345)
-    c = by_id(run_design(inp))["ANCH-WIND"]
-    assert c["steps"][0]["value"] == 12345 and "vendor" in c["steps"][0]["note"]
+    inp.values["wind_moment"] = FieldValue(value=None)
+    c = by_id(run_design(inp))["WIND-OT"]
+    is875 = next(s for s in c["steps"] if s["symbol"] == "Mw" and s["formula"] == "Fw H / 2")["value"]
+    used = next(s for s in c["steps"] if s["formula"].startswith("max(Fz H/2"))["value"]
+    assert used == pytest.approx(is875)
+    inp.values["wind_moment"] = FieldValue(value=is875 * 3, source="vendor")
+    c = by_id(run_design(inp))["WIND-OT"]
+    assert next(s for s in c["steps"] if s["formula"].startswith("max(Fz H/2"))["value"] == pytest.approx(is875 * 3)
 
 
 def test_ringwall_checks_and_suggestions():
     ids = by_id(run_design(preset()))
-    assert ids["RW-HOOP"]["status"] == "FAIL" and ids["RW-TENSION"]["status"] == "FAIL"
+    assert ids["RW-HOOP"]["status"] == "FAIL"
     items = {i["check_id"]: i for i in suggest(preset())}
     hoop = {o["variable"]: o for o in items["RW-HOOP"]["options"]}
     assert hoop["hoop_bar_count"]["to"] > 20 and hoop["hoop_bar_dia"]["to"] > 16
-    wall = items["RW-TENSION"]["options"][0]
-    assert wall["variable"] == "wall_t" and wall["to"] > 0.6
-    # wall stays centred: inner projection reduced by half the thickening
-    assert wall["changes"]["inner_proj"] == pytest.approx(0.825 - (wall["to"] - 0.6) / 2)
 
 
 def test_quantities_reported():
@@ -102,7 +102,7 @@ def test_negative_dimension_rejected_and_not_used():
     inp.values["footing_b"] = FieldValue(value=-2.25)
     r = run_design(inp)
     assert "footing_b" in r["input_errors"]
-    assert by_id(r)["BRG-RW-OPERATING"]["status"] == "NOT_CHECKED"
+    assert by_id(r)["BRG-RW-DL"]["status"] == "NOT_CHECKED"
 
 
 def test_increase_factor_without_source_rejected():
@@ -110,7 +110,7 @@ def test_increase_factor_without_source_rejected():
     inp.values["seismic_bearing_increase"] = FieldValue(value=1.3, source="")
     r = run_design(inp)
     assert "seismic_bearing_increase" in r["input_errors"]
-    assert by_id(r)["BRG-RW-SEISMIC"]["status"] == "NOT_CHECKED"
+    assert by_id(r)["BRG-RW-EL"]["status"] == "NOT_CHECKED"
 
 
 def test_shell_courses_must_match_shell_height():
@@ -131,7 +131,7 @@ def test_unanchored_tank_checks_J():
     inp = preset()
     inp.values["n_anchors"] = FieldValue(value=0)
     ids = by_id(run_design(inp))
-    assert "ANCH-J" in ids and "ANCH-SEISMIC" not in ids
+    assert "ANCH-J" in ids
     assert ids["ANCH-J"]["status"] == "FAIL"
 
 
@@ -139,19 +139,20 @@ def test_groundwater_reduces_uplift_resistance():
     deep, wet = preset(), preset()
     deep.values["gwt_depth"] = FieldValue(value=20)
     wet.values["gwt_depth"] = FieldValue(value=0)
-    assert by_id(run_design(deep))["UPL-GLOBAL"]["demand"] > by_id(run_design(wet))["UPL-GLOBAL"]["demand"]
+    assert by_id(run_design(deep))["UPL-CBR"]["demand"] > by_id(run_design(wet))["UPL-CBR"]["demand"]
 
 
 def test_footing_width_change_updates_pressure():
     a, b = preset(), preset()
     b.values["footing_b"] = FieldValue(value=3.0)
-    assert by_id(run_design(b))["BRG-RW-OPERATING"]["demand"] < by_id(run_design(a))["BRG-RW-OPERATING"]["demand"]
+    b.values["inner_proj"] = FieldValue(value=float(a.values["inner_proj"].value) + 0.375)   # widened both sides
+    assert by_id(run_design(b))["BRG-RW-DL"]["demand"] < by_id(run_design(a))["BRG-RW-DL"]["demand"]
 
 
 def test_density_change_updates_loads():
     a, b = preset(), preset()
     b.values["rho"] = FieldValue(value=1250)
-    assert by_id(run_design(b))["BRG-RW-OPERATING"]["demand"] > by_id(run_design(a))["BRG-RW-OPERATING"]["demand"]
+    assert by_id(run_design(b))["BRG-RW-DL"]["demand"] > by_id(run_design(a))["BRG-RW-DL"]["demand"]
 
 
 # ------------------------------------------------------------------ suggestions
@@ -261,11 +262,12 @@ def test_search_respects_engineer_max():
 
 def test_locked_variable_never_changed():
     inp = preset()
-    inp.meta.limits = {"n_anchors": {"allowed": False}}
+    inp.meta.limits = {"hoop_bar_count": {"allowed": False}, "hoop_bar_dia": {"allowed": False}}
     items = {i["check_id"]: i for i in suggest(inp)}
-    assert not items["ANCH-SEISMIC"]["options"]
-    assert "Locked by you" in items["ANCH-SEISMIC"]["message"]
-    assert "n_anchors" not in auto_design(inp)["changes"]
+    assert not items["RW-HOOP"]["options"]
+    assert "Locked by you" in items["RW-HOOP"]["message"]
+    ch = auto_design(inp)["changes"]
+    assert "hoop_bar_count" not in ch and "hoop_bar_dia" not in ch
 
 
 def test_soil_over_footing_follows_geometry():
@@ -293,11 +295,6 @@ def test_ring_action_uniform_pressure_and_ring_bending():
     assert q == pytest.approx(P / rw["b"]) and qmin == q
     P2, e, m, _ = strip_eccentric_moment(a, "operating")
     assert P2 == pytest.approx(P) and m == pytest.approx(P * e)
-    ring = {c.check_id: c for c in run_checks(inp)}["RW-RING"]
-    M = next(s for s in ring.steps if s.symbol == "M").value
-    R = d["values"]["D"]["value"] / 2 + (rw["b"] / 2 - rw["xw"])
-    P3, e3, m3, _ = strip_eccentric_moment(a, ring.load_case.lower())
-    assert M == pytest.approx(abs(m3) * R)
     d["values"]["rw_pressure"] = {"value": "eccentric (free strip)", "source": "test"}
     q2, _, _, _ = strip_pressure(Acc(DesignInput.model_validate(d), {}), "operating")
     assert q2 > q       # free strip puts the load on the inner edge

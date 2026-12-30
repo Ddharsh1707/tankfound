@@ -170,3 +170,24 @@ def mark_verified(key: str, verified_by: str) -> Clause:
 
 
 _ORIGINAL.update(_REGISTRY)
+
+# ------------------------------------------------------------------ as cited in the ringwall calculation (CAL-003)
+IS1904_STAB = _reg(Clause("IS1904.17", "IS 1904", "1986", "17",
+                          "Factor of safety against sliding and overturning (1.5, as cited in the calculation)"))
+PIP_HOOP = _reg(Clause("PIP.STE03020.5.6.3.3", "PIP STE03020", "as cited", "5.6.3.3",
+                       "Ringwall hoop steel As = 1.6 T / (0.9 fy), T the unfactored hoop tension"))
+API650_B_RW = _reg(Clause("API650.B.4.2.3", "API 650", "13th ed. (2020)", "Annex B, B.4.2.3(d)",
+                          "Ringwall minimum steel 0.0025 x cross-section area"))
+IS456_FLEX_T = _reg(Clause("IS456.6.2.2", "IS 456", "2000", "6.2.2",
+                           "Flexural tensile strength 0.7 sqrt(fck) (used in the calculation as the allowable tension)"))
+API650_E_COUNTER = _reg(Clause("API650.E.6.2.3/F.7.5", "API 650", "13th ed. (2020)", "E.6.2.3 and F.7.5",
+                               "Counterbalancing weight; product over the inside of the ringwall x (1 - 0.4 Av)"))
+API650_SETTLE = _reg(Clause("API650.7.3.6", "API 650", "13th ed. (2020)", "7.3.6.5 / 7.3.6.6",
+                            "Settlement measurement; 1 in 300 along the periphery (as cited)"))
+IS1893_AH = _reg(Clause("IS1893.1.6.4.2", "IS 1893 (Part 1)", "2016", "6.4.2",
+                        "Ah = (Z/2)(I/R)(Sa/g); Av = 2/3 Ah"))
+SOIL_PROPORTIONAL = _reg(Clause("THEORY.LAYERED-BC", "Two-layer bearing capacity", "as cited",
+                                "Proportional method, Hcr = B tan(45 + phi/2) (Terzaghi failure zone)",
+                                "Bearing capacity of a treated layer over weak soil"))
+STEINBRENNER = _reg(Clause("THEORY.STEINBRENNER", "Elastic theory", "Bowles, Foundation Analysis and Design",
+                           "Steinbrenner influence factors I1, I2", "Immediate settlement of a layer of finite depth"))

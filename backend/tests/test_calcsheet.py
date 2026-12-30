@@ -41,8 +41,10 @@ def test_lines_are_the_corrected_values(issued):
     assert _line(r, "Ti") == pytest.approx(0.204, abs=0.002)        # shell bottom course, consistent units
     assert _line(r, "Tc") == pytest.approx(5.45, abs=0.01)
     assert _line(r, "Xi") == pytest.approx(6.75)
-    w = 1.273 * _line(r, "Mrw") / 27.0 ** 2
-    assert _line(r, "w_E") == pytest.approx(w)
+    ao, ai = 13.8, 13.2                                            # CAL-003 A.4: R = M / (pi beta^2 a^2)
+    al = ai / ao
+    beta = 2 / 3 * (1 - al ** 3) / (1 - al ** 2)
+    assert _line(r, "w_E") == pytest.approx(_line(r, "Mrw") / (3.141592653589793 * beta ** 2 * ao ** 2))
 
 
 def test_statuses_are_the_engines(issued):
@@ -100,19 +102,37 @@ def test_every_failure_has_one_cause(issued):
     ids = [i for w in r["why"] for i in w["ids"]]
     assert len(ids) == len(set(ids)) == r["counts"]["FAIL"]
     kinds = {w["title"]: w["kind"] for w in r["why"]}
-    assert kinds["Tank pad bearing"] == "real" and kinds["Settlement"] == "input"
-    t = [w for w in r["why"] if w["title"] == "Concrete hoop tension"][0]
-    assert t["kind"] == "default" and t["action"] == {"rw_tension_basis": "cracked (steel only)"}
+    assert kinds == {"Ringwall footing pressure": "input", "Settlement": "input"}
+
+
+def test_only_the_checks_of_the_issued_calculation(issued):
+    """CAL-003 checks only: no anchor concrete, ring bending, IS 3370 tension or site screening."""
+    ids = {c.check_id for c in run_checks(with_derived(issued))}
+    assert not any(i.startswith(("ANCH-", "SITE-", "OVT-")) for i in ids)
+    assert "RW-RING" not in ids and "UPL-GLOBAL" not in ids
+    for i in ("SEIS-SLIDE", "SEIS-SLIDE-EMPTY", "WIND-OT", "WIND-SLIDE", "BRG-RW-DL", "BRG-RW-EL", "BRG-RW-WL",
+              "FTG-FLEX", "FTG-SHEAR", "RW-HOOP", "RW-HOOP-MIN", "RW-HOOP-456", "RW-TENSION", "UPL-CBR",
+              "BRG-PAD-HYDROTEST", "BRG-RW-TOTAL", "SET-EDGE", "BRG-SBC-SUPPORT", "SET-IMM-EDGE"):
+        assert i in ids, i
+
+
+def test_issued_method_with_corrected_arithmetic(issued):
+    c = {x.check_id: x for x in run_checks(with_derived(issued))}
+    assert c["FTG-FLEX"].capacity == pytest.approx(754.0, abs=1)            # T12 @ 150
+    assert c["RW-TENSION"].capacity == pytest.approx(0.7 * 35 ** 0.5)       # 0.7 sqrt(fck), as in A.7.4
+    assert c["BRG-RW-EL"].capacity == pytest.approx(150 * 1.25)             # IS 1893 Table 1 increase
+    assert c["BRG-PAD-HYDROTEST"].capacity == pytest.approx(288.75)        # (150 + 18 x 4.5) x 1.25, A.9
+    assert c["BRG-SBC-SUPPORT"].status.value == "PASS"
+    assert {k for k, v in c.items() if v.status.value == "FAIL"} == {"BRG-RW-EL", "SET-EDGE"}
 
 
 def test_trying_the_option_removes_only_that_failure(issued):
-    from tankfound.design.run import FieldValue
     r0 = build(issued)
-    d = issued.model_copy(deep=True)
-    d.values["rw_tension_basis"] = FieldValue(value="cracked (steel only)", source="test")
-    r1 = build(d)
+    r = explain(issued, "Ringwall footing pressure", "soil report allows 30% increase in bearing for seismic")
+    assert r["accepted"] and r["changes"][0]["to"] == pytest.approx(1.3)
+    r1 = build(DesignInput.model_validate(r["input"]))
     assert r1["counts"]["FAIL"] == r0["counts"]["FAIL"] - 1
-    assert all("RW-TENSION" not in w["ids"] for w in r1["why"])
+    assert all("BRG-RW-EL" not in w["ids"] for w in r1["why"])
 
 
 # ------------------------------------------------------------------ engineer's explanations
@@ -126,13 +146,14 @@ def test_approval_alone_is_not_accepted_and_says_what_happens(issued):
 
 
 def test_value_with_basis_is_accepted_recorded_and_rechecked(issued):
-    r = explain(issued, "Settlement", "Soil report gives Es = 60 MPa")
-    assert r["accepted"] and r["changes"][0]["to"] == 60.0
+    r = explain(issued, "Settlement", "Soil report gives Cc 0.06, e0 0.70 for the layer")
+    assert r["accepted"] and {c["key"]: c["to"] for c in r["changes"]} == {"cc_layer": 0.06, "e0_layer": 0.7}
     d = DesignInput.model_validate(r["input"])
-    assert all(float(x["Es"]) == 60000.0 for x in d.soil_layers.rows)
-    assert "Engineer's explanation" in d.soil_layers.source
+    assert "Engineer's explanation" in d.values["cc_layer"].source
     assert d.meta.explanations[-1]["cause"] == "Settlement"
-    assert {x["id"]: x["status"] for x in r["after"]} == {"SET-CENTRE": "PASS", "SET-EDGE": "PASS", "SET-DIFF": "PASS"}
+    assert all(x["status"] == "PASS" for x in r["after"])
+    r = explain(issued, "Settlement", "Soil report gives Es = 60 MPa")
+    assert r["accepted"] and r["changes"][0]["key"] == "Es" and r["changes"][0]["to"] == 60000.0
 
 
 def test_accepted_but_not_enough_still_fails_with_consequence(issued):

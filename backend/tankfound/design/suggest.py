@@ -24,12 +24,13 @@ VARIABLES_FOR = [
     ("FTG-FLEX", ["spacing", "bar_dia", "footing_D"]),
     ("FTG-SHEAR", ["footing_D"]),
     ("OVT-ANCH", ["footing_b", "footing_D"]),
-    ("UPL-GLOBAL", ["footing_b", "footing_D"]),
+    ("UPL-", ["footing_b", "footing_D"]),
+    ("WIND-OT", ["footing_b", "footing_D"]),
     ("ANCH-CONC", ["vert_spacing", "vert_bar_dia", "anchor_embedment"]),
     ("ANCH-PULL", ["anchor_abrg"]),
     ("ANCH-SHEAR", ["anchor_dia", "n_anchors", "wall_t"]),
     ("ANCH-INT", ["anchor_dia", "n_anchors"]),
-    ("WIND-SLIDE", ["anchor_dia", "n_anchors"]),
+    ("WIND-SLIDE", ["footing_b", "footing_D"]),
     ("ANCH-SEISMIC", ["anchor_dia", "n_anchors"]),
     ("ANCH-WIND", ["anchor_dia", "n_anchors"]),
     ("ANCH-J", ["n_anchors"]),
@@ -37,6 +38,7 @@ VARIABLES_FOR = [
     ("RW-RING", ["dist_spacing", "dist_bar_dia"]),
     ("RW-TENSION", ["wall_t", "hoop_bar_count"]),
     ("RW-VERT", ["vert_spacing", "vert_bar_dia"]),
+    ("RW-HORZ", ["hoop_bar_count", "hoop_bar_dia"]),
 ]
 
 METHOD_VARIABLES = {

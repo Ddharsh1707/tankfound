@@ -95,21 +95,20 @@ def test_ground_improvement_targets_cover_settlement():
     inp = DesignInput.model_validate(json.loads(p.read_text()))
     assert inp.meta.method == "ringwall_strip" and inp.values["sbc_basis"].value == "improved"
     res = {c.check_id: c.status.value for c in run_checks(inp)}
-    assert all(res[k] == "PASS" for k in res if k.startswith(("SET-", "BRG-RW", "BRG-PAD", "FTG-", "RW-")))
+    assert all(res[k] == "PASS" for k in res if k.startswith(("SET-", "BRG-RW", "BRG-PAD", "FTG-", "RW-"))), res
     assert "settlement improvement factor" in inp.soil_layers.source
 
 
-def test_anchor_shear_takes_over_when_friction_is_short():
+def test_wind_sliding_as_in_the_issued_calculation():
+    """CAL-003 A.3.5: foundation and empty corroded tank sliding on the soil, FOS = mu W / Fw >= 1.5."""
     import json
     from pathlib import Path
     from tankfound.design.run import DesignInput, run_checks
     p = Path(__file__).parents[1] / "tankfound/design/presets/112_TT_CR_019CD_workbook_rev00_improved.json"
     res = {c.check_id: c for c in run_checks(DesignInput.model_validate(json.loads(p.read_text())))}
     ws = res["WIND-SLIDE"]
-    assert "anchors in shear" in ws.name and ws.unit == "kN"            # friction FS 1.25 < 1.5: anchors carry it
-    assert res["ANCH-SHEAR"].status.value == "PASS" and res["ANCH-INT"].status.value == "PASS"
-    names = [s.name for s in res["ANCH-SHEAR"].steps]
-    assert "Breakout strength in shear" in names and "Pryout strength" in names and "Steel strength in shear" in names
+    assert ws.comparator == ">=" and ws.capacity == pytest.approx(1.5) and ws.unit == "-"
+    assert "ANCH-SHEAR" not in res
 
 
 def test_aci_shear_formulas():
@@ -127,7 +126,8 @@ def test_screening_flags_liquefaction_and_clay():
     from tankfound.design.run import screening, run_checks
     sc = {x["id"]: x for x in screening(inp)}
     assert sc["SITE-LIQ"]["needed"]                                   # zone III, sand, water at ground level
-    assert any(c.check_id == "SITE-LIQ" and c.status.value == "NOT_CHECKED" for c in run_checks(inp))
+    # the ringwall with footing runs the issued calculation's checks only: the screening is listed, not checked
+    assert not any(c.check_id.startswith("SITE-") for c in run_checks(inp))
     inp, _, _ = build({"city": "Bengaluru", "D": 15, "H": 12, "soil": "Medium clay (indented by thumbnail)"})
     sc = {x["id"]: x for x in screening(inp)}
     assert not sc["SITE-LIQ"]["needed"] and sc["SITE-CONSOL"]["needed"]

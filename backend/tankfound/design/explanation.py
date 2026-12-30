@@ -16,10 +16,11 @@ from typing import Any, Optional
 
 from .run import DesignInput, FieldValue, TableValue, run_checks, with_derived
 
-CAUSE_IDS = {"Tank pad bearing": ("BRG-PAD-OPERATING", "BRG-PAD-HYDROTEST"), "Ring bending steel": ("RW-RING",),
-             "Settlement": ("SET-CENTRE", "SET-EDGE", "SET-DIFF"),
-             "Wind sliding and bolt shear": ("WIND-SLIDE", "ANCH-SHEAR", "ANCH-INT"),
-             "Concrete hoop tension": ("RW-TENSION",), "Global uplift": ("UPL-GLOBAL",)}
+CAUSE_IDS = {"Tank pad bearing": ("BRG-PAD-OPERATING", "BRG-PAD-HYDROTEST", "BRG-RW-TOTAL"),
+             "Ringwall footing pressure": ("BRG-RW-DL", "BRG-RW-EL", "BRG-RW-WL"),
+             "Settlement": ("SET-CENTRE", "SET-EDGE", "SET-DIFF", "SET-IMM-EDGE", "SET-IMM-DIFF"),
+             "Wind sliding and overturning": ("WIND-SLIDE", "WIND-OT"),
+             "Global uplift": ("UPL-CBR", "UPL-PRESS", "UPL-TOTAL", "UPL-WIND")}
 
 _NUM = r"(\d+(?:[.,]\d+)?)"
 
@@ -28,18 +29,15 @@ CONSEQUENCE = {
     "Tank pad bearing": "The ground under the full tank is loaded beyond its safe capacity. During hydrotest the soil "
                         "can yield under the tank: sudden, uneven settlement, the tank tilts, the bottom plate buckles "
                         "and the ringwall cracks. Repair means emptying, jacking and re-levelling the tank.",
-    "Ring bending steel": "The footing is short of circumferential steel, so it cracks round its circumference. Water "
-                          "reaches the bars and they corrode; the footing loses its ring stiffness and the ringwall can "
-                          "rotate outwards under the shell load.",
-    "Settlement": "The tank settles more than the limits allow. The shell tilts out of plumb, a floating roof can "
-                  "jam, nozzles and pipe connections are strained, and the shell-to-bottom joint is overstressed. "
-                  "Repair means jacking and re-levelling.",
-    "Wind sliding and bolt shear": "Under the design wind with the tank empty, friction cannot hold it, so the tank "
-                                   "pushes sideways on its bolts. The concrete in front of each bolt can break out; "
-                                   "the tank can then shift, tearing the bottom or its pipe connections.",
-    "Concrete hoop tension": "The ringwall cracks in fine vertical cracks round its circumference. The hoop steel still "
-                             "carries the tension, so it stays strong, but the cracks need sealing for durability. "
-                             "This matters only if the ringwall must be water-tight.",
+    "Ringwall footing pressure": "In the design earthquake (or wind) the soil under one side of the ringwall footing is "
+                                 "loaded beyond its allowable pressure. That side settles more, the ringwall tilts and "
+                                 "the shell-to-bottom joint is strained; the tank may need re-levelling afterwards.",
+    "Settlement": "The tank settles more than the limits allow. The shell tilts out of plumb, nozzles and pipe "
+                  "connections are strained, and the shell-to-bottom joint is overstressed. Repair means jacking and "
+                  "re-levelling.",
+    "Wind sliding and overturning": "In the design wind with the tank empty, the tank and its foundation are not heavy "
+                                    "enough to resist with the required margin: they can shift or rock on the soil, "
+                                    "straining the pipe connections.",
     "Global uplift": "If the water table rises to the design level while the full design uplift acts, the foundation "
                      "is not heavy enough and the ringwall can lift at the bolts on the uplift side.",
 }
@@ -48,14 +46,17 @@ CONSEQUENCE = {
 ACCEPTS = {
     "Tank pad bearing": [("sbc", "Improved net SBC proven by plate load tests",
                           "plate load test after improvement gives SBC 200 kPa (or 20 t/m2)")],
-    "Ring bending steel": [("bars", "Circumferential footing bars provided", "footing hoop bars T16 @ 175")],
+    "Ringwall footing pressure": [
+        ("seis_inc", "Seismic bearing increase allowed by the soil report (IS 1893 Table 1)",
+         "soil report allows 50% increase in bearing for seismic"),
+        ("wind_inc", "Wind bearing increase allowed by the soil report", "soil report allows 25% increase for wind"),
+        ("sbc", "Improved net SBC proven by plate load tests", "plate load test gives SBC 180 kPa")],
     "Settlement": [("es", "Soil stiffness from the soil report", "soil report gives Es = 60 MPa"),
+                   ("cc", "Compression index and void ratio from the soil report", "soil report gives Cc 0.08, e0 0.7"),
                    ("limits", "Settlement limits from the tender or specification",
                     "tender allows 185 mm at the centre, 110 mm at the edge, 75 mm differential")],
-    "Wind sliding and bolt shear": [("wind", "Wind shear confirmed by the vendor", "vendor confirms wind shear 721 kN"),
-                                    ("mu", "Base friction from the specification", "friction coefficient 0.5")],
-    "Concrete hoop tension": [("cracked", "Ringwall need not be water-tight (cracked basis)",
-                               "ringwall retains soil only, not liquid; water-tightness not required")],
+    "Wind sliding and overturning": [("wind", "Wind shear confirmed by the vendor", "vendor confirms wind shear 721 kN"),
+                                     ("mu", "Base friction from the specification", "friction coefficient 0.5")],
     "Global uplift": [("gwt", "Design water table from the soil report", "design water table 3 m below ground"),
                       ("uplift", "Design uplift confirmed by the vendor", "vendor uplift 6000 kN")],
 }
@@ -117,6 +118,10 @@ def interpret(inp: DesignInput, cause: str, text: str) -> dict[str, Any]:
             change("dist_spacing", "Footing circumferential bar spacing", float(m.group(2)), "mm", 50, 300)
     if "es" in kinds:
         r = _near(t, (" es ", "es=", "es =", "modulus", "stiffness", "young", "elastic"), r"mpa|kpa|kn/m2|kn/m²")
+        if r:
+            es = r[0] * (1000.0 if r[1] == "mpa" else 1.0)
+            if 1000 <= es <= 1e6:
+                change("Es", "Soil stiffness Es", es, "kPa", 1000, 1e6)
         if r and inp.soil_layers and inp.soil_layers.rows:
             es = r[0] * (1000.0 if r[1] == "mpa" else 1.0)
             if 1000 <= es <= 1e6:
@@ -132,6 +137,23 @@ def interpret(inp: DesignInput, cause: str, text: str) -> dict[str, Any]:
                                  "in the soil table if the report gives them.")
             else:
                 notes.append("Es must be between 1 and 1000 MPa.")
+    if "cc" in kinds:
+        m = re.search(r"\bcc\b[^0-9]{0,15}(0[.,]\d+)", t)
+        if m:
+            change("cc_layer", "Compression index Cc", _num(m.group(1)), "-", 0.001, 2.0)
+        m = re.search(r"\be0\b[^0-9]{0,15}(\d[.,]\d+)", t) or re.search(r"void ratio[^0-9]{0,15}(\d[.,]\d+)", t)
+        if m:
+            change("e0_layer", "Initial void ratio e0", _num(m.group(1)), "-", 0.1, 5.0)
+    for kind, key, words, label in (("seis_inc", "seismic_bearing_increase", ("seismic", "earthquake"),
+                                     "Bearing capacity increase, seismic"),
+                                    ("wind_inc", "wind_bearing_increase", ("wind",), "Bearing capacity increase, wind")):
+        if kind not in kinds:
+            continue
+        for w in words:
+            m = re.search(r"(\d{1,2})\s*%[^.]{0,60}" + w, t) or re.search(w + r"[^.]{0,60}?(\d{1,2})\s*%", t)
+            if m:
+                change(key, label, round(1 + float(m.group(1)) / 100.0, 3), "-", 1.0, 1.5)
+                break
     if "limits" in kinds:
         for key, words, label in (("limit_centre", ("centre", "center"), "Settlement limit, centre"),
                                   ("limit_edge", ("edge", "periphery"), "Settlement limit, edge"),
@@ -147,10 +169,6 @@ def interpret(inp: DesignInput, cause: str, text: str) -> dict[str, Any]:
         m = re.search(r"(?:friction|mu|μ)[^0-9]{0,25}(0[.,]\d+)", t)
         if m:
             change("mu", "Base friction coefficient", _num(m.group(1)), "-", 0.2, 0.6)
-    if "cracked" in kinds and _cracked(t):
-        if str(val("rw_tension_basis") or "").startswith("uncracked"):
-            changes.append({"key": "rw_tension_basis", "label": "Ringwall hoop design basis",
-                            "from": val("rw_tension_basis"), "to": "cracked (steel only)", "unit": ""})
     if "gwt" in kinds:
         r = _near(t, ("water table", "gwt", "ground water", "groundwater"), r"m")
         if r:

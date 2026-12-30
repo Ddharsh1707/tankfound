@@ -17,12 +17,13 @@ export function partsForCheck(id: string, g: Geometry): string[] {
   if (id.startsWith("RAFT")) return p(["ring:raft"]);
   if (id === "FTG-FLEX") return p(["ftg", "ring:footing"]);
   if (id.startsWith("FTG")) return p(["ring:footing"]);
-  if (id === "RW-HOOP") return p(["hoops", "ring:ringwall"]);
+  if (id.startsWith("RW-HOOP") || id === "RW-HORZ") return p(["hoops", "ring:ringwall"]);
   if (id === "RW-VERT") return p(["vert", "ring:ringwall"]);
   if (id.startsWith("RW")) return p(["ring:ringwall"]);
   if (id === "ANCH-CONC" || id === "ANCH-INT") return p(["anchors", main]);
   if (id.startsWith("ANCH") || id === "OVT-ANCH" || id === "UPL-GLOBAL") return p(["anchors"]);
-  if (id === "WIND-SLIDE" || id === "SEIS-SLIDE") return p(["bottom", "anchors"]);
+  if (id.startsWith("UPL") || id === "WIND-OT" || id === "WIND-SLIDE") return p([under, main]);
+  if (id.startsWith("SEIS-SLIDE")) return p(["bottom"]);
   if (id.startsWith("SET") || id.startsWith("SITE")) return p(ground);
   if (id.startsWith("PILE")) return p(["piles"]);
   return [];

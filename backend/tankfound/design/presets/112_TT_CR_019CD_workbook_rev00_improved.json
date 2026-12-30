@@ -402,9 +402,9 @@
       "source": "Suggested by design engine"
     },
     "hoop_bar_count": {
-      "value": 20.0,
+      "value": 22.0,
       "verified": false,
-      "source": "Suggested by design engine"
+      "source": "Hoop steel to PIP STE03020 1.6 T / (0.9 fy), as in the issued calculation (A.6.2)"
     },
     "vert_bar_dia": {
       "value": 12.0,

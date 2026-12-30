@@ -97,6 +97,80 @@ CAUSES = {
 }
 
 
+# The ringwall with footing is checked as the issued calculation CAL-003 does; its checks carry the section number
+# in their name, e.g. "(A.5.2)". Their own causes and purposes, by exact check id.
+CAL_CAUSES = {
+    "BRG-RW-DL": ("The pressure on a 1 m strip of the footing, P/A + M/Z (tank load per metre, ringwall, footing, soil "
+                  "over both projections, liquid on the inner half of the wall, and the moment of every load about the "
+                  "footing centre), is higher than the net SBC. A wider footing, or one centred under the loads, "
+                  "lowers it."),
+    "BRG-RW-EL": ("The dead + live pressure plus the seismic part (line load from the overturning moment over b, and "
+                  "the base-shear moment 6 Fs (h + D) / b^2) is higher than the net SBC times the seismic increase. A "
+                  "wider footing lowers both parts; the increase allowed for seismic comes from the soil report "
+                  "(IS 1893 Table 1)."),
+    "BRG-RW-WL": ("The dead + live pressure plus the wind part (line load from the wind moment over b, and the "
+                  "wind-shear moment) is higher than the net SBC times the wind increase."),
+    "BRG-RW-TOTAL": ("The ringwall, footing and soil weight over the footing area plus the full tank load over the "
+                     "tank area is higher than the gross capacity (SBC + gamma z) x factor."),
+    "BRG-PAD-HYDROTEST": ("The tank load over the tank area plus the pad fill is higher than the gross capacity "
+                          "(SBC + gamma z) x factor. No ringwall dimension changes it: the treated ground has to give "
+                          "more."),
+    "BRG-PAD-OPERATING": ("The tank load over the tank area plus the pad fill is higher than the gross capacity "
+                          "(SBC + gamma z) x factor. No ringwall dimension changes it: the treated ground has to give "
+                          "more."),
+    "SEIS-SLIDE": "Friction mu (Ws + Wr + Wf + Wp)(1 - 0.4 Av) over the base shear V is below the factor of safety.",
+    "SEIS-SLIDE-CORR": "Friction over the base shear, with the corroded shell, is below the factor of safety.",
+    "SEIS-SLIDE-EMPTY": "Friction mu (Ws + Wr + Wf)(1 - 0.4 Av) over the empty-tank base shear is below the factor of safety.",
+    "WIND-OT": "The weight of the empty corroded tank and the foundation x D/2 over the wind moment is below the factor of safety.",
+    "WIND-SLIDE": "Friction mu x (empty corroded tank + foundation) over the wind shear is below the factor of safety.",
+    "RW-HOOP": "Hoop steel 1.6 T / (0.9 fy) for the service hoop tension T = F D / 2 is more than the bars provided.",
+    "RW-HOOP-MIN": "The hoop bars are below 0.0025 x the ringwall cross-section (API 650 B.4.2.3).",
+    "RW-HOOP-456": "The factored hoop tension Tu / (0.87 fy) needs more hoop steel than provided.",
+    "RW-HORZ": "The hoop bars are below the IS 456 minimum horizontal wall steel.",
+    "RW-VERT": "The vertical bars on the two faces are below the IS 456 minimum vertical wall steel.",
+    "RW-TENSION": "The factored hoop tension over the wall section, Tu / (t h), is above 0.7 sqrt(fck): a thicker wall lowers it.",
+    "FTG-FLEX": "The steel provided (1000/s x bar area) is less than needed for the factored moment q L^2 / 2, or the 0.12% minimum.",
+    "FTG-SHEAR": "The shear stress at d from the wall face is above tau_c for the steel provided: a thicker footing lowers it.",
+    "UPL-PRESS": "The weight holding the tank and foundation down over the internal-pressure uplift is below the factor of safety.",
+    "UPL-CBR": "The foundation weight (buoyant below the water table) plus the liquid over the inside of the wall is less than the design uplift.",
+    "UPL-TOTAL": "The total weight with the tank full is less than the design uplift.",
+    "UPL-WIND": "The full tank and foundation weight x D/2 over the wind moment is below the factor of safety.",
+    "SET-CENTRE": ("Immediate settlement of the footing annulus plus consolidation of the layer under it is more than "
+                   "the limit. A stiffer or thicker treated layer, or better soil values from the report, reduce it."),
+    "SET-EDGE": ("Immediate settlement of the footing annulus (0.64 of the centre value) plus consolidation under 0.65 "
+                 "of the centre stress is more than the limit. A stiffer or thicker treated layer reduces it."),
+    "SET-DIFF": "The centre-to-edge difference of the settlement above is more than the limit.",
+    "SET-IMM-EDGE": "The Steinbrenner immediate settlement at the tank edge plus under the ringwall is above 300 mm.",
+    "SET-IMM-DIFF": "The difference between the tank edge and the ringwall settlement is above pi D / 300.",
+    "BRG-SBC-SUPPORT": ("The SBC achieved by the treated layer, q_weak + (q_layer - q_weak) H / Hcr, is less than the "
+                        "design SBC: a thicker treated layer or a lower design SBC is needed."),
+}
+CAL_PURPOSE = {
+    "BRG-RW-DL": "Soil pressure under the ringwall footing, dead + live load, must stay within the net SBC (CAL-003 A.5.2.1).",
+    "BRG-RW-EL": "Soil pressure under the ringwall footing with the earthquake must stay within the increased SBC (A.5.2.2).",
+    "BRG-RW-WL": "Soil pressure under the ringwall footing with wind must stay within the increased SBC (A.5.2.3).",
+    "BRG-RW-TOTAL": "Total pressure below the ringwall footing must stay within the gross bearing capacity (A.9.1).",
+    "BRG-PAD": "Pressure under the tank at footing level must stay within the gross bearing capacity (A.9.1).",
+    "SEIS-SLIDE": "Friction under the tank must resist the earthquake base shear with a factor of safety of 1.5 (A.2).",
+    "WIND-OT": "The empty tank and foundation must resist the wind overturning with a factor of safety of 1.5 (A.3.3).",
+    "WIND-SLIDE": "The empty tank and foundation must resist wind sliding with a factor of safety of 1.5 (A.3.5).",
+    "RW-HOOP": "The hoop bars must carry the ring tension from the liquid, the fill and the base shear (A.6, A.7).",
+    "RW-HORZ": "The wall needs the IS 456 minimum horizontal steel (A.7.2).",
+    "RW-VERT": "The wall needs the IS 456 minimum vertical steel on both faces (A.7.2).",
+    "RW-TENSION": "The ringwall thickness must keep the tensile stress within 0.7 sqrt(fck) (A.7.4).",
+    "FTG-FLEX": "The footing bottom bars must carry the cantilever bending from the soil pressure (A.5.3).",
+    "FTG-SHEAR": "The footing concrete must resist the one-way shear at d from the wall face (A.5.3.1).",
+    "UPL-": "The foundation must hold the tank down against uplift with the required margin (A.8).",
+    "SET-IMM": "Immediate settlement by Steinbrenner's method must stay within the limits used in 9.5.",
+    "SET-": "Settlement at the centre, at the edge and between them must stay within the tender limits (A.9).",
+    "BRG-SBC-SUPPORT": "The treated ground must give at least the SBC used in the design (9.4).",
+}
+
+
+def _is_cal(c: CheckResult) -> bool:
+    return any(f"({x}" in c.name for x in ("A.", "9."))
+
+
 PURPOSE = {
     "BRG-SBC-SUPPORT": "Confirms that the bearing capacity used in the design is backed by soil data (IS 6403) or by plate load tests on improved ground.",
     "BRG-RW": "Pressure under the ringwall footing (tank shell, roof, wall, footing, soil and liquid over the footing) must stay below the safe bearing capacity of the soil.",
@@ -152,7 +226,11 @@ SCOPE = [
 ]
 
 
-def purpose_of(cid: str) -> str:
+def purpose_of(cid: str, cal: bool = False) -> str:
+    if cal:
+        for k in sorted(CAL_PURPOSE, key=len, reverse=True):
+            if cid.startswith(k):
+                return CAL_PURPOSE[k]
     for k in sorted(PURPOSE, key=len, reverse=True):
         if cid.startswith(k):
             return PURPOSE[k]
@@ -160,6 +238,8 @@ def purpose_of(cid: str) -> str:
 
 
 def _cause(c: CheckResult) -> str:
+    if _is_cal(c) and c.check_id in CAL_CAUSES:
+        return CAL_CAUSES[c.check_id]
     for prefix in ("BRG-SBC-SUPPORT", "BRG-RW", "BRG-PAD", "FTG-FLEX", "FTG-SHEAR", "ANCH-SEISMIC", "ANCH-WIND",
                    "ANCH-CONC", "ANCH-PULL", "ANCH-SHEAR", "ANCH-INT",
                    "ANCH-J", "SEIS-SLIDE", "WIND-SLIDE", "RW-HOOP", "RW-RING", "RW-TENSION", "RW-VERT", "OVT-ANCH",
@@ -190,7 +270,7 @@ def _fmt(x: float) -> str:
 
 def explain_check(c: CheckResult) -> dict:
     out = _explain(c)
-    out["purpose"] = purpose_of(c.check_id)
+    out["purpose"] = purpose_of(c.check_id, _is_cal(c))
     if c.status is Status.PASS and c.utilisation is not None and c.utilisation > 0.95:
         out["near_limit"] = True
     return out

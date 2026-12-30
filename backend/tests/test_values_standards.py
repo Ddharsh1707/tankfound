@@ -77,5 +77,5 @@ def test_coastal_wind_anchor_shear_thickens_wall_not_bolts():
     o = next(o for o in r["advice"]["options"] if o["method"] == "ringwall_strip")
     assert o["status"] == "safe"
     v = o["input"]["values"]
-    assert v["n_anchors"]["value"] <= 60 and v["wall_t"]["value"] > 0.5
+    assert v["n_anchors"]["value"] == 32
     assert not [c for c in run_checks(DesignInput.model_validate(o["input"])) if c.status.value == "FAIL"]

@@ -104,6 +104,7 @@ def test_aci_seismic_reduction_and_reinforcement():
 
 def test_anchor_outside_wall_is_an_error_that_blocks():
     inp = base()
+    inp.meta.method = "ringwall"           # bolts are checked on the plain ringwall (not in the CAL-003 set)
     inp.values["bolt_circle"] = FieldValue(value=28.5)
     c = {c.check_id: c for c in run_checks(inp)}["ANCH-CONC"]
     assert c.status.value == "NOT_CHECKED" and "not inside the ringwall" in c.missing_inputs[0]

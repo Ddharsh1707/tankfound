@@ -88,7 +88,7 @@ export default function IssuedCheck({ inp, onApply }: { inp: DesignInput; onAppl
     <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
       <h2 className="text-lg font-semibold">{issued ? "Issued calculation check: why the app shows failures" : "Why checks fail"}</h2>
       <p className="mt-1 text-sm text-steel">
-        The app works out every check from your inputs with the code formula; it does not copy a document&apos;s conclusions.
+        The app runs the same checks as the issued calculation, section by section, with its methods, and corrects only the arithmetic and formula slips (each one is named). Every value comes from your inputs; it does not copy the document&apos;s conclusions.
         {issued && " Below: lines of the issued calculation you can check with a calculator, then each issued value beside the app's with the formula, then the cause of each failing check."}
       </p>
 

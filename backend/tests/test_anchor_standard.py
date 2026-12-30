@@ -1,4 +1,7 @@
-"""Company standard: 32 anchor bolts. The app never changes the count; it may size the bolt instead."""
+"""Company standard: 32 anchor bolts. The app never changes the count; it may size the bolt instead.
+
+The ringwall with footing is checked as the issued calculation does (bolts are the vendor's and are not designed),
+so the bolt sizing is tested on the raft, which still checks the bolts."""
 import json
 
 import pytest
@@ -17,7 +20,12 @@ def _qs(**ch):
         a.pop(k, None)
     a.update(ch)
     r = q.quickstart(a, "cost")
-    return DesignInput.model_validate(r["chosen_input"] or r["input"])
+    o = next((o for o in r["advice"]["options"] if o["method"] == "raft" and o.get("input")), None)
+    if o is not None:
+        return DesignInput.model_validate(o["input"])
+    d = DesignInput.model_validate(r["chosen_input"] or r["input"])
+    d.meta.method = "ringwall"
+    return d
 
 
 def test_quick_start_uses_32_locked():
