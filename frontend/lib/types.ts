@@ -230,3 +230,14 @@ export interface ImprovementGuide {
   settlement_factor?: number;
   steps: { title: string; text: string }[];
 }
+
+/** The calculation in sheet format (design/calcsheet.py), with calculator checks and failure causes. */
+export interface CalcLine { key: string; item: string; symbol: string; formula: string; sub: string; value: number | string | null; unit: string; ref: string; note: string }
+export interface CalcSheet {
+  tank_id: string; counts: { PASS: number; FAIL: number; NOT_CHECKED: number };
+  comparison: { key: string; item: string; page: string; issued: number; ours: number; unit: string; same: boolean; why: string; formula: string; sub: string; ref: string }[];
+  arith: { page: string; item: string; says: string; shown: string; value: number | null; result?: string; unit: string; note: string }[];
+  why: { ids: string[]; title: string; kind: "real" | "input" | "default"; text: string; issued: string;
+    action: Record<string, number | string> | null; action_label: string;
+    checks: { id: string; name: string; demand: number | null; capacity: number | null; unit: string }[] }[];
+}

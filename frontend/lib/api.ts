@@ -1,4 +1,4 @@
-import type { AdvisorResult, QuickStartResult, DocRead, AutoResult, DesignInput, ExtractResult, Geometry, OptimiseResult, RunListItem, RunResult, Schema, Suggestion, Price, ImprovementGuide } from "./types";
+import type { AdvisorResult, QuickStartResult, DocRead, AutoResult, DesignInput, ExtractResult, Geometry, OptimiseResult, RunListItem, RunResult, Schema, Suggestion, Price, ImprovementGuide, CalcSheet } from "./types";
 
 import { capability, engineCall } from "./engine-browser";
 
@@ -96,6 +96,7 @@ const hosted = {
   presets: () => engineCall<(DesignInput & { key: string })[]>("presets"),
   run: (inp: DesignInput) => engineCall<RunResult>("run", inp),
   suggest: (inp: DesignInput) => engineCall<Suggestion[]>("suggest", inp),
+  calcsheet: (inp: DesignInput) => engineCall<CalcSheet>("calcsheet", inp),
   auto: (inp: DesignInput) => engineCall<AutoResult>("auto", inp),
   geometry: (inp: DesignInput) => engineCall<Geometry>("geometry", inp),
   optimise: (inp: DesignInput, objective: string) => engineCall<OptimiseResult>("optimise", inp, { objective }),
@@ -148,6 +149,7 @@ const server = {
   presets: () => call<(DesignInput & { key: string })[]>("/design/presets"),
   run: (inp: DesignInput) => call<RunResult>("/design/run", inp),
   suggest: (inp: DesignInput) => call<Suggestion[]>("/design/suggest", inp),
+  calcsheet: (inp: DesignInput) => call<CalcSheet>("/design/calcsheet", inp),
   auto: (inp: DesignInput) => call<AutoResult>("/design/auto", inp),
   geometry: (inp: DesignInput) => call<Geometry>("/design/geometry", inp),
   optimise: (inp: DesignInput, objective: string) => call<OptimiseResult>(`/design/optimise?objective=${objective}`, inp),

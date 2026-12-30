@@ -1,5 +1,6 @@
 "use client";
 import AskAssistant from "./AskAssistant";
+import IssuedCheck from "./IssuedCheck";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { api, download, HOSTED, savesThroughClaude } from "@/lib/api";
@@ -1447,6 +1448,8 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
       </section>
 
       {inp && ringwallSheets(inp) && <DrawingPanel inp={inp} dwg={dwg} setDwg={setDwg} onRecheck={onRecheck} />}
+
+      {inp && <IssuedCheck inp={inp} onApply={(next) => onRecheck(next, true)} />}
 
       {inp && <AskAssistant inp={inp} run={run} fields={schema.fields} onApply={(next) => onRecheck(next, true)} />}
 

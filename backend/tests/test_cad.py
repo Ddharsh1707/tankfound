@@ -43,7 +43,7 @@ def test_dxf_has_exact_dimensions():
     texts = {v for c, v in _pairs(txt) if c == 1}
     for want in ("26300 RING WALL ID", "27700 RING WALL OD", "24750 FOOTING ID", "27000 C/C RING WALL",
                  "28950 FOOTING OD", "700 THK RING WALL", "FOOTING 2100 WIDE x 600 THK", "%%c31100",
-                 "%%c27206 (BCD)", "60 - M48 ANCHOR BOLTS", "FOUNDATION PLAN", "ANCHOR BOLT PLAN", "SECTION 1-1",
+                 "%%c27206 (BCD)", "64 - M48 ANCHOR BOLTS", "FOUNDATION PLAN", "ANCHOR BOLT PLAN", "SECTION 1-1",
                  "DETAIL-A", "SECTION 2-2", "BAR SCHEDULE", "1 OF 3", "2 OF 3", "3 OF 3", "775", "600", "2100",
                  "+1.700", "(T.O.C)", "(B.O.F)", "BILL OF QUANTITIES", "TOTAL (LAPS AND WASTAGE NOT INCLUDED)"):
         assert want in texts, want

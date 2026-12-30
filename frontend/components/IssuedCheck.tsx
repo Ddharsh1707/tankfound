@@ -1,0 +1,106 @@
+"use client";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import type { CalcSheet, DesignInput } from "@/lib/types";
+
+const KIND = {
+  real: { t: "Fails with these inputs", c: "border-fail/40 bg-fail/5", b: "bg-fail text-white" },
+  input: { t: "Depends on an input to confirm", c: "border-amber-400/50 bg-amber-50", b: "bg-amber-500 text-white" },
+  default: { t: "Depends on a method option", c: "border-sky-400/50 bg-sky-50", b: "bg-sky-600 text-white" },
+} as const;
+
+const n = (v: number | null | undefined, u = "") =>
+  v === null || v === undefined ? "–" : `${Math.abs(v) >= 1000 ? v.toLocaleString("en-IN", { maximumFractionDigits: 0 }) : +v.toFixed(Math.abs(v) < 10 ? 3 : 2)}${u && u !== "-" ? ` ${u}` : ""}`;
+
+/** Why checks fail, with the issued calculation's own lines checked with a calculator (for an issued design). */
+export default function IssuedCheck({ inp, onApply }: { inp: DesignInput; onApply: (next: DesignInput) => Promise<void> }) {
+  const [r, setR] = useState<CalcSheet | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
+  useEffect(() => {
+    let live = true;
+    setR(null); setErr("");
+    if (inp.meta.method !== "ringwall_strip") return;
+    api.calcsheet(inp).then((x) => live && setR(x)).catch((e) => live && setErr(String(e?.message ?? e)));
+    return () => { live = false; };
+  }, [inp]);
+  if (inp.meta.method !== "ringwall_strip") return null;
+  if (err) return null;
+  if (!r) return <section className="rounded-2xl border border-line bg-white p-5 text-sm text-steel shadow-sm">Working out why each check passes or fails…</section>;
+  if (!r.why.length && !r.arith.length) return null;
+  const issued = r.arith.length > 0;
+  const tryIt = async (w: CalcSheet["why"][number]) => {
+    if (!w.action) return;
+    setBusy(w.title);
+    const values = { ...inp.values };
+    for (const [k, v] of Object.entries(w.action))
+      values[k] = { ...(values[k] ?? {}), value: v, verified: false, source: `Tried from "Why checks fail": ${w.action_label}` } as DesignInput["values"][string];
+    try { await onApply({ ...inp, values }); } finally { setBusy(""); }
+  };
+  return (
+    <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+      <h2 className="text-lg font-semibold">{issued ? "Issued calculation check: why the app shows failures" : "Why checks fail"}</h2>
+      <p className="mt-1 text-sm text-steel">
+        The app works out every check from your inputs with the code formula; it does not copy a document&apos;s conclusions.
+        {issued && " Below: lines of the issued calculation you can check with a calculator, then each issued value beside the app's with the formula, then the cause of each failing check."}
+      </p>
+
+      {issued && (
+        <>
+          <h3 className="mt-5 text-sm font-semibold uppercase tracking-wide text-steel">1. Lines you can check with a calculator</h3>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead><tr className="border-b border-line text-left text-xs text-steel"><th className="py-2 pr-3">Page</th><th className="pr-3">Item</th><th className="pr-3">What it says</th><th className="pr-3">What a calculator gives</th><th>Note</th></tr></thead>
+              <tbody>{r.arith.map((x, i) => (
+                <tr key={i} className="border-b border-line/60 align-top">
+                  <td className="py-2 pr-3 text-steel">{x.page}</td><td className="pr-3 font-medium">{x.item}</td>
+                  <td className="pr-3 text-fail">{x.says}</td>
+                  <td className="pr-3"><span className="font-mono text-xs">{x.shown}</span> = <b>{x.result ?? n(x.value, x.unit)}</b></td>
+                  <td className="text-steel">{x.note}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+
+          <h3 className="mt-6 text-sm font-semibold uppercase tracking-wide text-steel">2. Issued value beside the app&apos;s value</h3>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full min-w-[820px] text-sm">
+              <thead><tr className="border-b border-line text-left text-xs text-steel"><th className="py-2 pr-3">Item</th><th className="pr-3">Page</th><th className="pr-3">Issued</th><th className="pr-3">App</th><th className="pr-3">Formula and substitution</th><th>Why they differ</th></tr></thead>
+              <tbody>{r.comparison.map((x) => (
+                <tr key={x.key} className="border-b border-line/60 align-top">
+                  <td className="py-2 pr-3 font-medium">{x.item}</td><td className="pr-3 text-steel">{x.page}</td>
+                  <td className={`pr-3 ${x.same ? "" : "text-fail"}`}>{n(x.issued, x.unit)}</td>
+                  <td className="pr-3 font-semibold">{n(x.ours, x.unit)}</td>
+                  <td className="pr-3"><span className="font-mono text-xs">{x.formula}</span>{x.sub && <div className="font-mono text-xs text-steel">{x.sub}</div>}{x.ref && <div className="text-xs text-steel">{x.ref}</div>}</td>
+                  <td className={x.same ? "text-pass" : "text-steel"}>{x.same ? "same (within 3%)" : x.why}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {r.why.length > 0 && (
+        <>
+          <h3 className="mt-6 text-sm font-semibold uppercase tracking-wide text-steel">{issued ? "3. " : ""}Why each failing check fails ({r.counts.FAIL} checks, {r.why.length} causes)</h3>
+          <div className="mt-2 grid gap-3">
+            {r.why.map((w) => (
+              <div key={w.title} className={`rounded-xl border p-4 ${KIND[w.kind].c}`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${KIND[w.kind].b}`}>{KIND[w.kind].t}</span>
+                  <span className="font-semibold">{w.title}</span>
+                </div>
+                <ul className="mt-2 text-sm">{w.checks.map((c) => (
+                  <li key={c.id}><span className="font-mono text-xs text-steel">{c.id}</span> {c.name}: <b>{n(c.demand, c.unit)}</b> against {n(c.capacity, c.unit)}</li>))}</ul>
+                <p className="mt-2 text-sm">{w.text}</p>
+                {w.issued && <p className="mt-2 text-sm text-steel"><b>Issued calculation:</b> {w.issued}</p>}
+                {w.action && (
+                  <button type="button" disabled={!!busy} onClick={() => tryIt(w)}
+                    className="mt-3 rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium hover:bg-paper disabled:opacity-50">
+                    {busy === w.title ? "Re-checking…" : w.action_label}</button>)}
+              </div>))}
+          </div>
+          <p className="mt-3 text-xs text-steel">Red: fails under the code method with the inputs given. Amber: turns on an input (soil, water table, vendor load) that the soil report or vendor should confirm. Blue: turns on a method option the engineer may choose. Trying an option re-checks the whole design; your other inputs stay as they are.</p>
+        </>
+      )}
+    </section>
+  );
+}

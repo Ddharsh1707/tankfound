@@ -31,6 +31,9 @@ def call(op, payload, extra):
     elif op == "presets": r = presets()
     elif op == "run": r = run_design(inp)
     elif op == "suggest": r = suggest(inp)
+    elif op == "calcsheet":
+        from tankfound.design.calcsheet import build as _calcsheet
+        r = _calcsheet(inp)
     elif op == "auto": r = auto_design(inp)
     elif op == "geometry": r = geometry(inp)
     elif op == "optimise": r = optimise(inp, ex.get("objective", "cost"))

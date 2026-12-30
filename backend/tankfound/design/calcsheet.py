@@ -104,6 +104,181 @@ ISSUED_REV00: list[dict[str, Any]] = [
 ]
 
 
+# Lines of the issued calculation that can be checked with a calculator from its own numbers. "expr" is evaluated
+# here, so every "calculator gives" value is computed, not typed in.
+ARITH_REV00: list[dict[str, Any]] = [
+    {"page": "10", "item": "Footing steel T12 @ 150", "says": "1357.2 mm2/m", "shown": "113.1 x 1000 / 150",
+     "expr": "113.1 * 1000 / 150", "unit": "mm2/m",
+     "note": "1000 / 150 = 6.67 bars per metre, not 12"},
+    {"page": "10", "item": "Footing shear", "says": "tau_v 0.42 vs tau_c 0.29: Safe", "shown": "0.42 > 0.29",
+     "expr": "0.42 > 0.29", "result": "0.42 is larger than 0.29: the check fails", "unit": "",
+     "note": "tau_v exceeds tau_c, so on its own numbers this check fails; \"Safe\" is wrong"},
+    {"page": "10", "item": "Footing cantilever moment", "says": "140.72 x 0.825 = 116.09 kNm/m",
+     "shown": "140.72 x 0.825^2 / 2", "expr": "140.72 * 0.825 ** 2 / 2", "unit": "kNm/m",
+     "note": "a cantilever under uniform pressure carries p L^2 / 2"},
+    {"page": "4", "item": "Shell weight, all 14 courses", "says": "1488.29 kN",
+     "shown": "203.88 + 183.49 + 2 x 163.1 + 142.71 + 122.33 + 101.94 + 2 x 81.55 + 4 x 61.16 + 81.55",
+     "expr": "203.88 + 183.49 + 2 * 163.1 + 142.71 + 122.33 + 101.94 + 2 * 81.55 + 4 * 61.16 + 81.55",
+     "unit": "kN", "note": "the top course (81.55 kN) is left out of the total"},
+    {"page": "12", "item": "Ringwall concrete tension", "says": "4499.76 x 1000 / (600 x 2200) = 2.27 N/mm2",
+     "shown": "4499.76 x 1000 / (600 x 2200)", "expr": "4499.76 * 1000 / (600 * 2200)", "unit": "MPa",
+     "note": "the expression as written; 2.27 comes from the unfactored tension"},
+    {"page": "14", "item": "Allowable for the tank pad", "says": "288.75 kN/m2", "shown": "(150 + 18 x 4.5) x 1.25",
+     "expr": "(150 + 18 * 4.5) * 1.25", "unit": "kPa",
+     "note": "capacity 4.5 m down plus the 25% wind / seismic increase, used for the static case. At founding "
+             "level the static gross allowable is 150 + 18 x 1.0 = 168 kPa"},
+    {"page": "5", "item": "Convective height Xc", "says": "5.18 m",
+     "shown": "[1 - (cosh(2.447) - 1) / (2.447 sinh(2.447))] x 18",
+     "expr": "(1 - (math.cosh(3.67*18/27) - 1) / ((3.67*18/27) * math.sinh(3.67*18/27))) * 18", "unit": "m",
+     "note": "API 650 E.6.1.2.1-3 with 3.67 H/D = 2.447"},
+    {"page": "6", "item": "Effective specific gravity Ge", "says": "1.215", "shown": "1.02 x (1 - 0.4 x 0.07)",
+     "expr": "1.02 * (1 - 0.4 * 0.07)", "unit": "-", "note": "G (1 - 0.4 Av), API 650 E.6.1.4"},
+]
+
+# What the issued calculation said for each check the app fails, for the reference design
+ISSUED_SAID: dict[str, str] = {
+    "BRG-PAD-OPERATING": "197.5 kPa vs 288.75 \"Safe\" (90,420 kN used, allowable taken at 4.5 m depth x 1.25)",
+    "BRG-PAD-HYDROTEST": "205.7 kPa vs 288.75 \"Safe\" (allowable taken at 4.5 m depth x 1.25)",
+    "SET-CENTRE": "38.86 mm \"Safe\" (tank load spread as if on the 2.25 m footing)",
+    "SET-EDGE": "26.46 mm \"Safe\" (same method)",
+    "SET-DIFF": "12.4 mm \"Safe\" (same method)",
+    "WIND-SLIDE": "FOS 5.18 \"Safe\" (721 kN used for 1190 kN; foundation weight counted as holding the tank)",
+    "ANCH-SHEAR": "bolts not designed (refers to the GA and the EIL standard)",
+    "ANCH-INT": "bolts not designed",
+    "RW-RING": "not checked (the ringwall treated as a straight strip)",
+    "RW-TENSION": "2.27 vs 4.14 N/mm2 \"Safe\" (4.14 = 0.7 sqrt(fck) is the flexural strength, not a tension limit)",
+    "UPL-GLOBAL": "ratio 1.24 (dry weights; page 16 puts the water table at ground level)",
+}
+
+
+def why_fail(inp: DesignInput, checks: dict[str, CheckResult], reference: bool) -> list[dict[str, Any]]:
+    """The failing checks grouped by cause, each cause worked out from the design itself.
+    kind: "real" (fails with these inputs under the code method), "input" (turns on an input that should be
+    confirmed), "default" (turns on a stricter method option the engineer may change). Changes no status."""
+    a = Acc(inp, [])
+    fail = {k: c for k, c in checks.items() if c.status.value == "FAIL"}
+    out: list[dict[str, Any]] = []
+    done: set[str] = set()
+
+    def add(ids, title, kind, text, action=None, action_label=""):
+        ids = [i for i in ids if i in fail]
+        if not ids:
+            return
+        done.update(ids)
+        out.append({"ids": ids, "title": title, "kind": kind, "text": text, "action": action,
+                    "action_label": action_label,
+                    "checks": [{"id": i, "name": fail[i].name, "demand": fail[i].demand,
+                                "capacity": fail[i].capacity, "unit": fail[i].unit} for i in ids],
+                    "issued": "; ".join(dict.fromkeys(ISSUED_SAID[i] for i in ids if i in ISSUED_SAID))
+                    if reference else ""})
+
+    def safe_add(fn):
+        try:
+            fn()
+        except _ERR:
+            pass
+
+    def pad():
+        c = fail.get("BRG-PAD-OPERATING") or fail.get("BRG-PAD-HYDROTEST")
+        if c is None:
+            return
+        over = c.capacity - a.v("sbc_net")            # gamma Df added to the net SBC
+        add(["BRG-PAD-OPERATING", "BRG-PAD-HYDROTEST"], "Tank pad bearing", "real",
+            f"The full tank presses {c.demand:.1f} kPa on the ground; {c.capacity:.1f} kPa is allowed "
+            f"({a.v('sbc_net'):g} net + {over:.0f} overburden). The ground under the whole tank, after improvement, "
+            f"must give at least {c.demand - over:.0f} kPa net, proven by plate load tests (IS 1888).")
+
+    def settle():
+        ids = [k for k in ("SET-CENTRE", "SET-EDGE", "SET-DIFF") if k in fail]
+        if not ids:
+            return
+        lay = inp.soil_layers.rows if inp.soil_layers else []
+        es = [float(r.get("Es") or 0) for r in lay if r.get("Es")]
+        st = R.settlement(a)
+        vals = ", ".join(f"{checks[k].demand:.0f} / {checks[k].capacity:.0f}" for k in ("SET-CENTRE", "SET-EDGE",
+                                                                                      "SET-DIFF") if k in checks)
+        txt = (f"Centre, edge and centre-to-edge settlement are {vals} mm (value / limit). They follow from the soil "
+               f"stiffness in the soil table, Es = {', '.join(f'{e / 1000:g}' for e in es) or '?'} MPa.")
+        if (st.get("cons_c") or 0.0) < 1e-6 and es:
+            worst = max(checks[k].demand / checks[k].capacity for k in ("SET-CENTRE", "SET-EDGE", "SET-DIFF")
+                        if k in checks and checks[k].capacity)
+            txt += (f" With no clay layer this is elastic settlement, which scales with 1/Es: all three limits pass "
+                    f"at about {min(es) * worst / 1000:.0f} MPa.")
+        add(ids, "Settlement", "input", txt + " Confirm Es (and any clay Cc, e0) by depth from the soil report.")
+
+    def wind():
+        V = R.wind_action(a, "shear").value
+        N = R.shell_roof_kN(a) + R.Wf(a) - a.v("design_pressure") * math.pi * a.v("D") ** 2 / 4.0
+        F = a.v("mu") * N / a.v("fs_wind_sliding")
+        txt = (f"Friction under the empty tank holds {a.v('mu'):g} x {N:.0f} / {a.v('fs_wind_sliding'):g} = {F:.0f} kN, "
+               f"less than the wind shear {V:.0f} kN, so the bolts must take the shear, and the concrete edge in "
+               "front of each bolt is too weak for it.")
+        isw = _safe(lambda: R.wind_calc(a)[3].value)
+        if isw:
+            txt += f" IS 875-3 gives {isw:.0f} kN against the vendor's {V:.0f} kN: confirm the vendor value."
+        add(["WIND-SLIDE", "ANCH-SHEAR", "ANCH-INT"], "Wind sliding and bolt shear", "input",
+            txt + " Fixes: anchor (hairpin) reinforcement round the bolts, or shear lugs.")
+
+    def tension():
+        c = fail.get("RW-TENSION")
+        if c is None:
+            return
+        basis = str(inp.values["rw_tension_basis"].value) if "rw_tension_basis" in inp.values else ""
+        if basis.startswith("uncracked"):
+            add(["RW-TENSION"], "Concrete hoop tension", "default",
+                f"Uncracked concrete tension {c.demand:.2f} MPa against the IS 3370 limit {c.capacity:.1f} MPa. IS 3370 "
+                "is written for walls that hold liquid; this ringwall holds soil. If the engineer does not need the "
+                "ringwall uncracked, the cracked basis applies: the hoop steel carries all the tension.",
+                {"rw_tension_basis": "cracked (steel only)"}, "Check with the cracked basis")
+        else:
+            add(["RW-TENSION"], "Concrete hoop tension", "real", f"{c.demand:.2f} against {c.capacity:.2f} MPa.")
+
+    def uplift():
+        if "UPL-GLOBAL" not in fail:
+            return
+        rw = R.ringwall(a)
+        wet, dry = R.ring_total(a, rw, buoyant=True), R.ring_total(a, rw)
+        U, gw, fs = a.v("uplift_mds"), a.v("gwt_depth"), a.v("fs_uplift")
+        deep = a.v("Df") + 0.5
+        add(["UPL-GLOBAL"], "Global uplift", "input",
+            f"With the water table {gw:g} m below ground the foundation weighs {wet:.0f} kN (buoyant) against "
+            f"{U:.0f} kN uplift x {fs:g}; dry it weighs {dry:.0f} kN (ratio {dry / U:.2f}). Confirm the design water "
+            "table from the soil report.",
+            {"gwt_depth": round(deep, 2)} if gw < deep else None,
+            f"Check with the water table {deep:g} m down" if gw < deep else "")
+
+    def ring():
+        c = fail.get("RW-RING")
+        if c is None:
+            return
+        add(["RW-RING"], "Ring bending steel", "real",
+            f"The footing carries the shell load off-centre; a closed ring resists that by bending round its "
+            f"circumference, which needs {c.demand:.0f} mm2 of circumferential steel; {c.capacity:.0f} mm2 is provided. "
+            "Treating the ringwall as a straight strip instead (the other method option) avoids ring bending but "
+            "loads the soil under the footing unevenly, which is worse here. The exact bars that pass are on the "
+            "check's card.")
+
+    for fn in (pad, ring, settle, wind, tension, uplift):
+        safe_add(fn)
+    for cid, c in fail.items():                       # anything else: its own fixes
+        if cid not in done:
+            add([cid], c.name, "real", "; ".join(c.corrective_actions) or "See the fixes on this check.")
+    order = {"real": 0, "input": 1, "default": 2}
+    return sorted(out, key=lambda x: order[x["kind"]])
+
+
+def _from_check(checks: dict[str, CheckResult], cid: str, key: str, side: str, byk: dict) -> None:
+    """The step of a check whose value is the check's demand (or capacity), as the formula line for ``key``."""
+    c = checks.get(cid)
+    if c is None or getattr(c, side) is None:
+        return
+    target = float(getattr(c, side))
+    for st in reversed(c.steps):
+        if abs(float(st.value) - target) <= 1e-6 * max(1.0, abs(target)):
+            byk[key] = _line(st, key)
+            return
+
+
 def _safe(fn: Callable[[], Any]) -> Any:
     try:
         return fn()
@@ -119,6 +294,7 @@ def build(inp: DesignInput) -> dict[str, Any]:
     checks = {c.check_id: c for c in R.run_checks(inp)}
     a = Acc(inp, errors)
     vals: dict[str, float] = {}                     # key -> value of the line, for the comparison
+    byk: dict[str, dict] = {}
     sections: list[dict[str, Any]] = []
 
     def sec(no: str, title: str, lines: list, ids: tuple[str, ...] = (), note: str = "") -> None:
@@ -127,6 +303,7 @@ def build(inp: DesignInput) -> dict[str, Any]:
         for x in lines:
             if x and x.get("key") and isinstance(x.get("value"), (int, float)):
                 vals[x["key"]] = float(x["value"])
+                byk[x["key"]] = x
 
     def fv(k):
         f = inp.values.get(k)
@@ -311,6 +488,9 @@ def build(inp: DesignInput) -> dict[str, Any]:
     c = checks.get("FTG-SHEAR")
     if c and c.demand is not None:
         vals["tau_v"] = c.demand
+    _from_check(checks, "FTG-FLEX", "Ast_ftg", "demand", byk)
+    _from_check(checks, "FTG-FLEX", "As_ftg", "capacity", byk)
+    _from_check(checks, "FTG-SHEAR", "tau_v", "demand", byk)
     sec("A.5.3", "Footing slab: bending (M = p L^2 / 2) and one-way shear at d from the wall", lines,
         ("FTG-FLEX", "FTG-SHEAR"))
 
@@ -321,6 +501,8 @@ def build(inp: DesignInput) -> dict[str, Any]:
     c = checks.get("RW-TENSION")
     if c and c.demand is not None:
         vals["sigma_ct"] = c.demand
+    _from_check(checks, "RW-HOOP", "As_hoop", "demand", byk)
+    _from_check(checks, "RW-TENSION", "sigma_ct", "demand", byk)
     sec("A.6", "Ringwall: hoop tension, hoop steel, concrete direct tension (IS 3370)", [],
         ("RW-HOOP", "RW-TENSION"))
     sec("A.7", "Ringwall: vertical steel and ring bending from the eccentric strip loads", [], ("RW-VERT", "RW-RING"))
@@ -409,7 +591,9 @@ def build(inp: DesignInput) -> dict[str, Any]:
                 continue
             iss = row["issued"]
             same = abs(ours - iss) <= max(0.03 * abs(iss), 1e-9)
-            comparison.append({**row, "ours": ours, "same": same, "why": "" if same else row["why"]})
+            ln = byk.get(row["key"], {})
+            comparison.append({**row, "ours": ours, "same": same, "why": "" if same else row["why"],
+                               "formula": ln.get("formula", ""), "sub": ln.get("sub", ""), "ref": ln.get("ref", "")})
 
     allc = [c for c in checks.values()] + ([wind_chk] if wind_chk else [])
     counts = {s: sum(1 for c in allc if c.status.value == s) for s in ("PASS", "FAIL", "NOT_CHECKED")}
@@ -417,4 +601,10 @@ def build(inp: DesignInput) -> dict[str, Any]:
             "method": inp.meta.method, "sections": sections, "counts": counts,
             "failing": [{"id": c.check_id, "name": c.name, "demand": c.demand, "capacity": c.capacity,
                          "unit": c.unit} for c in allc if c.status.value == "FAIL"],
-            "comparison": comparison}
+            "comparison": comparison,
+            "arith": [{**{k: v for k, v in x.items() if k != "expr"},
+                       "value": float(eval(x["expr"], {"math": math, "__builtins__": {}}))
+                       if "result" not in x else None}
+                      for x in ARITH_REV00] if (inp.meta.reference or "") == "issued-rev00" else [],
+            "why": why_fail(inp, {**checks, **({wind_chk.check_id: wind_chk} if wind_chk else {})},
+                            (inp.meta.reference or "") == "issued-rev00")}

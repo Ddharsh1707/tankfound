@@ -150,6 +150,16 @@ def design_drawing_pdf(inp: design_run.DesignInput) -> Response:
                     headers={"Content-Disposition": f'attachment; filename="{name}_foundation_drawings.pdf"'})
 
 
+@app.post("/design/calcsheet")
+def design_calcsheet(inp: design_run.DesignInput) -> dict:
+    """The calculation in sheet format as data, with calculator checks and failure causes."""
+    from ..design.calcsheet import build
+    try:
+        return build(inp)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
 @app.post("/design/calcsheet.pdf")
 def design_calcsheet_pdf(inp: design_run.DesignInput) -> Response:
     """The calculation in sheet format (A.1 basic data ... 9.4 bearing capacity), with the issued values beside

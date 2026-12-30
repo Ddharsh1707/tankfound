@@ -83,3 +83,33 @@ def test_other_methods_refused(issued):
     d.meta.method = "raft"
     with pytest.raises(ValueError):
         build(d)
+
+
+def test_calculator_lines_are_computed(issued):
+    r = build(issued)
+    a = {x["item"]: x for x in r["arith"]}
+    assert a["Footing steel T12 @ 150"]["value"] == pytest.approx(754.0)
+    assert a["Footing cantilever moment"]["value"] == pytest.approx(47.889, abs=1e-3)
+    assert a["Shell weight, all 14 courses"]["value"] == pytest.approx(1569.84, abs=0.01)
+    assert a["Ringwall concrete tension"]["value"] == pytest.approx(3.409, abs=1e-3)
+    assert a["Footing shear"]["value"] is None and a["Footing shear"]["result"]
+
+
+def test_every_failure_has_one_cause(issued):
+    r = build(issued)
+    ids = [i for w in r["why"] for i in w["ids"]]
+    assert len(ids) == len(set(ids)) == r["counts"]["FAIL"]
+    kinds = {w["title"]: w["kind"] for w in r["why"]}
+    assert kinds["Tank pad bearing"] == "real" and kinds["Settlement"] == "input"
+    t = [w for w in r["why"] if w["title"] == "Concrete hoop tension"][0]
+    assert t["kind"] == "default" and t["action"] == {"rw_tension_basis": "cracked (steel only)"}
+
+
+def test_trying_the_option_removes_only_that_failure(issued):
+    from tankfound.design.run import FieldValue
+    r0 = build(issued)
+    d = issued.model_copy(deep=True)
+    d.values["rw_tension_basis"] = FieldValue(value="cracked (steel only)", source="test")
+    r1 = build(d)
+    assert r1["counts"]["FAIL"] == r0["counts"]["FAIL"] - 1
+    assert all("RW-TENSION" not in w["ids"] for w in r1["why"])
