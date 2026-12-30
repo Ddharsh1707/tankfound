@@ -80,6 +80,7 @@ export interface Meta {
   /** Drawing-sheet details typed by the user: printed on the drawings as given, never used by a check. */
   drawing?: DrawingDetails;
   reference?: string;
+  explanations?: { cause: string; text: string; date: string; changes: { label: string; from: unknown; to: unknown; unit: string }[] }[];
 }
 
 export interface DrawingDetails {
@@ -240,4 +241,12 @@ export interface CalcSheet {
   why: { ids: string[]; title: string; kind: "real" | "input" | "default"; text: string; issued: string;
     action: Record<string, number | string> | null; action_label: string;
     checks: { id: string; name: string; demand: number | null; capacity: number | null; unit: string }[] }[];
+}
+
+/** An engineer's explanation read by the app (design/explanation.py). */
+export interface ExplainResult {
+  cause: string; accepted: boolean; reply: string; consequence: string; forms: string[]; notes: string[];
+  changes: { key: string; label: string; from: number | string | null; to: number | string; unit: string }[];
+  after?: { id: string; name: string; status: string; demand: number | null; capacity: number | null; unit: string }[];
+  input: DesignInput | null;
 }

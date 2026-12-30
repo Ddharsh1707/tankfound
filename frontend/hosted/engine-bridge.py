@@ -31,6 +31,9 @@ def call(op, payload, extra):
     elif op == "presets": r = presets()
     elif op == "run": r = run_design(inp)
     elif op == "suggest": r = suggest(inp)
+    elif op == "explain_note":
+        from tankfound.design.explanation import apply as _explain
+        r = _explain(inp, ex.get("cause", ""), ex.get("text", ""))
     elif op == "calcsheet":
         from tankfound.design.calcsheet import build as _calcsheet
         r = _calcsheet(inp)

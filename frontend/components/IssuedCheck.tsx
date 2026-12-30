@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import type { CalcSheet, DesignInput } from "@/lib/types";
+import type { CalcSheet, DesignInput, ExplainResult } from "@/lib/types";
 
 const KIND = {
   real: { t: "Fails with these inputs", c: "border-fail/40 bg-fail/5", b: "bg-fail text-white" },
@@ -11,6 +11,52 @@ const KIND = {
 
 const n = (v: number | null | undefined, u = "") =>
   v === null || v === undefined ? "–" : `${Math.abs(v) >= 1000 ? v.toLocaleString("en-IN", { maximumFractionDigits: 0 }) : +v.toFixed(Math.abs(v) < 10 ? 3 : 2)}${u && u !== "-" ? ` ${u}` : ""}`;
+
+/** The engineer's explanation for one cause: accepted when it gives a value or basis the check uses. */
+function ExplainBox({ inp, cause, onApply }: { inp: DesignInput; cause: string; onApply: (next: DesignInput) => Promise<void> }) {
+  const [text, setText] = useState("");
+  const [res, setRes] = useState<ExplainResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const past = (inp.meta.explanations ?? []).filter((e) => e.cause === cause);
+  const check = async () => {
+    setBusy(true); setErr(""); setRes(null);
+    try { setRes(await api.explainNote(inp, cause, text)); } catch (e) { setErr(String((e as Error)?.message ?? e)); } finally { setBusy(false); }
+  };
+  const use = async () => { if (res?.input) { setBusy(true); try { await onApply(res.input); setRes(null); setText(""); } finally { setBusy(false); } } };
+  const fmt = (v: unknown) => (typeof v === "number" ? +v.toFixed(3) : String(v ?? "–"));
+  return (
+    <div className="mt-3 rounded-lg border border-line bg-white p-3">
+      {past.map((e, i) => (
+        <div key={i} className="mb-2 rounded-md bg-pass/10 p-2 text-xs">
+          <b>Explanation used ({e.date}):</b> &ldquo;{e.text}&rdquo;
+          <div className="text-steel">{e.changes.map((c) => `${c.label}: ${fmt(c.from)} → ${fmt(c.to)} ${c.unit}`).join("; ")}</div>
+        </div>))}
+      <label className="text-sm font-medium" htmlFor={`ex-${cause}`}>Your explanation</label>
+      <textarea id={`ex-${cause}`} value={text} onChange={(e) => setText(e.target.value)} rows={2}
+        placeholder="State the basis and the value, e.g. a soil report value, a vendor-confirmed load, a plate load test result, bars provided"
+        className="mt-1 w-full rounded-md border border-line p-2 text-sm" />
+      <button type="button" onClick={check} disabled={busy || text.trim().length < 5}
+        className="mt-2 rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">{busy ? "Checking…" : "Check my explanation"}</button>
+      {err && <p className="mt-2 text-sm text-fail">{err}</p>}
+      {res && (
+        <div className={`mt-3 rounded-md p-3 text-sm ${res.accepted ? "border border-pass/40 bg-pass/5" : "border border-fail/40 bg-fail/5"}`}>
+          <p><b>{res.accepted ? "Accepted." : "Not accepted."}</b> {res.reply.replace(/^Accepted\. /, "")}</p>
+          {res.changes.length > 0 && (
+            <ul className="mt-2 list-disc pl-5">{res.changes.map((c) => <li key={c.key}>{c.label}: {fmt(c.from)} → <b>{fmt(c.to)}</b> {c.unit}</li>)}</ul>)}
+          {res.notes.map((n, i) => <p key={i} className="mt-1 text-steel">{n}</p>)}
+          {res.after && res.after.length > 0 && (
+            <ul className="mt-2">{res.after.map((x) => (
+              <li key={x.id}><span className={`mr-1 rounded px-1.5 text-xs font-semibold text-white ${x.status === "PASS" ? "bg-pass" : x.status === "FAIL" ? "bg-fail" : "bg-steel"}`}>{x.status}</span>
+                {x.name}: {fmt(x.demand)} against {fmt(x.capacity)} {x.unit}</li>))}</ul>)}
+          {res.consequence && <p className="mt-2"><b>What will happen if it is built as it is:</b> {res.consequence}</p>}
+          {res.accepted && res.input && (
+            <button type="button" onClick={use} disabled={busy}
+              className="mt-3 rounded-lg bg-pass px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">{busy ? "Re-checking…" : "Use it and re-check the design"}</button>)}
+        </div>)}
+    </div>
+  );
+}
 
 /** Why checks fail, with the issued calculation's own lines checked with a calculator (for an issued design). */
 export default function IssuedCheck({ inp, onApply }: { inp: DesignInput; onApply: (next: DesignInput) => Promise<void> }) {
@@ -27,7 +73,8 @@ export default function IssuedCheck({ inp, onApply }: { inp: DesignInput; onAppl
   if (inp.meta.method !== "ringwall_strip") return null;
   if (err) return null;
   if (!r) return <section className="rounded-2xl border border-line bg-white p-5 text-sm text-steel shadow-sm">Working out why each check passes or fails…</section>;
-  if (!r.why.length && !r.arith.length) return null;
+  const used = inp.meta.explanations ?? [];
+  if (!r.why.length && !r.arith.length && !used.length) return null;
   const issued = r.arith.length > 0;
   const tryIt = async (w: CalcSheet["why"][number]) => {
     if (!w.action) return;
@@ -44,6 +91,15 @@ export default function IssuedCheck({ inp, onApply }: { inp: DesignInput; onAppl
         The app works out every check from your inputs with the code formula; it does not copy a document&apos;s conclusions.
         {issued && " Below: lines of the issued calculation you can check with a calculator, then each issued value beside the app's with the formula, then the cause of each failing check."}
       </p>
+
+      {used.length > 0 && (
+        <div className="mt-4 rounded-xl border border-pass/40 bg-pass-bg p-4 text-sm">
+          <b>Engineer&apos;s explanations used in this design ({used.length})</b>
+          <ul className="mt-1 list-disc pl-5">{used.map((e, i) => (
+            <li key={i}><b>{e.cause}</b> ({e.date}): &ldquo;{e.text}&rdquo; <span className="text-steel">
+              {e.changes.map((c) => `${c.label} ${typeof c.from === "number" ? +c.from.toFixed(3) : String(c.from ?? "–")} → ${typeof c.to === "number" ? +c.to.toFixed(3) : String(c.to)} ${c.unit}`).join("; ")}</span></li>))}</ul>
+          <p className="mt-1 text-xs text-steel">Printed in the PDF reports. The results shown come from re-checking the design with these inputs.</p>
+        </div>)}
 
       {issued && (
         <>
@@ -92,6 +148,7 @@ export default function IssuedCheck({ inp, onApply }: { inp: DesignInput; onAppl
                   <li key={c.id}><span className="font-mono text-xs text-steel">{c.id}</span> {c.name}: <b>{n(c.demand, c.unit)}</b> against {n(c.capacity, c.unit)}</li>))}</ul>
                 <p className="mt-2 text-sm">{w.text}</p>
                 {w.issued && <p className="mt-2 text-sm text-steel"><b>Issued calculation:</b> {w.issued}</p>}
+                <ExplainBox inp={inp} cause={w.title} onApply={onApply} />
                 {w.action && (
                   <button type="button" disabled={!!busy} onClick={() => tryIt(w)}
                     className="mt-3 rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium hover:bg-paper disabled:opacity-50">

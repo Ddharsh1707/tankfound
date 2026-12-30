@@ -15,7 +15,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 
 from ..design.calcsheet import build
 from ..design.run import DesignInput
-from .pdf import BODY, CELL, H1, H2, INK, LINE, MONO, NOTE, SMALL, STATUS_BG, STATUS_COL, STEEL, esc, fmt, tbl
+from .pdf import BODY, CELL, H1, H2, INK, LINE, MONO, NOTE, SMALL, STATUS_BG, STATUS_COL, STEEL, esc, explanations_block, fmt, tbl
 
 W = 186 * mm
 
@@ -64,7 +64,7 @@ def _check(c: dict) -> list:
     return [KeepTogether(out[:2]), *out[2:]]
 
 
-def _story(r: dict, title: str) -> list:
+def _story(r: dict, title: str, inp: DesignInput | None = None) -> list:
     story: list = [Paragraph(esc(title), H1)]
     c = r["counts"]
     story.append(Paragraph(f"Ringwall with footing. Checks: <b>{c['PASS']} PASS</b>, <b>{c['FAIL']} FAIL</b>, "
@@ -74,6 +74,8 @@ def _story(r: dict, title: str) -> list:
                                                  fmt(f["demand"], f["unit"]), fmt(f["capacity"], f["unit"])]
                                                 for f in r["failing"]]
         story += [Spacer(1, 4), Paragraph("Checks that fail", H2), tbl(rows, [120 * mm, 33 * mm, 33 * mm])]
+    if inp is not None:
+        story += explanations_block(inp)
     if r["comparison"]:
         story += [Spacer(1, 4), Paragraph("Issued calculation compared with this calculation", H2),
                   Paragraph("Same = within 3%. Where the values differ, the last column says why.", SMALL)]
@@ -127,7 +129,7 @@ def build_calcsheet_pdf(inp: DesignInput) -> bytes:
         buf = io.BytesIO()
         doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=12 * mm, rightMargin=12 * mm, topMargin=29 * mm,
                                 bottomMargin=14 * mm, title=title, author="Tank foundation design")
-        doc.build(_story(r, title), onFirstPage=header, onLaterPages=header)
+        doc.build(_story(r, title, inp), onFirstPage=header, onLaterPages=header)
         return buf.getvalue()
 
     first = render("?")

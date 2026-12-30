@@ -679,6 +679,24 @@ def ground_improvement_section(inp: DesignInput) -> list:
 
 
 
+def explanations_block(inp: DesignInput) -> list:
+    """Engineer's explanations accepted for failing checks, with the inputs each one changed."""
+    ex = list(inp.meta.explanations or [])
+    if not ex:
+        return []
+    def fv(x):
+        return f"{x:g}" if isinstance(x, (int, float)) else esc(str(x if x is not None else "-"))
+    rows = [["Cause", "Explanation (as written)", "Inputs changed"]]
+    for e in ex:
+        rows.append([P(esc(e.get("cause", ""))), P(f"{esc(e.get('text', ''))} <font color='#3b4656'>({esc(e.get('date', ''))})</font>"),
+                     P("<br/>".join(f"{esc(c['label'])}: {fv(c['from'])} &rarr; {fv(c['to'])} {esc(c.get('unit', ''))}"
+                                    for c in e.get("changes", [])))])
+    return [Spacer(1, 6), Paragraph("Engineer's explanations used in this design", H2),
+            P("Each explanation gave a value or basis a check depends on; the app set that input, recorded the "
+              "explanation as its source and re-checked the whole design. The results in this report are those checks."),
+            tbl(rows, [32 * mm, 85 * mm, 58 * mm])]
+
+
 def design_summary(inp: DesignInput, res: dict, g: dict) -> list:
     """One page with the final design: what was chosen, every main size, bars, bolts, ground, results, quantities."""
     out: list = [Paragraph("Design summary", H1)]
@@ -753,6 +771,7 @@ def design_summary(inp: DesignInput, res: dict, g: dict) -> list:
         b = pairs[i + 1] if i + 1 < len(pairs) else ("", "")
         rows.append([P(esc(a[0])), P(esc(a[1])), P(esc(b[0])), P(esc(b[1]))])
     out.append(tbl(rows, [38 * mm, 50 * mm, 38 * mm, 49 * mm]))
+    out += explanations_block(inp)
     q = (res.get("quantities") or {}).get("lines", [])
     if q:
         out += [Spacer(1, 6), Paragraph("Quantities", H2)]

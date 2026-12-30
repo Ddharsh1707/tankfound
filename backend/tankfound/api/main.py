@@ -150,6 +150,19 @@ def design_drawing_pdf(inp: design_run.DesignInput) -> Response:
                     headers={"Content-Disposition": f'attachment; filename="{name}_foundation_drawings.pdf"'})
 
 
+class ExplainNote(BaseModel):
+    input: design_run.DesignInput
+    cause: str
+    text: str
+
+
+@app.post("/design/explain-note")
+def design_explain_note(body: ExplainNote) -> dict:
+    """Read an engineer's explanation for a failing cause; when it gives a usable value, return the changed design."""
+    from ..design.explanation import apply
+    return apply(body.input, body.cause, body.text)
+
+
 @app.post("/design/calcsheet")
 def design_calcsheet(inp: design_run.DesignInput) -> dict:
     """The calculation in sheet format as data, with calculator checks and failure causes."""

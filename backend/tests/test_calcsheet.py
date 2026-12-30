@@ -113,3 +113,42 @@ def test_trying_the_option_removes_only_that_failure(issued):
     r1 = build(d)
     assert r1["counts"]["FAIL"] == r0["counts"]["FAIL"] - 1
     assert all("RW-TENSION" not in w["ids"] for w in r1["why"])
+
+
+# ------------------------------------------------------------------ engineer's explanations
+from tankfound.design.explanation import apply as explain
+
+
+def test_approval_alone_is_not_accepted_and_says_what_happens(issued):
+    r = explain(issued, "Settlement", "All calculations are verified and approved by our engineers")
+    assert not r["accepted"] and r["input"] is None
+    assert "approval" in r["reply"] and "tilts" in r["consequence"] and r["forms"]
+
+
+def test_value_with_basis_is_accepted_recorded_and_rechecked(issued):
+    r = explain(issued, "Settlement", "Soil report gives Es = 60 MPa")
+    assert r["accepted"] and r["changes"][0]["to"] == 60.0
+    d = DesignInput.model_validate(r["input"])
+    assert all(float(x["Es"]) == 60000.0 for x in d.soil_layers.rows)
+    assert "Engineer's explanation" in d.soil_layers.source
+    assert d.meta.explanations[-1]["cause"] == "Settlement"
+    assert {x["id"]: x["status"] for x in r["after"]} == {"SET-CENTRE": "PASS", "SET-EDGE": "PASS", "SET-DIFF": "PASS"}
+
+
+def test_accepted_but_not_enough_still_fails_with_consequence(issued):
+    r = explain(issued, "Settlement", "soil report gives Es = 25 MPa")
+    assert r["accepted"] and any(x["status"] == "FAIL" for x in r["after"])
+    assert "still fails" in r["reply"] and r["consequence"]
+
+
+def test_units_and_ranges(issued):
+    r = explain(issued, "Tank pad bearing", "plate load test after improvement gave 20 t/m2")
+    assert r["changes"][0]["to"] == pytest.approx(196.2)
+    r = explain(issued, "Settlement", "Es = 5000 MPa")
+    assert not r["accepted"] and r["notes"]
+
+
+def test_explanation_printed_in_pdf(issued):
+    d = DesignInput.model_validate(explain(issued, "Global uplift", "design water table 3 m below FGL")["input"])
+    t = "".join(p.extract_text() for p in PdfReader(io.BytesIO(build_calcsheet_pdf(d))).pages[:3])
+    assert "Engineer's explanations used in this design" in t and "design water table 3 m" in t

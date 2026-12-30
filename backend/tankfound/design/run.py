@@ -67,6 +67,9 @@ class Meta(BaseModel):
     # Set on a reference design that was issued with its own calculation ("issued-rev00"): the calculation in
     # issued format then lists the issued value of each line beside the value calculated here. Never used by a check.
     reference: str = ""
+    # Engineer's explanations accepted for failing checks (design/explanation.py): [{cause, text, date, changes}].
+    # Each changed input carries the explanation as its source; the explanations are printed in the reports.
+    explanations: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class DesignInput(BaseModel):
