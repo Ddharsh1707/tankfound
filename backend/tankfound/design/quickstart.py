@@ -217,15 +217,19 @@ def _interp(xs: list[float], ys: list[float], x: float) -> float:
     return ys[i] + (ys[i + 1] - ys[i]) * (x - xs[i]) / (xs[i + 1] - xs[i])
 
 
-def seismic(Z: float, site: str, I: float, D: float, HL: float, anchored: bool = True) -> dict:
+def seismic(Z: float, site: str, I: float, D: float, HL: float, anchored: bool = True, p: Optional[dict] = None) -> dict:
     """API 650 Annex E coefficients for a site defined by a design-level peak ground acceleration Sp (E.4.3).
-    IS 1893-1:2016 Z is the MCE zone factor; the design basis earthquake is Z/2 (6.4.2), so Sp = Z/2."""
+    IS 1893-1:2016 Z is the MCE zone factor; the design basis earthquake is Z/2 (6.4.2), so Sp = Z/2.
+    p: parameters the user set (Q, K, TL, Rwi, Rwc, Fa, Fv, and the Sa/g factors of So, Ss, S1)."""
+    p = p or {}
     Sp = Z / 2.0
-    Ss, S1 = 2.5 * Sp, 1.25 * Sp
-    Fa, Fv = _interp(_SS, FA[site], Ss), _interp(_S1, FV[site], S1)
-    So = 0.4 * Ss
-    Q, K, TL = 1.0, 1.5, 4.0
+    Ss, S1 = p.get("Ss_f", 2.5) * Sp, p.get("S1_f", 1.25) * Sp
+    Fa = p["Fa"] if p.get("Fa") else _interp(_SS, FA[site], Ss)
+    Fv = p["Fv"] if p.get("Fv") else _interp(_S1, FV[site], S1)
+    So = p.get("So_f", 1.0) * Sp
+    Q, K, TL = p.get("Q", 1.0), p.get("K", 1.5), p.get("TL", 4.0)
     Rwi, Rwc = (4.0, 2.0) if anchored else (3.5, 2.0)
+    Rwi, Rwc = p.get("Rwi", Rwi), p.get("Rwc", Rwc)
     Ai = max(2.5 * Q * Fa * So * I / Rwi, 0.007)
     Ts = Fv * S1 / (Fa * Ss)
     Ks = 0.578 / math.sqrt(math.tanh(3.68 * HL / D))
@@ -459,6 +463,8 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     mat = a.get("material") or "IS 2062 E250"
     Fy = MATERIALS[mat][0]
     courses = shell_courses(D, H, HL, G, mat)
+    put("shell_ca", 0.0, "no corrosion allowance unless the vendor gives one", T, "Shell corrosion allowance", "mm")
+    put("gamma_w", 9.81, "1000 kg/m3 x g (hydrotest water, buoyancy)", T, "Unit weight of water", "kN/m3")
     put("bottom_plate_t", 6.0, "API 650 5.4.1 minimum bottom plate", T, "Bottom plate thickness", "mm")
     put("bottom_plate_dia", round(D + 0.1, 3), "50 mm projection beyond the shell", T, "Bottom plate diameter", "m")
     put("annular_t", 6.0, "taken equal to the bottom plate (conservative for anchorage)", T,
@@ -473,8 +479,14 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
         slope = 1 / 16 if roof == "cone" else 0.0
         rise = D / 2 * slope if roof == "cone" else 0.134 * D
         area = math.pi * (D / 2) * math.hypot(D / 2, rise) if roof == "cone" else math.pi * ((D / 2) ** 2 + rise ** 2)
-        Wr = area * 0.005 * gs
-        roof_note = "5 mm roof plates (API 650 5.10.2.2); roof structure not included: enter the vendor roof weight"
+        put("roof_plate_t", 5.0, "API 650 5.10.2.2 minimum roof plate", T, "Roof plate thickness", "mm")
+        put("crown_dia", 0.0, "no crown opening deducted", T, "Clear diameter at top for crown plate", "m")
+        tr, cd = out["roof_plate_t"]["value"], out["crown_dia"]["value"]
+        if cd > 0:
+            area *= max(1 - (cd / D) ** 2, 0.0)
+        Wr = area * tr / 1000 * gs
+        roof_note = (f"{tr:g} mm roof plates" + (f" less the {cd:g} m crown opening" if cd > 0 else "")
+                     + "; roof structure not included: enter the vendor roof weight")
         put("roof_slope", round(slope, 4), "API 650 5.10.4.1 supported cone roof 1:16" if roof == "cone" else
             "dome (slope not used)", T, "Roof slope")
     put("roof_weight", round(Wr, 1), roof_note, T, "Roof weight", "kN")
@@ -496,14 +508,31 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     # ---- seismic
     S = "Seismic and wind"
     site = SITE_FOR_REPORT.get(a.get("site") or "", "D") if report else SOILS.get(a.get("soil") or "", {}).get("site", "D")
-    s = seismic(Z, site, I, D, HL, anchored=True)
     put("seismic_zone", zone, zone_basis, S, "Seismic zone")
+    put("seis_Z", Z, f"IS 1893-1:2016 Table 3, zone {zone}", S, "Zone factor Z")
+    put("seis_I", I, f"importance factor for SUG {sug} (API 650 Table E-5)", S, "Importance factor I")
+    put("seis_Rwi", 4.0, "API 650 Table E-4, mechanically anchored", S, "Force reduction Rwi (impulsive)")
+    put("seis_Rwc", 2.0, "API 650 Table E-4", S, "Force reduction Rwc (convective)")
+    put("seis_Q", 1.0, "API 650 E.4.6.1 (sites outside the USA)", S, "Scaling factor Q")
+    put("seis_K", 1.5, "API 650 E.2.2, 5% to 0.5% damping", S, "Damping adjustment K")
+    put("seis_TL", 4.0, "API 650 E.4.6.1 (sites outside the USA)", S, "Long-period transition TL", "s")
+    put("seis_So_f", 1.0, "So = Sp (E.4.3: So = 0.4 Ss)", S, "Sa/g at T = 0")
+    put("seis_Ss_f", 2.5, "Ss = 2.5 Sp (API 650 E.4.3)", S, "Sa/g at T = 0.2 s")
+    put("seis_S1_f", 1.25, "S1 = 1.25 Sp (API 650 E.4.3)", S, "Sa/g at T = 1 s")
+    Z, I = out["seis_Z"]["value"], out["seis_I"]["value"]
+    pv = {k: out[f"seis_{k}"]["value"] for k in ("Rwi", "Rwc", "Q", "K", "TL", "So_f", "Ss_f", "S1_f")}
+    for k in ("Fa", "Fv"):
+        if f"seis_{k}" in ov:
+            pv[k] = float(ov[f"seis_{k}"])
+    s = seismic(Z, site, I, D, HL, anchored=True, p=pv)
+    put("seis_Fa", round(s["Fa"], 3), f"API 650 Table E-1, site class {site}, Ss = {s['Ss']:.3f}", S, "Site coefficient Fa")
+    put("seis_Fv", round(s["Fv"], 3), f"API 650 Table E-2, site class {site}, S1 = {s['S1']:.3f}", S, "Site coefficient Fv")
     put("Ai", round(s["Ai"], 4), f"API 650 E.4.6.1: 2.5 Q Fa So I/Rwi; zone {zone} Z = {Z} (IS 1893-1:2016), "
         f"design-level Sp = Z/2 = {s['Sp']:.3f} (IS 1893-1 6.4.2), "
-        f"Ss = 2.5 Sp, S1 = 1.25 Sp (E.4.3), site class {site} Fa = {s['Fa']:.2f}, SUG {sug} I = {I}, Rwi = {s['Rwi']} "
-        f"(anchored, Table E-4), Q = 1", S, "Impulsive acceleration Ai")
-    put("Ac", round(s["Ac"], 4), f"API 650 E.4.6.1: Tc = {s['Tc']:.2f} s, Ts = {s['Ts']:.2f} s, TL = 4 s, K = 1.5, "
-        f"Fv = {s['Fv']:.2f}, Rwc = 2", S, "Convective acceleration Ac")
+        f"Ss = {s['Ss']:.3f}, S1 = {s['S1']:.3f}, So = {s['So']:.3f}, site class {site} Fa = {s['Fa']:.2f}, "
+        f"I = {I}, Rwi = {s['Rwi']}, Q = {pv['Q']:g}", S, "Impulsive acceleration Ai")
+    put("Ac", round(s["Ac"], 4), f"API 650 E.4.6.1: Tc = {s['Tc']:.2f} s, Ts = {s['Ts']:.2f} s, TL = {pv['TL']:g} s, "
+        f"K = {pv['K']:g}, Fv = {s['Fv']:.2f}, Rwc = {s['Rwc']:g}", S, "Convective acceleration Ac")
     put("Av", 0.0, "API 650 E.6.1.3: vertical acceleration only when specified by the purchaser", S, "Vertical acceleration Av")
     notes.append(f"Seismic: zone {zone} Z = {Z} is the MCE zone factor; API 650 E.4.3 needs the design-level peak ground "
                  f"acceleration, Sp = Z/2 = {Z / 2:g} (IS 1893-1:2016 6.4.2). Ai is taken on the constant-acceleration "
@@ -580,7 +609,10 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     put("cover", 50.0, "IS 456 26.4.2.2: footings minimum 50 mm", B, "Clear cover", "mm")
     put("gamma_c", 25.0, "IS 875 Part 1 reinforced concrete", B, "Concrete unit weight", "kN/m3")
     put("nu_c", 0.2, "typical for concrete", B, "Concrete Poisson's ratio")
-    put("K_lateral", 0.5, "at-rest pressure coefficient (1 - sin 30 deg)", B, "Lateral pressure coefficient")
+    put("backfill_phi", 30.0, "compacted granular backfill", B, "Backfill friction angle", "deg")
+    phb = out["backfill_phi"]["value"]
+    put("K_lateral", round(1 - math.sin(math.radians(phb)), 4), f"at-rest pressure coefficient 1 - sin {phb:g} deg",
+        B, "Lateral pressure coefficient")
     put("rw_tension_basis", "uncracked (IS 3370)", "IS 3370 liquid-retaining practice", B, "Ringwall hoop basis")
     if float(fck_v) in SIGMA_CT:
         put("sigma_ct_allow", SIGMA_CT[float(fck_v)], f"IS 3370-2 Table 1, M{float(fck_v):g} direct tension", B,
@@ -691,7 +723,10 @@ def quickstart(answers: dict, objective: Optional[str] = None) -> dict:
     reserve = _num(answers, "_reserve")
     adv = advise(inp, 1.0 if top is None else top, objective, improvement=(answers.get("improve") or "Yes") == "Yes",
                  reserve_pct=reserve or None)
-    given = _given_option(inp, answers.get("_given"))
+    ovr = answers.get("_overrides") or {}
+    if isinstance(ovr, str):
+        ovr = json.loads(ovr or "{}")
+    given = _given_option(inp, answers.get("_given"), ovr)
     if given:
         adv["options"] = [given] + list(adv.get("options", []))
     safe = [o for o in adv.get("options", []) if o["status"] in ("safe", "tank", "improve")]
@@ -706,7 +741,7 @@ def quickstart(answers: dict, objective: Optional[str] = None) -> dict:
 
 
 
-def _given_option(inp, given) -> Optional[dict]:
+def _given_option(inp, given, ov: Optional[dict] = None) -> Optional[dict]:
     """A design given with fixed sizes (an issued calculation and drawing): checked exactly as given, not resized."""
     if not given:
         return None
@@ -719,8 +754,14 @@ def _given_option(inp, given) -> Optional[dict]:
     d.meta.method = given.get("method") or d.meta.method
     for k, v in (given.get("values") or {}).items():
         src = (given.get("sources") or {}).get(k)
+        if ov and k in ov:                                      # changed by the user in "Values used"
+            d.values[k] = FieldValue(value=ov[k], verified=False, source=f"Changed by you (as issued {v})")
+            continue
         d.values[k] = FieldValue(value=v, verified=False, source=given.get("label", "Design as given")
                                  + (f": {src}" if src else ""))
+    for k, v in (ov or {}).items():                             # other inputs the user set
+        if k not in (given.get("values") or {}) and k not in d.values:
+            d.values[k] = FieldValue(value=v, verified=False, source="Changed by you (Values used)")
     if given.get("shell_courses"):
         from .run import TableValue
         d.shell_courses = TableValue(rows=given["shell_courses"], verified=False,

@@ -751,11 +751,38 @@ const KIND_UI: Record<string, { t: string; cls: string }> = {
   assumption: { t: "Assumed", cls: "bg-review-bg text-review" },
 };
 
+type Direct = { values: Record<string, number | string | null>; courses?: Record<string, number>[] };
 function ValuesTab({ res, inp, schema, ov, onRecheck, onRedesign }: {
   res: QuickStartResult; inp?: DesignInput; schema: Schema; ov: Record<string, number | string>;
-  onRecheck: (o: Record<string, number | string>) => Promise<void>; onRedesign: (o: Record<string, number | string>) => Promise<void>;
+  onRecheck: (o: Record<string, number | string>, direct?: Direct) => Promise<void>;
+  onRedesign: (o: Record<string, number | string>) => Promise<void>;
 }) {
   const rows = res.defaults ?? [];
+  // the design's own inputs not in the table above, and the optional inputs it does not use yet
+  const method = inp?.meta.method ?? "";
+  const inTable = new Set(rows.map((r) => r.key));
+  const usable = schema.fields.filter((f) => (!f.methods?.length || f.methods.includes(method)) && !inTable.has(f.key)
+    && !["rate_anchor", "rate_pile", "rate_improve"].includes(f.key));
+  const given = usable.filter((f) => inp?.values[f.key] !== undefined && inp.values[f.key].value !== null && inp.values[f.key].value !== "");
+  const optional = usable.filter((f) => !given.includes(f));
+  const [dd, setDd] = useState<Record<string, string>>({});
+  const dshown = (k: string) => (dd[k] !== undefined ? dd[k] : String(inp?.values[k]?.value ?? ""));
+  const dchanged = usable.filter((f) => dd[f.key] !== undefined && dd[f.key] !== String(inp?.values[f.key]?.value ?? ""));
+  const baseCourses = (inp?.shell_courses?.rows ?? []).map((r) => ({ height_m: Number(r.height_m), thickness_mm: Number(r.thickness_mm), ca_mm: Number(r.ca_mm ?? 0) }));
+  const [crs, setCrs] = useState<{ height_m: number; thickness_mm: number; ca_mm: number }[] | null>(null);
+  const courses = crs ?? baseCourses;
+  const cSum = courses.reduce((t, r) => t + (Number(r.height_m) || 0), 0);
+  const hShell = Number(inp?.values.H_shell?.value ?? 0);
+  const cBad = crs !== null && Math.abs(cSum - hShell) > 0.01;
+  const direct = (): Direct => {
+    const values: Record<string, number | string | null> = {};
+    for (const f of dchanged) {
+      const t = dd[f.key].trim();
+      values[f.key] = t === "" ? null : f.kind === "choice" || Number.isNaN(Number(t)) ? t : Number(t);
+    }
+    return { values, courses: crs ?? undefined };
+  };
+  const dbad = dchanged.filter((f) => f.kind !== "choice" && dd[f.key].trim() !== "" && !Number.isFinite(Number(dd[f.key])));
   const choices = schema.quickstart.standard_choices ?? {};
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<"check" | "design" | null>(null);
@@ -777,8 +804,10 @@ function ValuesTab({ res, inp, schema, ov, onRecheck, onRedesign }: {
     setBusy(kind); setMsg(null);
     try {
       const o = next();
-      await (kind === "check" ? onRecheck(o) : onRedesign(o));
-      setDraft({});
+      const dir = direct();
+      if (kind === "design") for (const [k, v] of Object.entries(dir.values)) if (v !== null) o[k] = v;
+      await (kind === "check" ? onRecheck(o, dir) : onRedesign(o));
+      setDraft({}); setDd({}); setCrs(null);
       setMsg({ ok: true, t: kind === "check" ? "Re-checked: the checks, 3D model, readiness and downloads now use these values with the same sizes."
         : "Redesigned: every foundation type was sized again with these values; the result page shows the new recommendation." });
     } catch (e) { setMsg({ ok: false, t: (e as Error).message }); } finally { setBusy(null); }
@@ -861,14 +890,72 @@ function ValuesTab({ res, inp, schema, ov, onRecheck, onRedesign }: {
           })}
         </tbody>
       </table>
+
+      {inp && (
+        <div className="mt-8">
+          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-nc">Shell courses (from the bottom)</h4>
+          <table className="mt-2 text-sm">
+            <thead className="text-left text-[11px] text-steel"><tr><th className="pr-3">Course</th><th className="pr-2">Height (m)</th><th className="pr-2">Thickness (mm)</th><th className="pr-2">Corrosion allowance (mm)</th><th /></tr></thead>
+            <tbody>{courses.map((r, i) => (
+              <tr key={i}>
+                <td className="pr-3 text-steel">{i + 1}</td>
+                {(["height_m", "thickness_mm", "ca_mm"] as const).map((k) => (
+                  <td key={k} className="py-0.5 pr-2"><input value={String(r[k])} inputMode="decimal"
+                    onChange={(e) => { const n = courses.map((x) => ({ ...x })); n[i][k] = Number(e.target.value.replace(",", ".")) as never; setCrs(n); }}
+                    className={`num w-24 rounded border px-2 py-1 text-right ${crs && crs[i]?.[k] !== baseCourses[i]?.[k] ? "border-review bg-[#fffbeb]" : "border-line"}`} /></td>
+                ))}
+                <td><button type="button" className="text-xs text-steel hover:text-fail" onClick={() => setCrs(courses.filter((_, j) => j !== i))}>remove</button></td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <div className="mt-1 flex items-center gap-3 text-xs">
+            <button type="button" className="text-accent hover:underline" onClick={() => setCrs([...courses, { height_m: 1.5, thickness_mm: 6, ca_mm: 0 }])}>+ Add a course</button>
+            <span className={cBad ? "text-fail" : "text-steel"}>Sum {cSum.toFixed(3)} m{hShell ? ` · shell height ${hShell} m` : ""}{cBad ? ": the courses must add up to the shell height" : ""}</span>
+            {crs && <button type="button" className="text-steel hover:underline" onClick={() => setCrs(null)}>undo</button>}
+          </div>
+        </div>
+      )}
+
+      {inp && [["Inputs of this design", given], ["Optional inputs (empty: not used, or the default applies)", optional]].map(([title, list]) => (list as typeof usable).length > 0 && (
+        <div key={title as string} className="mt-8">
+          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-nc">{title as string}</h4>
+          <table className="mt-2 w-full text-sm"><tbody>
+            {(list as typeof usable).map((f) => {
+              const ch = dd[f.key] !== undefined && dd[f.key] !== String(inp.values[f.key]?.value ?? "");
+              return (
+                <tr key={f.key} className={`border-t border-line align-top ${ch ? "bg-[#fffbeb]" : ""}`}>
+                  <td className="py-1.5 pr-3">{f.label}{f.help && <div className="text-[10px] text-steel">{f.help}</div>}</td>
+                  <td className="w-44 py-1 pr-2">
+                    {f.kind === "choice" && f.choices?.length ? (
+                      <select value={dshown(f.key)} onChange={(e) => setDd((x) => ({ ...x, [f.key]: e.target.value }))}
+                        className={`w-full rounded border px-2 py-1 text-sm ${ch ? "border-review" : "border-line"}`}>
+                        <option value="">(not set)</option>{f.choices.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    ) : (
+                      <div className={`flex items-center overflow-hidden rounded border ${ch ? "border-review" : "border-line"} bg-white`}>
+                        <input value={dshown(f.key)} placeholder="not set" onChange={(e) => setDd((x) => ({ ...x, [f.key]: e.target.value.replace(",", ".") }))}
+                          inputMode="decimal" className="num w-full px-2 py-1 text-right text-sm" />
+                        {f.unit && f.unit !== "-" && <span className="border-l border-line bg-paper px-1.5 py-1 text-[11px] text-steel">{f.unit}</span>}
+                      </div>
+                    )}
+                  </td>
+                  <td className="py-1.5 text-xs text-steel">{inp.values[f.key]?.source ?? ""}
+                    {ch && <button type="button" className="ml-2 text-accent hover:underline" onClick={() => setDd((x) => { const n = { ...x }; delete n[f.key]; return n; })}>undo</button>}</td>
+                </tr>
+              );
+            })}
+          </tbody></table>
+        </div>
+      ))}
       <div className="sticky bottom-0 mt-4 flex flex-wrap items-center gap-3 border-t border-line bg-white py-3">
-        <span className="text-sm">{changed.length ? `${changed.length} value${changed.length === 1 ? "" : "s"} changed` : Object.keys(ov).length ? `${Object.keys(ov).length} value(s) changed earlier are in use` : "No changes"}</span>
-        <button type="button" disabled={!!busy || (!changed.length && !Object.keys(ov).length) || bad.length > 0} onClick={() => go("check")}
+        <span className="text-sm">{changed.length + dchanged.length + (crs ? 1 : 0) ? `${changed.length + dchanged.length + (crs ? 1 : 0)} change${changed.length + dchanged.length + (crs ? 1 : 0) === 1 ? "" : "s"}` : Object.keys(ov).length ? `${Object.keys(ov).length} value(s) changed earlier are in use` : "No changes"}</span>
+        <button type="button" disabled={!!busy || (!changed.length && !dchanged.length && !crs && !Object.keys(ov).length) || bad.length > 0 || dbad.length > 0 || cBad} onClick={() => go("check")}
           className="rounded-lg border border-accent px-4 py-2 text-sm font-semibold text-accent disabled:opacity-40">{busy === "check" ? "Re-checking…" : "Re-check this design"}</button>
-        <button type="button" disabled={!!busy || (!changed.length && !Object.keys(ov).length) || bad.length > 0} onClick={() => go("design")}
+        <button type="button" disabled={!!busy || (!changed.length && !dchanged.length && !Object.keys(ov).length) || bad.length > 0 || dbad.length > 0 || cBad} onClick={() => go("design")}
+          title={crs ? "Shell course changes are used by Re-check" : undefined}
           className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">{busy === "design" ? "Redesigning… (1 to 3 minutes)" : "Redesign with these values"}</button>
-        {changed.length > 0 && <button type="button" className="text-sm text-steel hover:underline" onClick={() => setDraft({})}>Undo all</button>}
-        {bad.length > 0 && <span className="text-sm text-fail">Not a number: {bad.map((r) => r.label).join(", ")}</span>}
+        {(changed.length > 0 || dchanged.length > 0 || crs) && <button type="button" className="text-sm text-steel hover:underline" onClick={() => { setDraft({}); setDd({}); setCrs(null); }}>Undo all</button>}
+        {(bad.length > 0 || dbad.length > 0) && <span className="text-sm text-fail">Not a number: {[...bad.map((r) => r.label), ...dbad.map((f) => f.label)].join(", ")}</span>}
       </div>
       {msg && <p className={`rounded-lg px-4 py-2 text-sm ${msg.ok ? "bg-pass-bg text-pass" : "bg-fail-bg text-fail"}`}>{msg.t}</p>}
     </div>
@@ -1080,7 +1167,7 @@ export default function Wizard() {
   };
   const [ov, setOv] = useState<Record<string, number | string>>({});
   /** Values used, changed: re-check the current sizes with the new values. */
-  const recheckValues = async (next: Record<string, number | string>) => {
+  const recheckValues = async (next: Record<string, number | string>, direct?: { values: Record<string, number | string | null>; courses?: Record<string, number>[] }) => {
     const r = await api.rebuild(sendOf(a), next);
     if (!r.ok || !r.input) throw new Error(r.message ?? "These values cannot be used");
     setOv(next);
@@ -1096,6 +1183,11 @@ export default function Wizard() {
       values[k] = v;
     }
     const merged: DesignInput = { ...base, values, soil_layers: keepGround ? base.soil_layers : r.input.soil_layers };
+    for (const [k, v] of Object.entries(direct?.values ?? {})) {
+      if (v === null) delete merged.values[k];
+      else merged.values[k] = { value: v, verified: false, source: "Changed by you (Values used)" };
+    }
+    if (direct?.courses) merged.shell_courses = { rows: direct.courses, verified: false, source: "Changed by you (Values used)" };
     setRes((x) => (x ? { ...x, defaults: r.defaults, notes: r.notes } : x));
     await recheck(merged);
   };
@@ -1463,7 +1555,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
   onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx" | "dxf" | "sheets" | "calc") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
   dwg: DrawingDetails; setDwg: (d: DrawingDetails) => void;
   cur: DesignInput | null; onRecheck: (inp: DesignInput, geometryToo?: boolean) => Promise<void>; schema: Schema;
-  ov: Record<string, number | string>; onRecheckValues: (o: Record<string, number | string>) => Promise<void>;
+  ov: Record<string, number | string>; onRecheckValues: (o: Record<string, number | string>, direct?: Direct) => Promise<void>;
   onRedesignValues: (o: Record<string, number | string>, reserve?: number) => Promise<void>;
 }) {
   // exact values that make each failing check pass: worked out once per design, on first use

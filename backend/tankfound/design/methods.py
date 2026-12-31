@@ -50,7 +50,7 @@ def raft_buoyant_weight(a: Acc, rf: dict) -> float:
     gwt = a.v("gwt_depth")
     top, bot = rf["Df"] - rf["t"], rf["Df"]
     sub = max(0.0, bot - max(top, gwt)) if gwt < bot else 0.0
-    return rf["W"] - GW * rf["A"] * sub
+    return rf["W"] - R.gw(a) * rf["A"] * sub
 
 
 def slab_flex(cid: str, name: str, Mu: float, t: float, a: Acc, dia_key: str, sp_key: str, case: str,
@@ -95,7 +95,7 @@ def _worst(results: list[CheckResult]) -> CheckResult:
 def raft_plate_loads(a: Acc, case: str) -> tuple[float, float, list[CalcStep]]:
     D = a.v("D")
     Rt = D / 2
-    head = GW * a.v("HL_hydro") if case == "hydrotest" else R.gammaL(a) * a.v("HL")
+    head = R.gw(a) * a.v("HL_hydro") if case == "hydrotest" else R.gammaL(a) * a.v("HL")
     wf = R.Wf(a) / (math.pi * Rt * Rt)
     w = head + wf
     P = R.shell_roof_kN(a) / (math.pi * D)
@@ -256,7 +256,7 @@ def c_raft_sbc(a: Acc) -> CheckResult:
     B, Df, gwt = rf["Dr"], rf["Df"], a.v("gwt_depth")
     gamma, gsat = a.v("gamma_soil"), a.v("gamma_sat")
     W = 1.0 if gwt >= Df + B else (0.5 if gwt <= Df else 0.5 + 0.5 * (gwt - Df) / B)
-    g_above = gamma if gwt >= Df else ((gamma * gwt + (gsat - GW) * (Df - gwt)) / Df if Df > 0 else gamma)
+    g_above = gamma if gwt >= Df else ((gamma * gwt + (gsat - R.gw(a)) * (Df - gwt)) / Df if Df > 0 else gamma)
     r = brg.is6403_strip(B, Df, gamma, a.v("cohesion"), a.v("phi"), a.v("shear_mode"), a.v("fs_bearing"),
                          water_factor=W, gamma_above=g_above, shape=(1.3, 1.2, 0.6))
     chk = brg.sbc_consistency_check(a.v("sbc_net"), r)
@@ -613,7 +613,7 @@ def c_flat(face: str) -> Callable[[Acc], CheckResult]:
         rf = raft(a)
         out = []
         for case in ("operating", "hydrotest"):
-            head = GW * a.v("HL_hydro") if case == "hydrotest" else R.gammaL(a) * a.v("HL")
+            head = R.gw(a) * a.v("HL_hydro") if case == "hydrotest" else R.gammaL(a) * a.v("HL")
             w = head + R.Wf(a) / (math.pi * a.v("D") ** 2 / 4) + rf["t"] * rf["gc"]
             wu = a.v("lf_static") * w
             fs = pl.flat_slab_interior(wu, a.v("pile_spacing"), a.v("pile_dia"))

@@ -108,7 +108,7 @@ def fdn_parts(a: Acc, g: dict, buoyant: bool) -> list[tuple[str, float]]:
                 continue
             piece = R.Comp(c.name, width * (z1 - z0), c.x, z0, z1, c.gamma)
             name = "tank pad fill (inner)" if c.name.startswith("soil (inner)") and part == "above ground" else c.name
-            out.append((f"{name}, {part}", piece.weight(gwt) * math.pi * (D + 2.0 * (c.x - xw))))
+            out.append((f"{name}, {part}", piece.weight(gwt, R.gw(a)) * math.pi * (D + 2.0 * (c.x - xw))))
     return out
 
 
@@ -179,11 +179,11 @@ def strip(a: Acc) -> dict:
                             f"{width:.3f} x {h:.2f} x {c.gamma}", w, "kN/m",
                             note=f"h = {h:.2f} m {'above' if part == 'above ground' else 'below'} ground level"))
     wl_op = gL * HL * t / 2.0 * (1 + 0.4 * Av)
-    wl_hy = GW * a.v("HL_hydro") * t / 2.0
+    wl_hy = R.gw(a) * a.v("HL_hydro") * t / 2.0
     Wl = max(wl_op, wl_hy)
     steps.append(_s("Liquid on the inner half of the wall (governing)", "W_L",
                     "max(gamma_L HL t/2 (1 + 0.4 Av), gamma_w HL t/2)",
-                    f"max({gL:.2f} x {HL} x {t}/2 x (1 + 0.4 x {Av}), {GW} x {a.v('HL_hydro')} x {t}/2)", Wl, "kN/m",
+                    f"max({gL:.2f} x {HL} x {t}/2 x (1 + 0.4 x {Av}), {R.gw(a)} x {a.v('HL_hydro')} x {t}/2)", Wl, "kN/m",
                     C.API650_E_OVT))
     loads.append(("liquid", Wl, inner + t / 4.0))
     P = sum(w for _, w, _ in loads)
@@ -434,7 +434,7 @@ def hoop(a: Acc) -> dict:
     D, hw, t = a.v("D"), a.v("wall_h"), a.v("wall_t")
     K, gs = a.v("K_lateral"), a.v("gamma_soil")
     gL = R.gammaL(a)
-    p_op, p_hy = K * gL * a.v("HL"), K * GW * a.v("HL_hydro")
+    p_op, p_hy = K * gL * a.v("HL"), K * R.gw(a) * a.v("HL_hydro")
     P1 = max(p_op, p_hy)
     F1 = P1 * hw
     hb = min(R.below_ground(a), hw)
@@ -447,7 +447,7 @@ def hoop(a: Acc) -> dict:
     Tu = lf * T
     As = rwm.bars_area(a.v("hoop_bar_count"), a.v("hoop_bar_dia"))
     steps = [_s("Lateral pressure from the liquid (governing)", "P1", "K max(gamma_L HL, gamma_w HL_test)",
-                f"{K} x max({gL:.2f} x {a.v('HL')}, {GW} x {a.v('HL_hydro')})", P1, "kPa"),
+                f"{K} x max({gL:.2f} x {a.v('HL')}, {R.gw(a)} x {a.v('HL_hydro')})", P1, "kPa"),
              _s("Force from the liquid", "F1", "P1 h", f"{P1:.2f} x {hw}", F1, "kN/m"),
              _s("Force from the fill, net of the soil outside below ground", "F2", "K gamma_s (h^2 - h_below^2) / 2",
                 f"{K} x {gs} x ({hw}^2 - {hb:g}^2) / 2", F2, "kN/m",
@@ -692,7 +692,7 @@ def c_ring_total(a: Acc) -> CheckResult:
                 C.IS6403_BC, "Governing", steps + [st], ["Widen the footing", "Improve the ground"] if q > allow else [])
 
 
-def _effsub(g: float, z0: float, z1: float, zw: float) -> str:
+def _effsub(g: float, z0: float, z1: float, zw: float, GW: float = GW) -> str:
     dry = max(min(z1, zw) - z0, 0.0)
     sub = max(z1 - max(z0, zw), 0.0)
     parts = ([f"{g} x {dry:g}"] if dry > 1e-9 else []) + ([f"({g} - {GW}) x {sub:g}"] if sub > 1e-9 else [])
@@ -722,7 +722,7 @@ def settlement(a: Acc) -> Optional[dict]:
     def eff(g, z0, z1):
         dry = max(min(z1, zw) - z0, 0.0)
         sub = max(z1 - max(z0, zw), 0.0)
-        return g * dry + (g - GW) * sub
+        return g * dry + (g - R.gw(a)) * sub
     s_over, s_lay = eff(gs, 0.0, Df), eff(gfill, Df, Df + H)
     s0 = s_over + s_lay
     ds_c = dq * (B / (B + H)) ** 2
@@ -740,7 +740,7 @@ def settlement(a: Acc) -> Optional[dict]:
            C.IS8009_IMM)] \
         + rsteps + [
         _s("Initial effective stress at the bottom of the layer", "sigma0", "gamma'_soil Df + gamma'_layer H",
-           f"{_effsub(gs, 0.0, Df, zw)} + {_effsub(gfill, Df, Df + H, zw)}", s0, "kPa", C.EFF_STRESS,
+           f"{_effsub(gs, 0.0, Df, zw, R.gw(a))} + {_effsub(gfill, Df, Df + H, zw, R.gw(a))}", s0, "kPa", C.EFF_STRESS,
            note=("effective weights below the water table; " if w else "") + "includes the soil above the footing "
                 "level (the issued sheet took gamma H of the layer alone)"),
         _s("Stress increase, centre", "d_sigma,c", "q (B / (B + H))^2", f"{dq:.1f} x ({B} / ({B} + {H}))^2", ds_c,

@@ -160,6 +160,12 @@ class Acc:
 
 
 # ------------------------------------------------------------------ derived quantities
+def gw(a: Acc) -> float:
+    """Unit weight of water: the input if given, else 9.81 kN/m3."""
+    v = a.opt("gamma_w")
+    return v if v else GW
+
+
 def gammaL(a: Acc) -> float:
     return Units.density_to_unit_weight(a.v("rho"))
 
@@ -167,8 +173,9 @@ def gammaL(a: Acc) -> float:
 def shell(a: Acc) -> wts.ShellResult:
     rows = a.table("shell_courses")
     try:
+        ca_all = a.opt("shell_ca") or 0.0
         courses = [wts.ShellCourse(i + 1, float(r["height_m"]), float(r["thickness_mm"]),
-                                   float(r.get("ca_mm") or 0.0)) for i, r in enumerate(rows)]
+                                   max(float(r.get("ca_mm") or 0.0), ca_all)) for i, r in enumerate(rows)]
     except (KeyError, TypeError) as e:
         raise ValueError(f"Shell course table incomplete: {e}") from e
     res = wts.shell_weights(a.v("D"), courses, a.v("steel_gamma"))
@@ -179,6 +186,9 @@ def shell(a: Acc) -> wts.ShellResult:
 
 
 def Wf(a: Acc) -> float:
+    v = a.opt("bottom_weight")
+    if v:
+        return v                                               # vendor bottom plate weight
     return wts.bottom_plate_weight(a.v("bottom_plate_dia"), a.v("bottom_plate_t"), a.v("steel_gamma")).value
 
 
@@ -271,7 +281,7 @@ def hoop(a: Acc) -> dict:
     D, h, K, gs = a.v("D"), a.v("wall_h"), a.v("K_lateral"), a.v("gamma_soil")
     hb = below_ground(a)
     op = rwm.hoop_tension(K, gammaL(a) * a.v("HL"), gs, h, D, hb)
-    hy = rwm.hoop_tension(K, GW * a.v("HL_hydro"), gs, h, D, hb)
+    hy = rwm.hoop_tension(K, gw(a) * a.v("HL_hydro"), gs, h, D, hb)
     gov, case = (op, "Operating") if op[1].value >= hy[1].value else (hy, "Hydrotest")
     As = rwm.bars_area(a.v("hoop_bar_count"), a.v("hoop_bar_dia"))
     return {"steps": gov, "T": gov[1].value, "case": case, "As": As}
@@ -287,11 +297,11 @@ class Comp:
     zbot: float
     gamma: float
 
-    def weight(self, gwt: Optional[float]) -> float:
+    def weight(self, gwt: Optional[float], g_w: float = GW) -> float:
         w = self.area * self.gamma
         if gwt is not None and self.zbot > gwt:
             frac = (self.zbot - max(self.ztop, gwt)) / (self.zbot - self.ztop)
-            w -= GW * self.area * frac
+            w -= g_w * self.area * frac
         return w
 
 
@@ -339,7 +349,7 @@ def ring_total(a: Acc, rw: dict, names: Optional[set[str]] = None, buoyant: bool
         if names and c.name not in names:
             continue
         perim = math.pi * (D + 2.0 * (c.x - rw["xw"]))
-        tot += c.weight(gwt) * perim
+        tot += c.weight(gwt, gw(a)) * perim
     return tot
 
 
@@ -357,7 +367,7 @@ def strip_eccentric_moment(a: Acc, case: str) -> tuple[float, float, float, list
     loads: list[tuple[str, float, float]] = [("shell + roof DL", shell_roof_kN(a) / (math.pi * D), xw)]
     liq_w = rw["t"] / 2.0 + rw["inner"]
     if case == "hydrotest":
-        loads.append(("hydrotest water on inner strip", GW * a.v("HL_hydro") * liq_w, liq_w / 2.0))
+        loads.append(("hydrotest water on inner strip", gw(a) * a.v("HL_hydro") * liq_w, liq_w / 2.0))
     else:
         loads.append(("liquid on inner strip", gammaL(a) * a.v("HL") * liq_w, liq_w / 2.0))
     for c in rw["comps"]:
@@ -445,7 +455,7 @@ def strip_pressure(a: Acc, case: str) -> tuple[float, float, float, list[CalcSte
     loads.append(("shell + roof DL", shell_roof_kN(a) / (math.pi * D), xw))
     liq_w = rw["t"] / 2.0 + rw["inner"]
     if case == "hydrotest":
-        loads.append(("hydrotest water on inner strip", GW * a.v("HL_hydro") * liq_w, liq_w / 2.0))
+        loads.append(("hydrotest water on inner strip", gw(a) * a.v("HL_hydro") * liq_w, liq_w / 2.0))
     else:
         loads.append(("liquid on inner strip", gammaL(a) * a.v("HL") * liq_w, liq_w / 2.0))
     for c in rw["comps"]:
@@ -634,7 +644,7 @@ def c_sbc_support(a: Acc) -> CheckResult:
         W = 0.5
     else:
         W = 0.5 + 0.5 * (gwt - Df) / b
-    g_above = gamma if gwt >= Df else (gamma * gwt + (gsat - GW) * (Df - gwt)) / Df if Df > 0 else gamma
+    g_above = gamma if gwt >= Df else (gamma * gwt + (gsat - gw(a)) * (Df - gwt)) / Df if Df > 0 else gamma
     r = brg.is6403_strip(b, Df, gamma, a.v("cohesion"), a.v("phi"), a.v("shear_mode"), a.v("fs_bearing"),
                          water_factor=W, gamma_above=g_above)
     chk = brg.sbc_consistency_check(a.v("sbc_net"), r)
