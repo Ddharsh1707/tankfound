@@ -1192,6 +1192,7 @@ export default function Wizard() {
     const state: SavedState = { a, ov, res, pickMethod: pick?.method ?? null, pickGiven: !!pick?.given, cur, dwg };
     const where = await saveDesign(meta, state);
     const rec = { ...meta, where };
+    setSaved(rec);                       // the design is saved: a later save updates it, even if a report fails
     if (f.reports) {
       const di = withDrawing(inp, dwg);
       const tag = rec.tank_tag.replace(/[^A-Za-z0-9]+/g, "_");
@@ -1204,7 +1205,8 @@ export default function Wizard() {
       ];
       for (const [label, make, name] of jobs) {
         progress(`Saving the ${label}…`);
-        await addDoc(rec, await make(), name, "App report");
+        try { await addDoc(rec, await make(), name, "App report"); }
+        catch (e) { throw new Error(`The design is saved, but the ${label} could not be saved as a document: ${(e as Error).message}`); }
       }
     }
     setSaved(rec);

@@ -28,7 +28,7 @@ export const STATUSES: { key: Status; title: string }[] = [
 ];
 export const DOC_KINDS = ["Soil report", "Vendor GA / datasheet", "Issued calculation", "Drawing", "App report", "Other"];
 export const MAX_FILE = 15 * 1024 * 1024;
-const CHUNK = 500_000;                                  // base64 characters per stored piece
+const CHUNK = 200_000;                                  // base64 characters per stored piece (a record holds at most 256 KiB)
 
 export const newId = () => (crypto.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^a-zA-Z0-9]/g, "").slice(0, 24);
 export const now = () => new Date().toISOString();
