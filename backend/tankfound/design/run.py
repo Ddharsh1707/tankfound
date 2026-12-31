@@ -190,10 +190,20 @@ def masses(a: Acc) -> sei.LiquidMasses:
     return sei.effective_masses(a.v("D"), a.v("HL"), Wp(a))
 
 
+def _vendor_max(step: CalcStep, a: Acc, key: str) -> CalcStep:
+    """The higher of the computed value and the vendor's, when the vendor gives one."""
+    v = a.opt(key)
+    if v is None or v <= step.value:
+        return step if v is None else dataclasses.replace(step, note=(step.note + "; " if step.note else "")
+                                                          + f"higher than the vendor value {v:g}")
+    return dataclasses.replace(step, value=v, substitution=f"max({step.value:.1f}, vendor {v:g})",
+                               note="vendor value, higher than the computed one")
+
+
 def Mrw(a: Acc) -> CalcStep:
     m, s = masses(a), shell(a)
-    return sei.ringwall_moment(a.v("Ai"), a.v("Ac"), m.Wi, m.Xi, s.total_weight_kN, s.cg_m,
-                               a.v("roof_weight"), a.v("roof_cg"), m.Wc, m.Xc)
+    return _vendor_max(sei.ringwall_moment(a.v("Ai"), a.v("Ac"), m.Wi, m.Xi, s.total_weight_kN, s.cg_m,
+                                           a.v("roof_weight"), a.v("roof_cg"), m.Wc, m.Xc), a, "seismic_moment_vendor")
 
 
 def Ms(a: Acc) -> CalcStep:
@@ -205,7 +215,8 @@ def Ms(a: Acc) -> CalcStep:
 
 def base_shear(a: Acc) -> CalcStep:
     m, s = masses(a), shell(a)
-    return sei.base_shear(a.v("Ai"), a.v("Ac"), s.total_weight_kN, a.v("roof_weight"), Wf(a), m.Wi, m.Wc)
+    return _vendor_max(sei.base_shear(a.v("Ai"), a.v("Ac"), s.total_weight_kN, a.v("roof_weight"), Wf(a), m.Wi, m.Wc),
+                       a, "seismic_shear_vendor")
 
 
 def shell_roof_kN(a: Acc) -> float:
@@ -230,26 +241,37 @@ def wind_calc(a: Acc) -> list[CalcStep]:
 
 
 def wind_action(a: Acc, which: str) -> CalcStep:
-    """Vendor value if given, otherwise IS 875-3. which = 'moment' | 'shear'."""
+    """The higher of the IS 875-3 value and the vendor value (both are needed when the vendor gives one).
+    which = 'moment' | 'shear'."""
     vend_key = "wind_moment" if which == "moment" else "wind_shear"
     v = a.opt(vend_key)
-    if v is not None:
-        return CalcStep("Wind " + which + " (vendor)", "Mw" if which == "moment" else "Fw", "vendor data",
-                        f"{vend_key} = {v}", v, "kNm" if which == "moment" else "kN", C.STATICS,
-                        note="vendor value used")
     try:
         steps = wind_calc(a)
     except Missing as m:
-        raise Missing([vend_key] + m.keys) from None
+        raise Missing(([] if v is not None else [vend_key]) + m.keys) from None
     s = steps[4] if which == "moment" else steps[3]
-    return dataclasses.replace(s, note="computed to IS 875-3 (no vendor value)")
+    sym, unit = ("Mw", "kNm") if which == "moment" else ("Fw", "kN")
+    if v is None:
+        return dataclasses.replace(s, note="computed to IS 875-3 (no vendor value)")
+    used = max(s.value, v)
+    return CalcStep(f"Wind {which} used: higher of IS 875 and vendor", sym, "max(IS 875, vendor)",
+                    f"max({s.value:.1f}, {v})", used, unit, C.IS875_F,
+                    note="vendor value" if v >= s.value else "IS 875-3 value (higher than the vendor's)")
+
+
+def below_ground(a: Acc) -> float:
+    """Depth of the wall below ground (FGL to the top of the footing, or to the wall base if it has none)."""
+    if method_of(a) in WALL_ONLY:
+        return min(a.v("Df"), a.v("wall_h"))
+    return max(a.v("Df") - a.v("footing_D"), 0.0)
 
 
 def hoop(a: Acc) -> dict:
     """Governing (operating vs hydrotest) service hoop tension and its steps."""
     D, h, K, gs = a.v("D"), a.v("wall_h"), a.v("K_lateral"), a.v("gamma_soil")
-    op = rwm.hoop_tension(K, gammaL(a) * a.v("HL"), gs, h, D)
-    hy = rwm.hoop_tension(K, GW * a.v("HL_hydro"), gs, h, D)
+    hb = below_ground(a)
+    op = rwm.hoop_tension(K, gammaL(a) * a.v("HL"), gs, h, D, hb)
+    hy = rwm.hoop_tension(K, GW * a.v("HL_hydro"), gs, h, D, hb)
     gov, case = (op, "Operating") if op[1].value >= hy[1].value else (hy, "Hydrotest")
     As = rwm.bars_area(a.v("hoop_bar_count"), a.v("hoop_bar_dia"))
     return {"steps": gov, "T": gov[1].value, "case": case, "As": As}
@@ -479,13 +501,22 @@ def _settle(q_net: float, D: float, Es: float, nu: float, layers_key: tuple, pad
 
 def load_area(a: Acc) -> tuple[float, float, float, str]:
     """(diameter, gross pressure, founding depth, label) of the loaded circle for settlement."""
+    Wt = settle_tank_load(a)
     if method_of(a) == "raft":
         from .methods import raft
         rf = raft(a)
-        W = Units.tonne_to_kN(a.v("operating_t")) + rf["W"]
+        W = Wt + rf["W"]
         return rf["Dr"], W / rf["A"], rf["Df"], "raft"
     D = a.v("D")
-    return D, Units.tonne_to_kN(a.v("operating_t")) / (math.pi / 4 * D ** 2), a.v("pad_Df"), "tank pad"
+    return D, Wt / (math.pi / 4 * D ** 2), a.v("pad_Df"), "tank pad"
+
+
+def settle_tank_load(a: Acc) -> float:
+    """Sustained tank load for settlement: the input if given, else the vendor operating weight."""
+    if "settle_load" in a.errors:
+        raise Missing(["settle_load"])
+    v = a.opt("settle_load")
+    return v if v is not None else Units.tonne_to_kN(a.v("operating_t"))
 
 
 def settlement(a: Acc) -> dict:
@@ -709,7 +740,9 @@ def _wind_friction(a: Acc) -> CheckResult:
     N = shell_roof_kN(a) + Wf(a) - a.v("design_pressure") * math.pi * a.v("D") ** 2 / 4.0
     r = stab.sliding(V.value, max(N, 0.0), a.v("mu"), a.v("fs_wind_sliding"), "Wind (tank empty)")
     r.check_id, r.name = "WIND-SLIDE", "Wind sliding, tank empty"
-    r.steps = [V, CalcStep("Normal force, empty tank", "N", "Ws + Wr + Wf - p pi D^2/4", "", N, "kN", C.STATICS)] + r.steps
+    r.steps = [V, CalcStep("Normal force, empty tank", "N", "Ws + Wr + Wf - p pi D^2/4",
+                           f"{shell_roof_kN(a):.1f} + {Wf(a):.1f} - {a.v('design_pressure')} x pi x {a.v('D')}^2/4", N,
+                           "kN", C.STATICS)] + r.steps
     if r.numeric_pass is False:
         r.corrective_actions = ["Anchor bolts designed for shear", "Shear keys / tank-to-ringwall restraint"]
     return r
@@ -759,8 +792,8 @@ def anchor_shear(a: Acc, case: str) -> tuple[float, "aci.AnchorShear", list[Calc
     Vua = lf * V.value / n_eff
     pre = [V, CalcStep("Factored shear per anchor", "Vua", "lf x V / (n/2)  (half the anchors effective, no friction)",
                        f"{lf:.2f} x {V.value:.1f} / ({n}/2)", Vua, "kN", C.ACI_17_GEN, note=lf_note),
-           CalcStep("Edge distance in the direction of shear", "ca1", "nearest free face of the concrete", "",
-                    ca1, "mm", C.STATICS),
+           CalcStep("Edge distance in the direction of shear", "ca1", "nearest free face of the concrete",
+                    f"{ca1:.0f}", ca1, "mm", C.GEOMETRY),
            CalcStep("Bolt tensile stress area", "Ase", "pi/4 (d - 0.9382 p)^2", f"M{da:.0f}", Ase, "mm2", C.ACI_17_STEEL)]
     return Vua, cap, pre
 
@@ -797,7 +830,8 @@ def c_anchor_shear(a: Acc) -> CheckResult:
         return _chk("ANCH-SHEAR", "Anchor bolt shear (ACI 318): friction carries the lateral loads", 0.0, phiVn, "<=",
                     "kN", C.ACI_17_GEN, "Wind / seismic",
                     [CalcStep("Anchor shear demand", "Vua", "friction resists wind and seismic sliding with the "
-                              "required margin, so the anchors take no shear", "", 0.0, "kN", C.API650_E_SLIDE)]
+                              "required margin, so the anchors take no shear", "0 (see WIND-SLIDE / SEIS-SLIDE)", 0.0,
+                              "kN", C.API650_E_SLIDE)]
                     + cap.steps, [])
     worst.name = f"Anchor bolt shear (ACI 318), {worst.load_case.lower()}"
     return worst
@@ -822,7 +856,8 @@ def c_anchor_interaction(a: Acc) -> CheckResult:
                           f"{Nua:.1f} / {phiNn:.1f}", rn, "-", C.ACI_17_INT),
                  CalcStep("Shear ratio", "Vua/phiVn", "factored shear / governing shear strength",
                           f"{Vua:.1f} / {phiVn:.1f}", rv, "-", C.ACI_17_INT),
-                 CalcStep("Interaction", "I", rule, "", val, "-", C.ACI_17_INT)]
+                 CalcStep("Interaction", "I", rule, f"max({rn:.3f}, {rv:.3f})" if lim == 1.0 else f"{rn:.3f} + {rv:.3f}",
+                          val, "-", C.ACI_17_INT)]
         r = _chk("ANCH-INT", "Anchor tension + shear interaction (ACI 318)", val, lim, "<=", "-", C.ACI_17_INT,
                  case.capitalize(), steps, ["More anchors", "Deeper embedment / anchor reinforcement",
                                             "Shear key to take the shear off the anchors"] if val > lim else [])
@@ -984,8 +1019,8 @@ def c_anchor_concrete(kind: str) -> Callable[[Acc], CheckResult]:
 
 def c_overturning(a: Acc) -> CheckResult:
     rw = ringwall(a)
-    Wfd = ring_total(a, rw, {"ringwall", "footing"})
-    Wg = ring_total(a, rw, {"soil (inner)", "soil (outer)"})
+    Wfd = ring_total(a, rw, {"ringwall", "footing"}, buoyant=True)
+    Wg = ring_total(a, rw, {"soil (inner)", "soil (outer)"}, buoyant=True)
     r = stab.overturning_anchored(a.v("D"), Wp(a), Wf(a), shell_roof_kN(a), Wfd, Wg, Ms(a).value,
                                   a.v("fs_overturning"))
     r.steps = [Ms(a)] + r.steps
@@ -998,7 +1033,7 @@ def c_uplift(a: Acc) -> CheckResult:
     R = ring_total(a, rw, buoyant=True)
     if U <= 0:                                   # atmospheric tank: nothing lifts the foundation
         return CheckResult("UPL-GLOBAL", "Global uplift (no design uplift)", 0.0, R, "<=", "kN", C.STATICS,
-                           "Empty tank / uplift", steps=[CalcStep("Design uplift", "U", "MDS uplift", "", 0.0, "kN",
+                           "Empty tank / uplift", steps=[CalcStep("Design uplift", "U", "MDS uplift", "0", 0.0, "kN",
                                                                   C.STATICS)])
     r = stab.global_uplift(U, R, a.v("fs_uplift"), "MDS uplift vs foundation weight (buoyant where below GWT)")
     if r.numeric_pass is False:
@@ -1009,15 +1044,26 @@ def c_uplift(a: Acc) -> CheckResult:
 def c_settle(which: str) -> Callable[[Acc], CheckResult]:
     def fn(a: Acc) -> CheckResult:
         s = settlement(a)
-        steps = [CalcStep(f"Net pressure under the {s['where']}", "q_net", "q_gross - gamma Df",
+        Wt = settle_tank_load(a)
+        given = a.opt("settle_load") is not None
+        nlay = sum(1 for r in a.table("soil_layers")
+                   if str(r.get("compressible", "0")).strip().lower() in ("1", "true", "yes", "y"))
+        steps = [CalcStep("Tank load for settlement (sustained)", "W", "input" if given else "operating_t x g",
+                          f"{Wt:.0f}" if given else f"{a.v('operating_t')} x 9.81", Wt, "kN", C.VENDOR,
+                          note="" if given else "vendor operating weight (no settlement load given)"),
+                 CalcStep(f"Net pressure under the {s['where']}", "q_net", "q_gross - gamma Df",
                           f"{s['q_pad']:.1f} - {a.v('gamma_soil')} x {s['Df_load']} (loaded diameter {s['D_load']:.2f} m)",
                           s["q_net"], "kPa", C.STATICS),
                  CalcStep("Immediate settlement (centre)", "Si,c", "elastic, flexible circle", s["imm_method"],
                           s["imm_c"], "mm", C.IS8009_IMM),
-                 CalcStep("Immediate (edge)", "Si,e", "(2/pi) Si,c", "", s["imm_e"], "mm", C.IS8009_IMM),
-                 CalcStep("Consolidation (centre)", "Sc,c", "sum Cc h/(1+e0) log10(..), Boussinesq circle", "",
-                          s["cons_c"], "mm", C.IS8009_CONS),
-                 CalcStep("Consolidation (edge)", "Sc,e", "same at r = R", "", s["cons_e"], "mm", C.IS8009_CONS)]
+                 CalcStep("Immediate settlement (edge)", "Si,e", "(2/pi) Si,c", f"2/pi x {s['imm_c']:.2f}", s["imm_e"],
+                          "mm", C.IS8009_IMM),
+                 CalcStep("Consolidation (centre)", "Sc,c", "sum Cc h/(1+e0) log10((sigma0' + d_sigma)/sigma0'), Boussinesq",
+                          f"{nlay} compressible layer(s) in 0.5 m sublayers; q_net {s['q_net']:.1f} kPa, D {s['D_load']:.2f} m, "
+                          f"founding depth {s['Df_load']} m, water table {a.v('gwt_depth')} m (sigma0' includes the soil "
+                          "above founding level)", s["cons_c"], "mm", C.IS8009_CONS),
+                 CalcStep("Consolidation (edge)", "Sc,e", "same at r = R", "same sublayers, stress at the edge (r = R)",
+                          s["cons_e"], "mm", C.IS8009_CONS)]
         tag = ["settlement method: estimate pending geotech acceptance"]
         acts = ["Ground improvement (stone columns, DSM)", "Preloading / surcharge with wick drains",
                 "Piled raft or piled ringwall"]
@@ -1183,10 +1229,13 @@ def warnings_for(inp: DesignInput, errors: dict) -> list[str]:
     except (Missing, ValueError, ArithmeticError):
         pass
     try:
-        m, mv = Mrw(a).value, a.v("seismic_moment_vendor")
+        mm, sh = masses(a), shell(a)
+        m = sei.ringwall_moment(a.v("Ai"), a.v("Ac"), mm.Wi, mm.Xi, sh.total_weight_kN, sh.cg_m, a.v("roof_weight"),
+                                a.v("roof_cg"), mm.Wc, mm.Xc).value
+        mv = a.v("seismic_moment_vendor")
         if mv > 0 and abs(m - mv) / mv > 0.10:
             w.append(f"Computed Mrw {m:.0f} kNm vs vendor seismic moment {mv:.0f} kNm (ratio {m / mv:.2f}). "
-                     "Reconcile with the mechanical vendor; the engine uses the computed Mrw.")
+                     "Reconcile with the mechanical vendor; the engine uses the higher of the two.")
     except (Missing, ValueError, ArithmeticError):
         pass
     try:
@@ -1194,7 +1243,7 @@ def warnings_for(inp: DesignInput, errors: dict) -> list[str]:
         mc = wind_calc(a)[4].value
         if mv > 0 and abs(mc - mv) / mv > 0.10:
             w.append(f"Vendor wind moment {mv:.0f} kNm vs IS 875-3 estimate {mc:.0f} kNm (ratio {mc / mv:.2f}). "
-                     "The vendor value is used; confirm the basis.")
+                     "The higher of the two is used; confirm the basis.")
     except (Missing, ValueError, ArithmeticError):
         pass
     try:
@@ -1220,29 +1269,38 @@ def _num_v(v: dict, k: str) -> Optional[float]:
 
 
 def _heights(inp: DesignInput) -> DesignInput:
-    """Ringwall height above and below ground. Entered by the user, they set the ringwall height (above + below) and
-    the founding depth (below + footing thickness). Otherwise they are shown from those two."""
-    if inp.meta.method != "ringwall_strip":
+    """Wall height above and below ground. Entered by the user, they set the wall height (above + below) and the
+    founding depth (below, plus the footing thickness when there is a footing). Otherwise they are shown from the
+    wall height and the founding depth."""
+    m = inp.meta.method
+    if m not in ("ringwall_strip",) + WALL_ONLY:
         return inp
+    footing = m == "ringwall_strip"
     v = dict(inp.values)
+    if not v:
+        return inp
     FV = type(next(iter(v.values())))
-    ab, be, Dft = _num_v(v, "wall_h_above"), _num_v(v, "wall_h_below"), _num_v(v, "footing_D")
+    ab, be = _num_v(v, "wall_h_above"), _num_v(v, "wall_h_below")
+    Dft = _num_v(v, "footing_D") if footing else 0.0
+    if Dft is None:
+        return inp
     given = lambda k: v.get(k) is not None and not str(v[k].source or "").startswith(GEOM_SRC)
-    if ab is not None and be is not None and given("wall_h_above") and given("wall_h_below") and Dft is not None:
+    if ab is not None and be is not None and given("wall_h_above") and given("wall_h_below"):
         src = "From the heights above and below ground"
-        for k, val in (("wall_h", ab + be), ("Df", be + Dft)):
+        for k, val, txt in (("wall_h", ab + be, f"{ab:g} + {be:g}"),
+                            ("Df", be + Dft, f"{be:g} + footing {Dft:g}" if footing else f"{be:g}")):
             if _num_v(v, k) is None or abs(_num_v(v, k) - val) > 1e-9:
                 base = v[k].model_dump() if v.get(k) is not None else {}
-                base.update({"value": round(val, 4), "source": f"{src}: {ab:g} + {be:g}" if k == "wall_h"
-                             else f"{src}: {be:g} + footing {Dft:g}"})
+                base.update({"value": round(val, 4), "source": f"{src}: {txt}"})
                 v[k] = FV(**base)
         return inp.model_copy(update={"values": v})
     hw, Df = _num_v(v, "wall_h"), _num_v(v, "Df")
-    if hw is None or Df is None or Dft is None:
+    if hw is None or Df is None:
         return inp
-    below = round(max(Df - Dft, 0.0), 4)
-    for k, val, why in (("wall_h_below", below, "founding depth minus footing thickness"),
-                        ("wall_h_above", round(hw - below, 4), "ringwall height minus the depth below ground")):
+    below = round(max(Df - Dft, 0.0), 4) if footing else round(min(Df, hw), 4)
+    for k, val, why in (("wall_h_below", below, "founding depth minus footing thickness" if footing
+                         else "founding depth of the wall"),
+                        ("wall_h_above", round(hw - below, 4), "wall height minus the depth below ground")):
         if _num_v(v, k) is None or abs(_num_v(v, k) - val) > 1e-9:
             base = v[k].model_dump() if v.get(k) is not None else {}
             base.update({"value": val, "source": f"{GEOM_SRC}: {why}"})

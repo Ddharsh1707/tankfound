@@ -359,8 +359,9 @@ def c_footing_shear(a: Acc) -> CheckResult:
 def _seis_V(a: Acc, Ws: float, liquid: bool) -> CalcStep:
     t = tank(a)
     m = R.masses(a)
-    return sei.base_shear(a.v("Ai"), a.v("Ac"), Ws, t["Wr"], t["Wf"], m.Wi if liquid else 0.0,
-                          m.Wc if liquid else 0.0)
+    st = sei.base_shear(a.v("Ai"), a.v("Ac"), Ws, t["Wr"], t["Wf"], m.Wi if liquid else 0.0,
+                        m.Wc if liquid else 0.0)
+    return R._vendor_max(st, a, "seismic_shear_vendor") if liquid else st
 
 
 def c_seis_slide(which: str) -> Callable[[Acc], CheckResult]:
@@ -436,7 +437,8 @@ def hoop(a: Acc) -> dict:
     p_op, p_hy = K * gL * a.v("HL"), K * GW * a.v("HL_hydro")
     P1 = max(p_op, p_hy)
     F1 = P1 * hw
-    F2 = K * gs * hw ** 2 / 2.0
+    hb = min(R.below_ground(a), hw)
+    F2 = K * gs * (hw ** 2 - hb ** 2) / 2.0
     s = strip(a)
     F3 = s["ah"] * s["weff"]
     F = F1 + F2 + F3
@@ -447,7 +449,9 @@ def hoop(a: Acc) -> dict:
     steps = [_s("Lateral pressure from the liquid (governing)", "P1", "K max(gamma_L HL, gamma_w HL_test)",
                 f"{K} x max({gL:.2f} x {a.v('HL')}, {GW} x {a.v('HL_hydro')})", P1, "kPa"),
              _s("Force from the liquid", "F1", "P1 h", f"{P1:.2f} x {hw}", F1, "kN/m"),
-             _s("Force from the fill", "F2", "K gamma_s h^2 / 2", f"{K} x {gs} x {hw}^2 / 2", F2, "kN/m"),
+             _s("Force from the fill, net of the soil outside below ground", "F2", "K gamma_s (h^2 - h_below^2) / 2",
+                f"{K} x {gs} x ({hw}^2 - {hb:g}^2) / 2", F2, "kN/m",
+                note=f"below ground ({hb:g} m) the soil outside balances the fill inside"),
              _s("Force from the base shear", "F3", "Ah W_eff", f"{s['ah']:.4f} x {s['weff']:.2f}", F3, "kN/m",
                 C.IS1893_AH),
              _s("Total horizontal force", "F", "F1 + F2 + F3", f"{F1:.2f} + {F2:.2f} + {F3:.2f}", F, "kN/m"),

@@ -14,16 +14,26 @@ from ..core import clauses as C
 from ..core.result import CalcStep
 
 
-def hoop_tension(K: float, q_kPa: float, gamma_fill: float, h: float, D: float) -> list[CalcStep]:
+def hoop_tension(K: float, q_kPa: float, gamma_fill: float, h: float, D: float, h_below: float = 0.0) -> list[CalcStep]:
+    """Hoop tension from the liquid surcharge q over the wall height h and the fill inside. Below ground the soil
+    outside the wall (depth h_below) presses back with the same pressure diagram, so only the fill above ground
+    is unbalanced: F = K (q h + gamma (h^2 - h_below^2) / 2)."""
     if not 0 < K <= 1.0:
         raise ValueError("Lateral pressure coefficient K must be in (0, 1]")
     if h <= 0 or D <= 0 or gamma_fill <= 0 or q_kPa < 0:
         raise ValueError("Invalid ringwall geometry or loads")
-    F = K * (q_kPa * h + gamma_fill * h ** 2 / 2.0)
+    hb = min(max(h_below, 0.0), h)
+    F = K * (q_kPa * h + gamma_fill * (h ** 2 - hb ** 2) / 2.0)
     T = F * D / 2.0
-    return [CalcStep("Lateral force on ringwall", "F", "K (q h + gamma h^2 / 2)",
-                     f"{K} x ({q_kPa:.1f} x {h} + {gamma_fill} x {h}^2 / 2)", F, "kN/m", C.STATICS),
-            CalcStep("Hoop tension", "T", "F D / 2", f"{F:.1f} x {D} / 2", T, "kN", C.STATICS)]
+    if hb > 0:
+        st = CalcStep("Lateral force on ringwall (fill inside, soil outside below ground)", "F",
+                      "K (q h + gamma (h^2 - h_below^2) / 2)",
+                      f"{K} x ({q_kPa:.1f} x {h} + {gamma_fill} x ({h}^2 - {hb:g}^2) / 2)", F, "kN/m", C.STATICS,
+                      note=f"below ground ({hb:g} m) the soil outside balances the fill inside")
+    else:
+        st = CalcStep("Lateral force on ringwall", "F", "K (q h + gamma h^2 / 2)",
+                      f"{K} x ({q_kPa:.1f} x {h} + {gamma_fill} x {h}^2 / 2)", F, "kN/m", C.STATICS)
+    return [st, CalcStep("Hoop tension", "T", "F D / 2", f"{F:.1f} x {D} / 2", T, "kN", C.STATICS)]
 
 
 def hoop_steel_required(Tu_kN: float, fy: float) -> CalcStep:

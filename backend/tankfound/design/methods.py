@@ -205,7 +205,7 @@ def c_raft_flex(face: str) -> Callable[[Acc], CheckResult]:
                                  f"Raft {face} steel", lf * M, raft(a)["t"], a, dk, sk, case.capitalize(), steps,
                                  C.IS456_FLEX, face))
         r = _worst(out)
-        r.steps.append(CalcStep("Note", "-", "axisymmetric loads only", "",
+        r.steps.append(CalcStep("Note", "-", "axisymmetric loads only", "plate under the liquid and shell loads",
                                 0.0, "-", C.PLATE_AXI,
                                 note="the seismic overturning moment is not in the plate model; check the edge "
                                      "zone for seismic bending separately"))
@@ -266,7 +266,8 @@ def c_raft_sbc(a: Acc) -> CheckResult:
 
 def c_raft_overturning(a: Acc) -> CheckResult:
     rf = raft(a)
-    r = stab.overturning_anchored(a.v("D"), R.Wp(a), R.Wf(a), R.shell_roof_kN(a), rf["W"], 0.0, R.Ms(a).value,
+    r = stab.overturning_anchored(a.v("D"), R.Wp(a), R.Wf(a), R.shell_roof_kN(a), raft_buoyant_weight(a, rf), 0.0,
+                                  R.Ms(a).value,
                                   a.v("fs_overturning"))
     r.steps = [R.Ms(a)] + r.steps
     return r
@@ -303,7 +304,7 @@ def c_pile_set(limit_keys: tuple[str, ...]) -> Callable[[Acc], CheckResult]:
         lim = min(a.v(k) for k in limit_keys)
         return CheckResult("PILE-SET", "Pile head settlement at safe load (load test)", s, lim, "<=", "mm",
                            C.PROJECT_SPEC, "Operating",
-                           steps=[CalcStep("Pile settlement", "s_p", "pile load test at safe load", "", s, "mm",
+                           steps=[CalcStep("Pile settlement", "s_p", "pile load test at safe load", f"{s}", s, "mm",
                                            C.IS2911_PILE,
                                            note="group settlement can exceed single-pile settlement: geotech to confirm")],
                            unverified_inputs=["pile group settlement: geotech confirmation"],
@@ -380,7 +381,7 @@ def c_pile_lateral(grid: bool) -> Callable[[Acc], CheckResult]:
         except Missing:
             pass
         r = _worst(out)
-        r.steps.append(CalcStep("Note", "-", "all base shear to piles", "", 0.0, "-", C.STATICS,
+        r.steps.append(CalcStep("Note", "-", "all base shear to piles", "pile lateral load = V / n", 0.0, "-", C.STATICS,
                                 note="friction under the tank pad is ignored (conservative)"))
         return r
     return fn
@@ -420,7 +421,7 @@ def c_beam_flex(where: str) -> Callable[[Acc], CheckResult]:
                            f"{wu:.1f} x {L:.3f}^2 / {12 if where == 'support' else 24}", M, "kNm", C.STATICS,
                            note="closed ring of equal spans: each span fixed-ended by symmetry; curvature torsion neglected")]
         if L * 1000 / sec["h"] < 2.5:
-            steps.append(CalcStep("Span / depth", "L/D", "deep beam if < 2.5 (continuous)", "", L * 1000 / sec["h"], "-",
+            steps.append(CalcStep("Span / depth", "L/D", "deep beam if < 2.5 (continuous)", f"{L * 1000:.0f} / {sec['h']:.0f}", L * 1000 / sec["h"], "-",
                                   C.STATICS, note="deep beam: lever arm per IS 456 29.2 to be confirmed by the engineer"))
         Mlim = ftg.mu_limit(a.v("fck"), a.v("fy"), sec["b"], d)
         cid = "RB-FLEX-SUPPORT" if where == "support" else "RB-FLEX-SPAN"
@@ -433,7 +434,8 @@ def c_beam_flex(where: str) -> Callable[[Acc], CheckResult]:
         prov = a.v(nk) * math.pi * a.v(dk) ** 2 / 4
         steps += [CalcStep("Steel required", "Ast,req", "0.5 fck/fy [1 - sqrt(1 - 4.6 Mu/(fck b d^2))] b d",
                            f"b = {sec['b']:.0f}, d = {d:.0f}", req, "mm2", C.IS456_FLEX),
-                  CalcStep("Minimum beam steel", "Ast,min", "0.85 b d / fy", "", mn, "mm2", C.IS456_FLEX),
+                  CalcStep("Minimum beam steel", "Ast,min", "0.85 b d / fy", f"0.85 x {sec['b']:.0f} x {d:.0f} / {a.v('fy')}", mn, "mm2",
+                           C.IS456_FLEX),
                   CalcStep("Steel provided", "Ast,prov", "n pi phi^2 / 4", f"{a.v(nk):.0f} x pi x {a.v(dk)}^2/4", prov,
                            "mm2", C.STATICS)]
         need = max(req, mn)
@@ -467,7 +469,9 @@ def c_beam_shear(a: Acc) -> CheckResult:
     req = max((s["Vu"] * 1000 - s["tc"] * s["b"] * s["d"]) / (0.87 * fy * s["d"]), 0.4 * s["b"] / (0.87 * fy))
     prov = a.v("stirrup_legs") * math.pi * a.v("stirrup_dia") ** 2 / 4 / a.v("stirrup_spacing")
     steps = s["steps"] + [
-        CalcStep("Stirrups required", "Asv/sv", "max((Vu - tau_c b d) / (0.87 fy d), 0.4 b / (0.87 fy))", "", req,
+        CalcStep("Stirrups required", "Asv/sv", "max((Vu - tau_c b d) / (0.87 fy d), 0.4 b / (0.87 fy))",
+                 f"max(({s['Vu']:.0f}e3 - {s['tc']:.3f} x {s['b']:.0f} x {s['d']:.0f}) / (0.87 x {fy} x {s['d']:.0f}), "
+                 f"0.4 x {s['b']:.0f} / (0.87 x {fy}))", req,
                  "mm2/mm", C.IS456_STIRRUPS),
         CalcStep("Stirrups provided", "Asv/sv", "legs pi phi^2 / 4 / s",
                  f"{a.v('stirrup_legs'):.0f} x pi x {a.v('stirrup_dia')}^2/4 / {a.v('stirrup_spacing')}", prov,
@@ -540,7 +544,9 @@ def grid_loads(a: Acc, case: str) -> tuple[float, float, list[CalcStep]]:
     steps = mstep + [CalcStep("Pile grid", "n", "square grid inside Dr/2 - edge",
                               f"s = {a.v('pile_spacing')} m, edge = {a.v('pile_edge')} m, sum x^2 = {lay.sum_x2:.0f} m2",
                               lay.n, "-", C.STATICS),
-                     CalcStep("Vertical load (tank + raft)", "W", "", "", W, "kN", C.STATICS),
+                     CalcStep("Vertical load (tank + raft)", "W", "W_tank + W_raft" + (" x (1 - 0.4 Av)" if case == "seismic" else ""),
+                              f"{W - (rf['W'] * ((1 - 0.4 * Av) if case == 'seismic' else 1)):.0f} + "
+                              f"{rf['W'] * ((1 - 0.4 * Av) if case == 'seismic' else 1):.0f}", W, "kN", C.STATICS),
                      CalcStep("Pile loads", "N", "W/n +/- M x_max / sum x^2",
                               f"{W:.0f}/{lay.n} +/- {M:.0f} x {lay.x_max:.2f} / {lay.sum_x2:.0f}", nmax, "kN", C.STATICS,
                               note=f"minimum {nmin:.0f} kN")]
@@ -592,8 +598,10 @@ def c_punch(a: Acc) -> CheckResult:
                                             Vu, "kN", C.IS456_LOADS),
                                    CalcStep("Critical perimeter", "b0", "pi (dp + d)", f"pi x ({dp:.0f} + {d:.0f})", b0,
                                             "mm", C.IS456_PUNCH),
-                                   CalcStep("Punching stress", "tau_v", "Vu / (b0 d)", "", tv, "MPa", C.IS456_PUNCH),
-                                   CalcStep("Permissible", "tau_c'", "ks 0.25 sqrt(fck), ks = 1", "", tc, "MPa",
+                                   CalcStep("Punching stress", "tau_v", "Vu / (b0 d)", f"{Vu:.0f}e3 / ({b0:.0f} x {d:.0f})", tv, "MPa",
+                                            C.IS456_PUNCH),
+                                   CalcStep("Permissible", "tau_c'", "ks 0.25 sqrt(fck), ks = 1",
+                                            f"1 x 0.25 x sqrt({a.v('fck')})", tc, "MPa",
                                             C.IS456_PUNCH)],
                                corrective_actions=[] if tv <= tc else
                                ["Increase raft thickness", "Pile caps / drop panels", "Reduce pile spacing"]))
@@ -614,9 +622,12 @@ def c_flat(face: str) -> Callable[[Acc], CheckResult]:
                               wu, "kPa", C.IS456_LOADS),
                      CalcStep("Clear span", "Ln", "s - 0.886 dp, >= 0.65 s", f"{a.v('pile_spacing')} - {fs.c_eq:.3f}",
                               fs.Ln, "m", C.IS456_FS_M0),
-                     CalcStep("Total panel moment", "M0", "wu s Ln^2 / 8", "", fs.M0, "kNm", C.IS456_FS_M0),
+                     CalcStep("Total panel moment", "M0", "wu s Ln^2 / 8", f"{wu:.1f} x {a.v('pile_spacing')} x {fs.Ln:.3f}^2 / 8",
+                              fs.M0, "kNm", C.IS456_FS_M0),
                      CalcStep("Column-strip moment per metre " + ("(negative, top)" if face == "top" else "(positive, bottom)"),
-                              "Mu", "0.75 x 0.65 M0 / (s/2)" if face == "top" else "0.60 x 0.35 M0 / (s/2)", "", M,
+                              "Mu", "0.75 x 0.65 M0 / (s/2)" if face == "top" else "0.60 x 0.35 M0 / (s/2)",
+                              (f"0.75 x 0.65 x {fs.M0:.1f} / ({a.v('pile_spacing')}/2)" if face == "top" else
+                               f"0.60 x 0.35 x {fs.M0:.1f} / ({a.v('pile_spacing')}/2)"), M,
                               "kNm/m", C.IS456_FS_DIST,
                               note="interior panel; panels under the shell line load need separate design")]
             dk, sk = ("raft_top_dia", "raft_top_spacing") if face == "top" else ("raft_bot_dia", "raft_bot_spacing")

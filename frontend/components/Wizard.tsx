@@ -946,9 +946,11 @@ function Advanced({ inp, schema, onRecheck, checks }: { inp: DesignInput; schema
   // ringwall height above and below ground (FGL): shown from wall height, founding depth and footing thickness
   // when not entered; entered, they set the wall height and the founding depth
   const geoH = (x: DesignInput): Record<string, number | null> => {
-    const hw = val(x, "wall_h"), df = val(x, "Df"), dft = val(x, "footing_D");
+    const hw = val(x, "wall_h"), df = val(x, "Df");
+    const strip = x.meta.method === "ringwall_strip";
+    const dft = strip ? val(x, "footing_D") : 0;
     if (hw == null || df == null || dft == null) return {};
-    const below = Math.max(df - dft, 0);
+    const below = strip ? Math.max(df - dft, 0) : Math.min(df, hw);
     return { wall_h_below: +below.toFixed(4), wall_h_above: +(hw - below).toFixed(4) };
   };
   const cur = (k: string) => String(inp.values[k]?.value ?? (HEIGHTS.includes(k) ? geoH(inp)[k] ?? "" : ""));
@@ -1441,7 +1443,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
         </div>
         <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-4 lg:grid-cols-6">
           {KEY_DIMS.filter(([k]) => val(inp, k) != null && (inp?.meta.method !== "ringwall" || k !== "footing_b") && !(k.startsWith("raft") && !inp?.meta.method.includes("raft")) && !(k.startsWith("pile") && !inp?.meta.method.includes("piled")) && !(k.startsWith("footing") && inp?.meta.method !== "ringwall_strip" && inp?.meta.method !== "piled_ringwall")).slice(0, 6).map(([k, l, u]) => (
-            <div key={k} className="bg-white px-4 py-3"><div className="text-xs text-steel">{l}</div><div className="num mt-0.5 text-lg font-semibold">{k === "fck" ? `M${val(inp, k)}` : fmt(val(inp, k))} <span className="text-xs font-normal text-steel">{k === "fck" ? "" : u}</span></div>{k === "wall_h" && inp?.meta.method === "ringwall_strip" && val(inp, "Df") != null && val(inp, "footing_D") != null && (() => { const b = Math.max((val(inp, "Df") as number) - (val(inp, "footing_D") as number), 0); return <div className="text-[11px] text-steel">{fmt((val(inp, "wall_h") as number) - b)} above + {fmt(b)} below ground</div>; })()}</div>
+            <div key={k} className="bg-white px-4 py-3"><div className="text-xs text-steel">{l}</div><div className="num mt-0.5 text-lg font-semibold">{k === "fck" ? `M${val(inp, k)}` : fmt(val(inp, k))} <span className="text-xs font-normal text-steel">{k === "fck" ? "" : u}</span></div>{k === "wall_h" && ["ringwall_strip", "ringwall", "piled_ringwall"].includes(inp?.meta.method ?? "") && val(inp, "Df") != null && (inp?.meta.method !== "ringwall_strip" || val(inp, "footing_D") != null) && (() => { const df = val(inp, "Df") as number, hw = val(inp, "wall_h") as number; const b = inp?.meta.method === "ringwall_strip" ? Math.max(df - (val(inp, "footing_D") as number), 0) : Math.min(df, hw); return <div className="text-[11px] text-steel">{fmt((val(inp, "wall_h") as number) - b)} above + {fmt(b)} below ground</div>; })()}</div>
           ))}
           {concrete ? <div className="bg-white px-4 py-3"><div className="text-xs text-steel">RCC concrete</div><div className="num mt-0.5 text-lg font-semibold">{fmt(concrete)} <span className="text-xs font-normal text-steel">m³</span></div></div> : null}
           {steel ? <div className="bg-white px-4 py-3"><div className="text-xs text-steel">Reinforcement</div><div className="num mt-0.5 text-lg font-semibold">{fmt(steel)} <span className="text-xs font-normal text-steel">t</span></div></div> : null}
