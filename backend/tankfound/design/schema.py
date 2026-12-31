@@ -257,6 +257,8 @@ FIELDS: list[FieldDef] = [
       help="(Z/2)(I/R)(Sa/g). Empty: 1.5 Av (IS 1893: Av = 2/3 Ah)", methods=("ringwall_strip",)),
     F("seismic_line_load", "vendor", "Seismic vertical line load on the ringwall (vendor)", "kN/m", kind="nonneg",
       help="Optional. The larger of this and M / (pi beta^2 a^2) is used", methods=("ringwall_strip",)),
+    F("settle_load", "vendor", "Tank load for settlement (sustained: empty tank + liquid at the normal level)", "kN",
+      kind="nonneg", help="Empty: the vendor operating weight", methods=("ringwall_strip",)),
     F("fill_gamma", "geotech", "Unit weight of the treated layer (sand / WMM)", "kN/m3",
       help="Used for the initial stress in the consolidation settlement. e.g. 22", methods=("ringwall_strip",)),
     F("cc_layer", "geotech", "Compression index Cc of the layer under the footing", "-", kind="nonneg",

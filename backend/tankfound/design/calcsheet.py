@@ -114,12 +114,12 @@ ISSUED_REV00: list[dict[str, Any]] = [
      "unit": "kPa", "why": "operating load 90,420 kN as above"},
     {"key": "S_centre", "item": "Total settlement, centre", "page": "15", "issued": 38.86, "unit": "mm",
      "why": "the dry case was used although the sheet puts the water at ground level (its own wet case is 50.66 mm "
-            "consolidation); operating load 90,420 kN"},
+            "consolidation); the initial stress also leaves out the 1.0 m of soil above the footing level"},
     {"key": "S_edge", "item": "Total settlement, edge", "page": "15", "issued": 26.46, "unit": "mm",
-     "why": "as for the centre (the sheet's own wet case gives 3.32 + 35.69 = 39.0 mm). The initial stress also "
-            "leaves out the 1.0 m of soil above the footing level (gamma H of the layer alone)"},
+     "why": "dry case used (the sheet's own wet case gives 3.32 + 35.69 = 39.0 mm); initial stress without the 1.0 m "
+            "of soil above the footing level"},
     {"key": "S_diff", "item": "Differential settlement", "page": "15", "issued": 12.4, "unit": "mm",
-     "why": "as for the centre"},
+     "why": "as for the centre and the edge"},
     {"key": "q_sbc", "item": "Bearing capacity achieved (settlement criterion)", "page": "20", "issued": 285.9,
      "unit": "kPa", "why": "8.40 + (38.5 - 8.40) x 3.5 / 4.61 = 31.25 t/m2, not 29.14"},
 ]

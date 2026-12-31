@@ -623,15 +623,30 @@ def _gross(a: Acc, extra: Optional[str] = None) -> tuple[float, CalcStep]:
                  C.IS6403_BC)
 
 
+def settle_load(a: Acc) -> tuple[float, CalcStep]:
+    """Tank load for settlement (sustained): the input if given, else the vendor operating weight."""
+    v = _opt(a, "settle_load")
+    if v is not None:
+        return v, _s("Tank load for settlement (sustained)", "W", "input", f"{v}", v, "kN", C.VENDOR,
+                     note=a.inp.values["settle_load"].source or "")
+    W = a.v("operating_t") * G
+    return W, _s("Tank load for settlement: vendor operating weight", "W", "operating_t x g",
+                 f"{a.v('operating_t')} x 9.81", W, "kN", C.VENDOR)
+
+
 def pad(a: Acc, case: str) -> tuple[float, list[CalcStep]]:
     key = "hydrotest_t" if case == "hydrotest" else "operating_t"
-    W = a.v(key) * G
+    if case == "settlement":
+        W, wstep = settle_load(a)
+    else:
+        W = a.v(key) * G
+        wstep = _s(f"Tank load, {case} (vendor)", "W", f"{key} x g", f"{a.v(key)} x 9.81", W, "kN", C.VENDOR)
     g = geometry(a)
     gs, hw = a.v("gamma_soil"), g["hw"]
     hb = g["rw"]["hs"]
     ha = hw - hb
     q = W / g["At"] + gs * (ha + hb)
-    return q, [_s(f"Tank load, {case} (vendor)", "W", f"{key} x g", f"{a.v(key)} x 9.81", W, "kN", C.VENDOR),
+    return q, [wstep,
                _s("Tank area", "A", "pi D^2 / 4", f"pi x {g['D']}^2 / 4", g["At"], "m2", C.GEOMETRY),
                _s("Bearing pressure under the tank at footing level", "q_p",
                   "W / A + gamma_s h_above + gamma_s h_below",
@@ -654,7 +669,7 @@ def ring_pressure(a: Acc, buoyant: bool, case: str = "governing") -> tuple[float
     g = geometry(a)
     wr = fdn_weight(a, g, buoyant=buoyant)
     Wop, Why = a.v("operating_t") * G, a.v("hydrotest_t") * G
-    W = {"operating": Wop, "hydrotest": Why}.get(case, max(Wop, Why))
+    W = settle_load(a)[0] if case == "settlement" else {"operating": Wop, "hydrotest": Why}.get(case, max(Wop, Why))
     q = wr / g["Af"] + W / g["At"]
     return q, [_s("Area of the ringwall footing", "A_f", "pi/4 (D_out^2 - D_in^2)",
                   f"pi/4 x ({g['d_out']:.2f}^2 - {g['d_in']:.2f}^2)", g["Af"], "m2", C.GEOMETRY),
@@ -663,7 +678,7 @@ def ring_pressure(a: Acc, buoyant: bool, case: str = "governing") -> tuple[float
                   note="buoyant below the water table" if buoyant else "dry"),
                _s("Pressure below the ringwall footing", "q", "W_rw / A_f + W_tank / A",
                   f"{wr:.0f} / {g['Af']:.2f} + {W:.0f} / {g['At']:.2f}", q, "kPa",
-                  note=f"tank load: {'the larger of operating and hydrotest' if case == 'governing' else case}")]
+                  note=f"tank load: {'the larger of operating and hydrotest' if case == 'governing' else 'for settlement (sustained)' if case == 'settlement' else case}")]
 
 
 def c_ring_total(a: Acc) -> CheckResult:
@@ -687,7 +702,7 @@ def settlement(a: Acc) -> Optional[dict]:
         return None
     g = geometry(a)
     Es, nu, B = a.v("Es"), a.v("nu"), g["b"]
-    q, psteps = pad(a, "operating")
+    q, psteps = pad(a, "settlement")
     n = g["d_in"] / g["d_out"]
     k = B * (1 - nu ** 2) * (1 - n ** 2) / Es * 1000.0
     si_c, si_e = q * k, 0.64 * q * k
@@ -695,7 +710,7 @@ def settlement(a: Acc) -> Optional[dict]:
     if H is None:
         raise Missing(["improve_depth"])
     w = wet(a)
-    dq, rsteps = ring_pressure(a, buoyant=w, case="operating")
+    dq, rsteps = ring_pressure(a, buoyant=w, case="settlement")
     # initial effective stress at the depth where the stress increase is taken (bottom of the layer, z = H below the
     # footing): the soil above the footing level counts too (the issued sheet took the layer alone, gamma H)
     Df, zw, gs, gfill = a.v("Df"), a.v("gwt_depth"), a.v("gamma_soil"), a.v("fill_gamma")

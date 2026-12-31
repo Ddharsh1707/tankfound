@@ -102,7 +102,10 @@ def test_every_failure_has_one_cause(issued):
     ids = [i for w in r["why"] for i in w["ids"]]
     assert len(ids) == len(set(ids)) == r["counts"]["FAIL"]
     kinds = {w["title"]: w["kind"] for w in r["why"]}
-    assert kinds == {"Settlement": "input"}
+    assert kinds == {}
+    d = issued.model_copy(deep=True)
+    d.values.pop("settle_load")                                   # vendor operating weight for the settlement
+    assert {w["title"]: w["kind"] for w in build(d)["why"]} == {"Settlement": "input"}
 
 
 def test_only_the_checks_of_the_issued_calculation(issued):
@@ -123,10 +126,13 @@ def test_issued_method_with_corrected_arithmetic(issued):
     assert c["BRG-RW-EL"].capacity == pytest.approx(150 * 1.25)             # IS 1893 Table 1 increase
     assert c["BRG-PAD-HYDROTEST"].capacity == pytest.approx(288.75)        # (150 + 18 x 4.5) x 1.25, A.9
     assert c["BRG-SBC-SUPPORT"].status.value == "PASS"
-    assert {k for k, v in c.items() if v.status.value == "FAIL"} == {"SET-EDGE"}
+    assert {k for k, v in c.items() if v.status.value == "FAIL"} == set()   # settlement load 90,420 kN from A.9.1
+    assert c["SET-EDGE"].demand == pytest.approx(35.23, abs=0.05)
 
 
 def test_trying_the_option_removes_only_that_failure(issued):
+    issued = issued.model_copy(deep=True)
+    issued.values.pop("settle_load")
     r0 = build(issued)
     r = explain(issued, "Settlement", "soil report gives Cc 0.09, e0 0.70")
     assert r["accepted"]
@@ -156,6 +162,8 @@ def test_approval_alone_is_not_accepted_and_says_what_happens(issued):
 
 
 def test_value_with_basis_is_accepted_recorded_and_rechecked(issued):
+    issued = issued.model_copy(deep=True)
+    issued.values.pop("settle_load")
     r = explain(issued, "Settlement", "Soil report gives Cc 0.06, e0 0.70 for the layer")
     assert r["accepted"] and {c["key"]: c["to"] for c in r["changes"]} == {"cc_layer": 0.06, "e0_layer": 0.7}
     d = DesignInput.model_validate(r["input"])
@@ -167,6 +175,8 @@ def test_value_with_basis_is_accepted_recorded_and_rechecked(issued):
 
 
 def test_accepted_but_not_enough_still_fails_with_consequence(issued):
+    issued = issued.model_copy(deep=True)
+    issued.values.pop("settle_load")
     r = explain(issued, "Settlement", "soil report gives Es = 25 MPa")
     assert r["accepted"] and any(x["status"] == "FAIL" for x in r["after"])
     assert "still fails" in r["reply"] and r["consequence"]
