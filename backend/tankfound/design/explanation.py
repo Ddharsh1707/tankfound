@@ -176,7 +176,10 @@ def interpret(inp: DesignInput, cause: str, text: str) -> dict[str, Any]:
     if "uplift" in kinds:
         r = _near(t, ("uplift",), r"kn")
         if r:
-            change("uplift_mds", "Design uplift (MDS / tender)", r[0], "kN", 0, 1e6)
+            if "vendor" in t:
+                change("uplift_vendor", "Total uplift force as per vendor report", r[0], "kN", 0, 1e6)
+            else:
+                change("uplift_mds", "Design uplift (MDS / tender)", r[0], "kN", 0, 1e6)
 
     accepted = bool(changes)
     forms = [f"{label}, e.g. \u201c{ex}\u201d" for _, label, ex in ACCEPTS.get(cause, [])]

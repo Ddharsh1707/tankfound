@@ -133,7 +133,7 @@ function applyFound(f: DocFound[], a: A): A {
   const x: A = { ...a };
   const v = (k: string) => f.find((q) => q.key === k)?.value;
   const num = (k: string) => { const y = v(k); return y === undefined ? undefined : String(Math.round(Number(y) * 1000) / 1000); };
-  for (const k of ["D", "H", "HL", "pressure", "uplift", "empty_t", "operating_t", "hydrotest_t", "Df", "pad",
+  for (const k of ["D", "H", "HL", "pressure", "uplift", "uplift_vendor", "empty_t", "operating_t", "hydrotest_t", "Df", "pad",
     "pile_dia", "pile_length", "pile_comp", "pile_tension", "pile_lateral"]) { const y = num(k); if (y !== undefined) x[k] = y; }
   const rho = v("rho");
   if (rho !== undefined) {
@@ -1437,7 +1437,8 @@ export default function Wizard() {
                   <Field label="Operating weight"><Num v={a.operating_t} set={(x) => set("operating_t", x)} unit="t" /></Field>
                   <Field label="Hydrotest weight"><Num v={a.hydrotest_t} set={(x) => set("hydrotest_t", x)} unit="t" /></Field>
                   <Field label="Internal pressure"><Num v={a.pressure} set={(x) => set("pressure", x)} unit="kPa" /></Field>
-                  <Field label="Design uplift"><Num v={a.uplift} set={(x) => set("uplift", x)} unit="kN" /></Field>
+                  <Field label="Total uplift as per tender"><Num v={a.uplift} set={(x) => set("uplift", x)} unit="kN" /></Field>
+                  <Field label="Total uplift as per vendor report"><Num v={a.uplift_vendor} set={(x) => set("uplift_vendor", x)} unit="kN" /></Field>
                 </div>
               </details>
             </div>

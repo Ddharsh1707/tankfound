@@ -38,6 +38,7 @@ QUESTIONS = [
         ("HL_hydro", "Hydrotest water height", ALL), ("design_pressure", "Design internal pressure", ALL),
         ("empty_t", "Empty weight", ALL), ("operating_t", "Operating weight", ALL),
         ("hydrotest_t", "Hydrotest weight", ALL), ("uplift_mds", "Design uplift (MDS / tender)", ALL),
+        ("uplift_vendor", "Total uplift force as per vendor report (the higher of this and the tender value is used)", "optional"),
         ("roof_type", "Roof type", ALL), ("roof_weight", "Roof weight including structure", ALL),
         ("roof_cg", "Roof centre of gravity above the shell base", ALL),
         ("bottom_plate_dia", "Bottom plate outer diameter", ALL), ("bottom_plate_t", "Bottom plate thickness", ALL),

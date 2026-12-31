@@ -272,8 +272,8 @@ def anchor_tensile_area(d_mm: float) -> float:
 
 
 # Answers read from workbook MISPL-9003-C215-112-STR-CAL-003 rev 00 (18-12-2026), tank 112-TT-CR-019C&D at Dahej.
-EXAMPLES = {"112-TT-CR-019C&D (workbook CAL-003 rev 00)": {"city": "Dahej (Bharuch)", "zone": "III", "vb": "44", "coast": "No", "terrain": "Sea coast / flat open land (category 1)", "D": "27", "H": "20", "HL": "18", "product": "Other (enter density)", "rho": "1020", "roof": "cone", "pressure": "1.0", "uplift": "6747", "hazard": "Essential / toxic (SUG III)", "life": "100 years", "report": "Yes", "sbc": "150", "es": "20000", "site": "Stiff soil (N 15-50)", "gwt": "Shallow (at ground level)", "pad": "1.7", "Df": "1.0", "material": "IS 2062 E250", "empty_t": "262", "operating_t": "11974", "hydrotest_t": "11713.1", "piles": "No"},
-            "112-TT-CR-019C&D (calculation and drawing rev 00, 21-12-2026)": {"city": "Dahej (Bharuch)", "zone": "III", "vb": "44", "coast": "No", "terrain": "Sea coast / flat open land (category 1)", "D": "27", "H": "20", "HL": "18", "product": "Other (enter density)", "rho": "1020", "roof": "cone", "pressure": "1.0", "uplift": "6747", "hazard": "Essential / toxic (SUG III)", "life": "100 years", "report": "Yes", "sbc": "150", "es": "20000", "site": "Stiff soil (N 15-50)", "gwt": "Shallow (at ground level)", "pad": "1.7", "Df": "1.0", "material": "IS 2062 E250", "empty_t": "262", "operating_t": "11974", "hydrotest_t": "11713.1", "piles": "No", "improve": "Yes", "_given": "{\"label\": \"Design as issued: calculation and drawing rev 00 (21-12-2026)\", \"method\": \"ringwall_strip\", \"values\": {\"wall_t\": 0.6, \"wall_h\": 2.2, \"footing_b\": 2.25, \"footing_D\": 0.5, \"inner_proj\": 0.825, \"Df\": 1.0, \"pcc_t\": 0.05, \"fck\": 35.0, \"fy\": 500.0, \"cover\": 75.0, \"hoop_bar_dia\": 25.0, \"hoop_bar_count\": 36.0, \"vert_bar_dia\": 20.0, \"vert_spacing\": 150.0, \"bar_dia\": 12.0, \"spacing\": 150.0, \"dist_bar_dia\": 12.0, \"dist_spacing\": 150.0, \"n_anchors\": 32.0, \"anchor_dia\": 48.0, \"bolt_circle\": 27.206, \"anchor_embedment\": 1.35, \"anchor_abrg\": 18926.4, \"sbc_net\": 150.0, \"sbc_basis\": \"improved\", \"improve_beyond\": 2.0, \"improve_depth\": 3.5, \"roof_weight\": 392.9, \"roof_cg\": 20.39, \"steel_gamma\": 80.0, \"bottom_plate_t\": 6.0, \"bottom_plate_dia\": 27.04, \"annular_t\": 6.0, \"empty_t\": 289.8, \"hydrotest_t\": 11739.8, \"wind_moment\": 14848.64, \"wind_shear\": 1190.0, \"seismic_moment_vendor\": 56243.32, \"Av\": 0.0667, \"Ci\": 6.1, \"nu\": 0.4, \"Es\": 20000.0, \"wind_bearing_increase\": 1.25, \"pad_bearing_increase\": 1.25, \"sbc_depth\": 4.5, \"settle_load\": 90420.0, \"fill_gamma\": 22.0, \"cc_layer\": 0.11, \"e0_layer\": 0.679, \"sbc_weak\": 109.7, \"sbc_fill\": 842.7, \"sbc_weak_settle\": 82.4, \"sbc_fill_settle\": 377.7, \"fill_phi\": 38.0, \"gamma_soil\": 18.0}, \"shell_courses\": [{\"height_m\": 1.5, \"thickness_mm\": 20, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 18, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 16, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 16, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 14, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 12, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 10, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 8, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 8, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 6, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 6, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 6, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 6, \"ca_mm\": 0}, {\"height_m\": 0.5, \"thickness_mm\": 24, \"ca_mm\": 0}], \"sources\": {\"settle_load\": \"A.9.1, empty load + operating 100% = 90,420 kN (the vendor operating weight in A.1.1 is 117,464.94 kN)\", \"wind_bearing_increase\": \"A.5.1, 25% for wind as per the geotechnical report\", \"pad_bearing_increase\": \"A.9, gross capacity (150 + 18 x 4.5) x 1.25; the sheet does not state the basis of 1.25\", \"sbc_depth\": \"A.9, gross capacity at the bottom of the WMM, 4.5 m\", \"fill_gamma\": \"A.9.3, sand / WMM 22 kN/m3\", \"cc_layer\": \"A.9.3, NBH 04 at 4.5 m\", \"e0_layer\": \"A.9.3, NBH 04 at 4.5 m\", \"sbc_weak\": \"9.4, 11.19 t/m2 (local shear) x 9.81\", \"sbc_fill\": \"9.4, 85.9 t/m2 x 9.81\", \"sbc_weak_settle\": \"9.4, 8.40 t/m2 (settlement criterion) x 9.81\", \"sbc_fill_settle\": \"9.4, 38.5 t/m2 x 9.81\", \"fill_phi\": \"9.4, 38 deg after soil improvement\", \"Es\": \"A.9.2, 20000 kN/m2\"}, \"reference\": \"issued-rev00\", \"tank_id\": \"112-TT-CR-019C&D\"}"}}
+EXAMPLES = {"112-TT-CR-019C&D (workbook CAL-003 rev 00)": {"city": "Dahej (Bharuch)", "zone": "III", "vb": "44", "coast": "No", "terrain": "Sea coast / flat open land (category 1)", "D": "27", "H": "20", "HL": "18", "product": "Other (enter density)", "rho": "1020", "roof": "cone", "pressure": "1.0", "uplift": "6747", "uplift_vendor": "6747", "hazard": "Essential / toxic (SUG III)", "life": "100 years", "report": "Yes", "sbc": "150", "es": "20000", "site": "Stiff soil (N 15-50)", "gwt": "Shallow (at ground level)", "pad": "1.7", "Df": "1.0", "material": "IS 2062 E250", "empty_t": "262", "operating_t": "11974", "hydrotest_t": "11713.1", "piles": "No"},
+            "112-TT-CR-019C&D (calculation and drawing rev 00, 21-12-2026)": {"city": "Dahej (Bharuch)", "zone": "III", "vb": "44", "coast": "No", "terrain": "Sea coast / flat open land (category 1)", "D": "27", "H": "20", "HL": "18", "product": "Other (enter density)", "rho": "1020", "roof": "cone", "pressure": "1.0", "uplift": "6747", "uplift_vendor": "6747", "hazard": "Essential / toxic (SUG III)", "life": "100 years", "report": "Yes", "sbc": "150", "es": "20000", "site": "Stiff soil (N 15-50)", "gwt": "Shallow (at ground level)", "pad": "1.7", "Df": "1.0", "material": "IS 2062 E250", "empty_t": "262", "operating_t": "11974", "hydrotest_t": "11713.1", "piles": "No", "improve": "Yes", "_given": "{\"label\": \"Design as issued: calculation and drawing rev 00 (21-12-2026)\", \"method\": \"ringwall_strip\", \"values\": {\"wall_t\": 0.6, \"wall_h\": 2.2, \"footing_b\": 2.25, \"footing_D\": 0.5, \"inner_proj\": 0.825, \"Df\": 1.0, \"pcc_t\": 0.05, \"fck\": 35.0, \"fy\": 500.0, \"cover\": 75.0, \"hoop_bar_dia\": 25.0, \"hoop_bar_count\": 36.0, \"vert_bar_dia\": 20.0, \"vert_spacing\": 150.0, \"bar_dia\": 12.0, \"spacing\": 150.0, \"dist_bar_dia\": 12.0, \"dist_spacing\": 150.0, \"n_anchors\": 32.0, \"anchor_dia\": 48.0, \"bolt_circle\": 27.206, \"anchor_embedment\": 1.35, \"anchor_abrg\": 18926.4, \"sbc_net\": 150.0, \"sbc_basis\": \"improved\", \"improve_beyond\": 2.0, \"improve_depth\": 3.5, \"roof_weight\": 392.9, \"roof_cg\": 20.39, \"steel_gamma\": 80.0, \"bottom_plate_t\": 6.0, \"bottom_plate_dia\": 27.04, \"annular_t\": 6.0, \"empty_t\": 289.8, \"hydrotest_t\": 11739.8, \"wind_moment\": 14848.64, \"wind_shear\": 1190.0, \"seismic_moment_vendor\": 56243.32, \"Av\": 0.0667, \"Ci\": 6.1, \"nu\": 0.4, \"Es\": 20000.0, \"wind_bearing_increase\": 1.25, \"pad_bearing_increase\": 1.25, \"sbc_depth\": 4.5, \"settle_load\": 90420.0, \"uplift_vendor\": 6747.0, \"fill_gamma\": 22.0, \"cc_layer\": 0.11, \"e0_layer\": 0.679, \"sbc_weak\": 109.7, \"sbc_fill\": 842.7, \"sbc_weak_settle\": 82.4, \"sbc_fill_settle\": 377.7, \"fill_phi\": 38.0, \"gamma_soil\": 18.0}, \"shell_courses\": [{\"height_m\": 1.5, \"thickness_mm\": 20, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 18, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 16, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 16, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 14, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 12, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 10, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 8, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 8, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 6, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 6, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 6, \"ca_mm\": 0}, {\"height_m\": 1.5, \"thickness_mm\": 6, \"ca_mm\": 0}, {\"height_m\": 0.5, \"thickness_mm\": 24, \"ca_mm\": 0}], \"sources\": {\"uplift_vendor\": \"A.8.2, total uplift force as per vendor report (tank calculation report)\", \"settle_load\": \"A.9.1, empty load + operating 100% = 90,420 kN (the vendor operating weight in A.1.1 is 117,464.94 kN)\", \"wind_bearing_increase\": \"A.5.1, 25% for wind as per the geotechnical report\", \"pad_bearing_increase\": \"A.9, gross capacity (150 + 18 x 4.5) x 1.25; the sheet does not state the basis of 1.25\", \"sbc_depth\": \"A.9, gross capacity at the bottom of the WMM, 4.5 m\", \"fill_gamma\": \"A.9.3, sand / WMM 22 kN/m3\", \"cc_layer\": \"A.9.3, NBH 04 at 4.5 m\", \"e0_layer\": \"A.9.3, NBH 04 at 4.5 m\", \"sbc_weak\": \"9.4, 11.19 t/m2 (local shear) x 9.81\", \"sbc_fill\": \"9.4, 85.9 t/m2 x 9.81\", \"sbc_weak_settle\": \"9.4, 8.40 t/m2 (settlement criterion) x 9.81\", \"sbc_fill_settle\": \"9.4, 38.5 t/m2 x 9.81\", \"fill_phi\": \"9.4, 38 deg after soil improvement\", \"Es\": \"A.9.2, 20000 kN/m2\"}, \"reference\": \"issued-rev00\", \"tank_id\": \"112-TT-CR-019C&D\"}"}}
 
 # ------------------------------------------------------------------ questions
 def questions() -> dict:
@@ -300,7 +300,9 @@ def questions() -> dict:
             {"key": "rho", "q": "Product density (only for 'Other')", "unit": "kg/m3", "kind": "number"},
             {"key": "roof", "q": "Roof", "kind": "choice", "choices": ["cone", "dome", "floating"], "default": "cone"},
             {"key": "pressure", "q": "Design internal pressure (empty = atmospheric)", "unit": "kPa", "kind": "number"},
-            {"key": "uplift", "q": "Design uplift from tender / vendor (empty = pressure x roof area)", "unit": "kN",
+            {"key": "uplift", "q": "Total uplift force as per tender document (empty = pressure x roof area)",
+             "unit": "kN", "kind": "number"},
+            {"key": "uplift_vendor", "q": "Total uplift force as per vendor report (empty = not given)", "unit": "kN",
              "kind": "number"},
             {"key": "hazard", "q": "Contents", "kind": "choice", "default": "Hazardous / large release (SUG II)",
              "choices": ["Ordinary (SUG I)", "Hazardous / large release (SUG II)", "Essential / toxic (SUG III)"]},
@@ -359,7 +361,7 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     # values the user changed in "Values used": the ones that are answers go back through the answers so that every
     # value derived from them is recalculated; the rest replace the default where it is set (see put)
     for k, ans in (("D", "D"), ("H_shell", "H"), ("HL", "HL"), ("design_pressure", "pressure"), ("uplift_mds", "uplift"),
-                   ("Vb", "vb"), ("seismic_zone", "zone"), ("gwt_depth", "gwt_depth"), ("Df", "Df"),
+                   ("uplift_vendor", "uplift_vendor"), ("Vb", "vb"), ("seismic_zone", "zone"), ("gwt_depth", "gwt_depth"), ("Df", "Df"),
                    ("empty_t", "empty_t"), ("operating_t", "operating_t"), ("hydrotest_t", "hydrotest_t")):
         if k in ov:
             a[ans] = str(ov[k])
@@ -370,7 +372,7 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     out: dict[str, dict] = {}
     table: list[dict] = []
     notes: list[str] = []
-    answer_keys = {"D", "H_shell", "HL", "design_pressure", "uplift_mds", "Vb", "seismic_zone", "gwt_depth", "Df",
+    answer_keys = {"D", "H_shell", "HL", "design_pressure", "uplift_mds", "uplift_vendor", "Vb", "seismic_zone", "gwt_depth", "Df",
                    "empty_t", "operating_t", "hydrotest_t", "rho", "roof_type"}
 
     def put(k: str, v, basis: str, group: str, label: Optional[str] = None, unit: str = ""):
@@ -452,10 +454,14 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     put("HL_hydro", HL, "API 650 7.3.6: hydrotest to the design liquid level", T, "Hydrotest water height", "m")
     put("design_pressure", p, "your answer" if _num(a, "pressure") else "atmospheric tank", T, "Design internal pressure", "kPa")
     if _num(a, "uplift") is not None:
-        put("uplift_mds", _num(a, "uplift"), "tender / vendor (your answer)", T, "Design uplift", "kN")
+        put("uplift_mds", _num(a, "uplift"), "tender document (your answer)", T,
+            "Total uplift force as per tender document", "kN")
     else:
         put("uplift_mds", round(p * math.pi * D * D / 4, 1), "internal pressure x roof area (no tender uplift given)", T,
-            "Design uplift", "kN")
+            "Total uplift force as per tender document", "kN")
+    if _num(a, "uplift_vendor") is not None:
+        put("uplift_vendor", _num(a, "uplift_vendor"), "vendor report (your answer); the higher of this and the tender "
+            "value is used in the uplift checks", T, "Total uplift force as per vendor report", "kN")
     put("roof_type", roof, "your answer", T, "Roof type")
     put("steel_gamma", round(7850 * G_ACC / 1000, 2), "IS 800:2007 2.2.4.1 unit mass of steel 7850 kg/m3 x g", T,
         "Steel unit weight", "kN/m3")
@@ -679,6 +685,17 @@ def build(answers: dict) -> tuple[DesignInput, list[dict], list[str]]:
     if _num(a, "rate_rcc") is None and sug["rate_rcc"]["value"] is not None:
         notes.append("Cost: the suggested concrete rate excludes formwork; enter your own rates for a tender estimate.")
 
+    # other values the user entered in "Values used" (vendor uplift, vendor seismic shear, bar sizes ...)
+    from .schema import FIELDS as _F
+    _known = {f.key for f in _F}
+    for k, v in ov.items():
+        if k in out or k in answer_keys or k not in _known or v in (None, ""):
+            continue
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            pass
+        out[k] = {"value": v, "verified": False, "source": "Quick start: entered by you"}
     d = {"meta": {"project_name": a.get("project") or "New tank", "project_number": "", "tank_id": a.get("tank") or "TK-01",
                   "revision": "Quick start", "method": "ringwall_strip",
                   "method_notes": f"Quick start for {city or 'site'}: zone {zone}, Vb {vb:g} m/s, D {D:g} m x H {H:g} m.",

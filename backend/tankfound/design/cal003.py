@@ -563,13 +563,14 @@ def c_uplift_pressure(a: Acc) -> CheckResult:
 
 def c_uplift_cbr(a: Acc) -> CheckResult:
     g = geometry(a)
-    Wup = a.v("uplift_mds")
+    us = R.uplift(a)
+    Wup = us.value
     wf = fdn_weight(a, g, buoyant=True)
     we = _we(a)
     Wd = wf + we.value
     r = Wd / Wup
     req = a.v("fs_uplift")
-    steps = [_s("Design uplift (tender / vendor)", "W_up", "input", f"{Wup}", Wup, "kN", C.VENDOR),
+    steps = [us,
              _s("Foundation weight (ringwall, footing, soil over it)", "W_fdn", "sum area x gamma x pi D_centroid",
                 fdn_sub(a, g, True), wf, "kN", C.GEOMETRY,
                 note=("buoyant below the water table; " if wet(a) else "") +
@@ -593,9 +594,10 @@ def _total_weight(a: Acc) -> tuple[float, list[CalcStep]]:
 
 def c_uplift_total(a: Acc) -> CheckResult:
     W, ws = _total_weight(a)
-    Wup = a.v("uplift_mds")
+    us = R.uplift(a)
+    Wup = us.value
     r = W / Wup
-    steps = ws + [_s("Design uplift (tender / vendor)", "W_up", "input", f"{Wup}", Wup, "kN", C.VENDOR),
+    steps = ws + [us,
                   _s("Ratio", "W_r / W_up", "W_r / W_up", f"{W:.0f} / {Wup:.0f}", r, "-", C.API650_E_COUNTER)]
     return _chk("UPL-TOTAL", "Resisting weight with the tank full against the uplift (A.8.2)", r, 1.0, ">=", "-",
                 C.API650_E_COUNTER, "Uplift", steps, [])
@@ -909,6 +911,7 @@ def plan(inp) -> list[tuple[str, str, Callable[[Acc], CheckResult]]]:
     drop = set()
     if (_num(inp, "design_pressure") or 0.0) <= 0.0 and "design_pressure" in inp.values:
         drop.add("UPL-PRESS")
-    if (_num(inp, "uplift_mds") or 0.0) <= 0.0 and "uplift_mds" in inp.values:
+    keys = [k for k in ("uplift_mds", "uplift_vendor") if _num(inp, k) is not None]
+    if keys and max(_num(inp, k) for k in keys) <= 0.0:
         drop |= {"UPL-CBR", "UPL-TOTAL"}
     return [x for x in p if x[0] not in drop]

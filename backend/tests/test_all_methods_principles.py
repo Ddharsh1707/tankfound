@@ -77,3 +77,23 @@ def test_overturning_uses_buoyant_weights_below_the_water_table():
     inp.values["gwt_depth"] = FieldValue(value=0.0, source="test")
     wet = by_id(inp)["OVT-ANCH"]
     assert wet.demand != dry.demand or wet.capacity != dry.capacity
+
+
+def test_vendor_uplift_governs_when_higher_in_every_method():
+    import json
+    from tankfound.design import quickstart as Q
+    from tankfound.design.run import run_checks, DesignInput
+    ans = {"city": "Mumbai", "D": "27", "H": "20", "HL": "18", "product": "Water", "uplift": "6747", "soil": "Dense coarse sand (compact, dry)", "gwt": "Deep (more than 5 m down)",
+           "_overrides": json.dumps({"uplift_vendor": 9000})}
+    r = Q.quickstart(ans)
+    assert r["input"]["values"]["uplift_vendor"]["value"] == 9000
+    seen = set()
+    for o in r["advice"]["options"]:
+        if "input" not in o:
+            continue
+        for c in run_checks(DesignInput.model_validate(o["input"])):
+            for s in c.steps:
+                if c.check_id.startswith("UPL") and s.symbol == "W_up":
+                    assert s.value == 9000, (o["input"]["meta"]["method"], c.check_id)
+                    seen.add(o["input"]["meta"]["method"])
+    assert len(seen) >= 2, seen

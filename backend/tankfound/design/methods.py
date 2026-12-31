@@ -275,8 +275,10 @@ def c_raft_overturning(a: Acc) -> CheckResult:
 
 def c_raft_uplift(a: Acc) -> CheckResult:
     rf = raft(a)
-    r = stab.global_uplift(a.v("uplift_mds"), raft_buoyant_weight(a, rf), a.v("fs_uplift"),
-                           "MDS uplift vs raft weight (buoyant below GWT)")
+    us = R.uplift(a)
+    r = stab.global_uplift(us.value, raft_buoyant_weight(a, rf), a.v("fs_uplift"),
+                           "Design uplift vs raft weight (buoyant below GWT)")
+    r.steps.insert(0, us)
     if r.numeric_pass is False:
         r.corrective_actions = ["Increase raft thickness or projection"]
     return r
@@ -496,8 +498,10 @@ def c_ring_uplift(a: Acc) -> CheckResult:
     lay = ring_piles(a)
     W = R.ring_total(a, rw, {"ringwall"}, buoyant=True)
     T = lay.n * a.v("pile_tension")
-    r = stab.global_uplift(a.v("uplift_mds"), W + T, a.v("fs_uplift"), "MDS uplift vs ringwall weight + pile tension")
-    r.steps.insert(0, CalcStep("Resistance", "W + n T", "ringwall (buoyant) + piles in tension",
+    us = R.uplift(a)
+    r = stab.global_uplift(us.value, W + T, a.v("fs_uplift"), "Design uplift vs ringwall weight + pile tension")
+    r.steps.insert(0, us)
+    r.steps.insert(1, CalcStep("Resistance", "W + n T", "ringwall (buoyant) + piles in tension",
                                f"{W:.0f} + {lay.n} x {a.v('pile_tension')}", W + T, "kN", C.IS2911_PILE))
     return r
 
@@ -643,7 +647,10 @@ def c_grid_uplift(a: Acc) -> CheckResult:
     lay = raft_grid(a)
     W = raft_buoyant_weight(a, rf)
     T = lay.n * a.v("pile_tension")
-    return stab.global_uplift(a.v("uplift_mds"), W + T, a.v("fs_uplift"), "MDS uplift vs raft weight + pile tension")
+    us = R.uplift(a)
+    r = stab.global_uplift(us.value, W + T, a.v("fs_uplift"), "Design uplift vs raft weight + pile tension")
+    r.steps.insert(0, us)
+    return r
 
 
 def c_other(a: Acc) -> CheckResult:

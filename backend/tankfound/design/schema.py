@@ -89,6 +89,7 @@ FIELDS: list[FieldDef] = [
     F("seismic_shear_vendor", "vendor", "Vendor seismic base shear", "kN", kind="nonneg",
       help="The higher of this and the API 650 base shear is used"),
     F("uplift_mds", "vendor", "Design uplift (MDS / tender)", "kN", kind="nonneg"),
+    F("uplift_vendor", "vendor", "Total uplift force as per vendor report", "kN", kind="nonneg"),
     # seismic
     F("Ai", "seismic", "Impulsive acceleration coefficient Ai", "-", kind="nonneg",
       help="From the adopted spectrum (API Annex E or IS 1893 mapping)"),

@@ -210,6 +210,22 @@ def _vendor_max(step: CalcStep, a: Acc, key: str) -> CalcStep:
                                note="vendor value, higher than the computed one")
 
 
+def uplift(a: Acc) -> CalcStep:
+    """Design uplift: the higher of the tender / MDS value and the vendor report total, when both are given."""
+    t, v = a.opt("uplift_mds"), a.opt("uplift_vendor")
+    if t is None and v is None:
+        a.v("uplift_mds")                        # records the missing input
+        return CalcStep("Design uplift", "W_up", "input", "missing", 0.0, "kN", C.VENDOR)
+    if v is None:
+        return CalcStep("Design uplift (tender / MDS)", "W_up", "input", f"{t:g}", t, "kN", C.VENDOR)
+    if t is None:
+        return CalcStep("Total uplift force as per vendor report", "W_up", "input", f"{v:g}", v, "kN", C.VENDOR)
+    u = max(t, v)
+    return CalcStep("Design uplift: higher of tender and vendor report", "W_up", "max(tender, vendor report)",
+                    f"max({t:g}, {v:g})", u, "kN", C.VENDOR,
+                    note="both the same" if t == v else ("vendor report governs" if v > t else "tender value governs"))
+
+
 def Mrw(a: Acc) -> CalcStep:
     m, s = masses(a), shell(a)
     return _vendor_max(sei.ringwall_moment(a.v("Ai"), a.v("Ac"), m.Wi, m.Xi, s.total_weight_kN, s.cg_m,
@@ -1038,14 +1054,15 @@ def c_overturning(a: Acc) -> CheckResult:
 
 
 def c_uplift(a: Acc) -> CheckResult:
-    U = a.v("uplift_mds")
+    us = uplift(a)
+    U = us.value
     rw = ringwall(a)
     R = ring_total(a, rw, buoyant=True)
     if U <= 0:                                   # atmospheric tank: nothing lifts the foundation
         return CheckResult("UPL-GLOBAL", "Global uplift (no design uplift)", 0.0, R, "<=", "kN", C.STATICS,
-                           "Empty tank / uplift", steps=[CalcStep("Design uplift", "U", "MDS uplift", "0", 0.0, "kN",
-                                                                  C.STATICS)])
-    r = stab.global_uplift(U, R, a.v("fs_uplift"), "MDS uplift vs foundation weight (buoyant where below GWT)")
+                           "Empty tank / uplift", steps=[us])
+    r = stab.global_uplift(U, R, a.v("fs_uplift"), "Design uplift vs foundation weight (buoyant where below GWT)")
+    r.steps.insert(0, us)
     if r.numeric_pass is False:
         r.corrective_actions = ["Increase footing width or thickness", "Increase soil cover over footing"]
     return r
