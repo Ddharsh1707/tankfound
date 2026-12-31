@@ -938,22 +938,45 @@ function Readiness({ rd, inp, onRecheck }: { rd: NonNullable<RunResult["readines
   );
 }
 
+const HEIGHTS = ["wall_h_above", "wall_h_below"];
 const ADV_EXTRA = ["fck", "cover", "Df", "pad_Df", "anchor_embedment", "anchor_abrg", "inner_proj", "soil_over_footing", "pcc_offset"];
 
 function Advanced({ inp, schema, onRecheck, checks }: { inp: DesignInput; schema: Schema; onRecheck: (i: DesignInput, g?: boolean) => Promise<void>; checks: Check[] }) {
   const m = inp.meta.method;
-  const fields = useMemo(() => schema.fields.filter((f) => (f.design_variable || ADV_EXTRA.includes(f.key))
-    && (!f.methods?.length || f.methods.includes(m)) && inp.values[f.key] !== undefined && f.kind !== "choice"), [schema, m, inp]);
-  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, String(inp.values[f.key]?.value ?? "")])));
+  // ringwall height above and below ground (FGL): shown from wall height, founding depth and footing thickness
+  // when not entered; entered, they set the wall height and the founding depth
+  const geoH = (x: DesignInput): Record<string, number | null> => {
+    const hw = val(x, "wall_h"), df = val(x, "Df"), dft = val(x, "footing_D");
+    if (hw == null || df == null || dft == null) return {};
+    const below = Math.max(df - dft, 0);
+    return { wall_h_below: +below.toFixed(4), wall_h_above: +(hw - below).toFixed(4) };
+  };
+  const cur = (k: string) => String(inp.values[k]?.value ?? (HEIGHTS.includes(k) ? geoH(inp)[k] ?? "" : ""));
+  const fields = useMemo(() => {
+    const f = schema.fields.filter((f) => (f.design_variable || ADV_EXTRA.includes(f.key) || HEIGHTS.includes(f.key))
+      && (!f.methods?.length || f.methods.includes(m)) && f.kind !== "choice"
+      && (inp.values[f.key] !== undefined || (HEIGHTS.includes(f.key) && geoH(inp)[f.key] != null)));
+    return [...f.filter((x) => HEIGHTS.includes(x.key)), ...f.filter((x) => !HEIGHTS.includes(x.key))];
+  }, [schema, m, inp]);
+  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, cur(f.key)])));
   const [busy, setBusy] = useState(false);
   const [before, setBefore] = useState<{ PASS: number; FAIL: number; NC: number } | null>(null);
   const cnt = (st: string) => checks.filter((c) => c.status === st).length;
-  const changed = fields.filter((f) => vals[f.key] !== String(inp.values[f.key]?.value ?? ""));
+  const changed = fields.filter((f) => vals[f.key] !== cur(f.key));
   const apply = async () => {
     setBusy(true);
     setBefore({ PASS: cnt("PASS"), FAIL: cnt("FAIL"), NC: cnt("NOT_CHECKED") });
     let next = inp;
     for (const f of changed) next = setVal(next, f.key, Number(vals[f.key]), "Changed by the user (Advanced measurements)");
+    const hChanged = changed.some((f) => HEIGHTS.includes(f.key));
+    if (hChanged) {
+      // both heights are then the user's: the wall height and founding depth follow from them
+      for (const k of HEIGHTS) next = setVal(next, k, Number(vals[k]), "Changed by the user (Advanced measurements)");
+    } else if (changed.length) {
+      // other measurements changed: the heights follow the geometry again
+      const g = geoH(next);
+      for (const k of HEIGHTS) if (g[k] != null) next = setVal(next, k, g[k] as number, "From the geometry (wall height, founding depth, footing thickness)");
+    }
     try { await onRecheck(next, true); } finally { setBusy(false); }
   };
   const fails = checks.filter((c) => c.status === "FAIL");
@@ -965,7 +988,7 @@ function Advanced({ inp, schema, onRecheck, checks }: { inp: DesignInput; schema
         downloaded report use the changed values. Changed values are marked as yours in the report.</p>
       <div className="grid gap-x-6 gap-y-3 md:grid-cols-3">
         {fields.map((f) => {
-          const ch = vals[f.key] !== String(inp.values[f.key]?.value ?? "");
+          const ch = vals[f.key] !== cur(f.key);
           return (
             <label key={f.key} className="block">
               <span className="text-xs font-medium">{f.label}{ch && <span className="ml-1 text-review">● changed</span>}</span>
@@ -982,7 +1005,7 @@ function Advanced({ inp, schema, onRecheck, checks }: { inp: DesignInput; schema
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={apply} disabled={busy || changed.length === 0}
           className="rounded-lg bg-accent px-5 py-2 text-sm font-semibold text-white disabled:opacity-40">{busy ? "Re-checking…" : `Re-check with ${changed.length} change${changed.length === 1 ? "" : "s"}`}</button>
-        <button type="button" onClick={() => setVals(Object.fromEntries(fields.map((f) => [f.key, String(inp.values[f.key]?.value ?? "")])))}
+        <button type="button" onClick={() => setVals(Object.fromEntries(fields.map((f) => [f.key, cur(f.key)])))}
           className="text-sm text-steel hover:underline">Undo unsaved changes</button>
         {before && !busy && <span className="text-sm">Before: {before.PASS} pass, {before.FAIL} fail, {before.NC} not checked → now: <b>{cnt("PASS")} pass, {fails.length} fail, {cnt("NOT_CHECKED")} not checked</b></span>}
       </div>
@@ -1418,7 +1441,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
         </div>
         <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-4 lg:grid-cols-6">
           {KEY_DIMS.filter(([k]) => val(inp, k) != null && (inp?.meta.method !== "ringwall" || k !== "footing_b") && !(k.startsWith("raft") && !inp?.meta.method.includes("raft")) && !(k.startsWith("pile") && !inp?.meta.method.includes("piled")) && !(k.startsWith("footing") && inp?.meta.method !== "ringwall_strip" && inp?.meta.method !== "piled_ringwall")).slice(0, 6).map(([k, l, u]) => (
-            <div key={k} className="bg-white px-4 py-3"><div className="text-xs text-steel">{l}</div><div className="num mt-0.5 text-lg font-semibold">{k === "fck" ? `M${val(inp, k)}` : fmt(val(inp, k))} <span className="text-xs font-normal text-steel">{k === "fck" ? "" : u}</span></div></div>
+            <div key={k} className="bg-white px-4 py-3"><div className="text-xs text-steel">{l}</div><div className="num mt-0.5 text-lg font-semibold">{k === "fck" ? `M${val(inp, k)}` : fmt(val(inp, k))} <span className="text-xs font-normal text-steel">{k === "fck" ? "" : u}</span></div>{k === "wall_h" && inp?.meta.method === "ringwall_strip" && val(inp, "Df") != null && val(inp, "footing_D") != null && (() => { const b = Math.max((val(inp, "Df") as number) - (val(inp, "footing_D") as number), 0); return <div className="text-[11px] text-steel">{fmt((val(inp, "wall_h") as number) - b)} above + {fmt(b)} below ground</div>; })()}</div>
           ))}
           {concrete ? <div className="bg-white px-4 py-3"><div className="text-xs text-steel">RCC concrete</div><div className="num mt-0.5 text-lg font-semibold">{fmt(concrete)} <span className="text-xs font-normal text-steel">m³</span></div></div> : null}
           {steel ? <div className="bg-white px-4 py-3"><div className="text-xs text-steel">Reinforcement</div><div className="num mt-0.5 text-lg font-semibold">{fmt(steel)} <span className="text-xs font-normal text-steel">t</span></div></div> : null}

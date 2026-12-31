@@ -1208,9 +1208,52 @@ def warnings_for(inp: DesignInput, errors: dict) -> list[str]:
     return w
 
 
+GEOM_SRC = "From the geometry"
+
+
+def _num_v(v: dict, k: str) -> Optional[float]:
+    f = v.get(k)
+    try:
+        return None if f is None or f.value in (None, "") else float(f.value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _heights(inp: DesignInput) -> DesignInput:
+    """Ringwall height above and below ground. Entered by the user, they set the ringwall height (above + below) and
+    the founding depth (below + footing thickness). Otherwise they are shown from those two."""
+    if inp.meta.method != "ringwall_strip":
+        return inp
+    v = dict(inp.values)
+    FV = type(next(iter(v.values())))
+    ab, be, Dft = _num_v(v, "wall_h_above"), _num_v(v, "wall_h_below"), _num_v(v, "footing_D")
+    given = lambda k: v.get(k) is not None and not str(v[k].source or "").startswith(GEOM_SRC)
+    if ab is not None and be is not None and given("wall_h_above") and given("wall_h_below") and Dft is not None:
+        src = "From the heights above and below ground"
+        for k, val in (("wall_h", ab + be), ("Df", be + Dft)):
+            if _num_v(v, k) is None or abs(_num_v(v, k) - val) > 1e-9:
+                base = v[k].model_dump() if v.get(k) is not None else {}
+                base.update({"value": round(val, 4), "source": f"{src}: {ab:g} + {be:g}" if k == "wall_h"
+                             else f"{src}: {be:g} + footing {Dft:g}"})
+                v[k] = FV(**base)
+        return inp.model_copy(update={"values": v})
+    hw, Df = _num_v(v, "wall_h"), _num_v(v, "Df")
+    if hw is None or Df is None or Dft is None:
+        return inp
+    below = round(max(Df - Dft, 0.0), 4)
+    for k, val, why in (("wall_h_below", below, "founding depth minus footing thickness"),
+                        ("wall_h_above", round(hw - below, 4), "ringwall height minus the depth below ground")):
+        if _num_v(v, k) is None or abs(_num_v(v, k) - val) > 1e-9:
+            base = v[k].model_dump() if v.get(k) is not None else {}
+            base.update({"value": val, "source": f"{GEOM_SRC}: {why}"})
+            v[k] = FV(**base)
+    return inp.model_copy(update={"values": v})
+
+
 def with_derived(inp: DesignInput) -> DesignInput:
     """Copy of the input whose derived values show what the checks use (for reports and the app): the soil over the
     outer footing projection is the founding depth minus the footing thickness."""
+    inp = _heights(inp)
     v = inp.values
     if inp.meta.method in ("ringwall_strip",) and all(v.get(k) is not None and v[k].value not in (None, "")
                                                        for k in ("Df", "footing_D")):
@@ -1342,6 +1385,7 @@ def _site_plan(inp: DesignInput) -> list:
 def run_checks(inp: DesignInput, skip: tuple[str, ...] = ()) -> list[CheckResult]:
     """All checks of the plan; `skip` drops check ids by prefix (the optimiser skips ground checks
     such as settlement while it searches, and verifies the final design with every check)."""
+    inp = _heights(inp)
     errors = validate_inputs(inp)
     return [_run_one(inp, errors, cid, name, fn) for cid, name, fn in check_plan(inp) + (_site_plan(inp) if inp.meta.method != "ringwall_strip" else [])
             if not (skip and cid.startswith(skip))]

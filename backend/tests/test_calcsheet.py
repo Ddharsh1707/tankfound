@@ -183,3 +183,16 @@ def test_explanation_printed_in_pdf(issued):
     d = DesignInput.model_validate(explain(issued, "Global uplift", "design water table 3 m below FGL")["input"])
     t = "".join(p.extract_text() for p in PdfReader(io.BytesIO(build_calcsheet_pdf(d))).pages[:3])
     assert "Engineer's explanations used in this design" in t and "design water table 3 m" in t
+
+
+def test_heights_above_and_below_ground(issued):
+    from tankfound.design.run import FieldValue
+    d = with_derived(issued)
+    assert d.values["wall_h_above"].value == pytest.approx(1.7) and d.values["wall_h_below"].value == pytest.approx(0.5)
+    e = issued.model_copy(deep=True)
+    e.values["wall_h_above"] = FieldValue(value=1.5, source="user")
+    e.values["wall_h_below"] = FieldValue(value=0.7, source="user")
+    d = with_derived(e)
+    assert d.values["wall_h"].value == pytest.approx(2.2) and d.values["Df"].value == pytest.approx(1.2)
+    pad = {c.check_id: c for c in run_checks(e)}["BRG-PAD-OPERATING"]
+    assert "18.0 x 1.50 + 18.0 x 0.70" in pad.steps[2].substitution

@@ -191,3 +191,12 @@ SOIL_PROPORTIONAL = _reg(Clause("THEORY.LAYERED-BC", "Two-layer bearing capacity
                                 "Bearing capacity of a treated layer over weak soil"))
 STEINBRENNER = _reg(Clause("THEORY.STEINBRENNER", "Elastic theory", "Bowles, Foundation Analysis and Design",
                            "Steinbrenner influence factors I1, I2", "Immediate settlement of a layer of finite depth"))
+GEOMETRY = _reg(Clause("GEOM", "Geometry", "n/a", "Areas and dimensions", "Areas, radii and volumes from the dimensions",
+                       verified=True, verified_by="first principles"))
+VENDOR = _reg(Clause("VENDOR.DATA", "Tank vendor data", "data sheet / GA", "Vendor loads",
+                     "Tank weights and loads from the vendor"))
+EFF_STRESS = _reg(Clause("THEORY.EFFECTIVE-STRESS", "Soil mechanics", "Terzaghi", "Effective stress",
+                         "sigma' = sum gamma' z; gamma' = gamma - gamma_w below the water table",
+                         verified=True, verified_by="first principles"))
+LOAD_SPREAD = _reg(Clause("THEORY.2TO1", "Soil mechanics", "approximate", "2:1 load spread",
+                          "Stress at depth z: q (B / (B + z))^2, as used in the issued calculation"))

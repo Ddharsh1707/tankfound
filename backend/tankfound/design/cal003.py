@@ -95,9 +95,30 @@ def geometry(a: Acc) -> dict:
             "At": At, "Af": Af, "hw": a.v("wall_h"), "Dft": rw["Dft"]}
 
 
+def fdn_parts(a: Acc, g: dict, buoyant: bool) -> list[tuple[str, float]]:
+    """Ringwall, footing and soil over both projections, each part split at ground level (kN, whole ring, at its own
+    centroid diameter; buoyant below the water table when asked)."""
+    D, xw = a.v("D"), g["rw"]["xw"]
+    gwt = a.v("gwt_depth") if buoyant else None
+    out = []
+    for c in g["rw"]["comps"]:
+        width = c.area / (c.zbot - c.ztop)
+        for part, z0, z1 in (("above ground", c.ztop, min(c.zbot, 0.0)), ("below ground", max(c.ztop, 0.0), c.zbot)):
+            if z1 - z0 <= 1e-9:
+                continue
+            piece = R.Comp(c.name, width * (z1 - z0), c.x, z0, z1, c.gamma)
+            name = "tank pad fill (inner)" if c.name.startswith("soil (inner)") and part == "above ground" else c.name
+            out.append((f"{name}, {part}", piece.weight(gwt) * math.pi * (D + 2.0 * (c.x - xw))))
+    return out
+
+
 def fdn_weight(a: Acc, g: dict, buoyant: bool) -> float:
     """Ringwall + footing + soil over both projections (kN), each at its own centroid diameter."""
-    return R.ring_total(a, g["rw"], buoyant=buoyant)
+    return sum(w for _, w in fdn_parts(a, g, buoyant))
+
+
+def fdn_sub(a: Acc, g: dict, buoyant: bool) -> str:
+    return " + ".join(f"{w:,.0f} ({n})" for n, w in fdn_parts(a, g, buoyant))
 
 
 def wet(a: Acc) -> bool:
@@ -134,7 +155,8 @@ def strip(a: Acc) -> dict:
                         W1, "kN/m"))
     else:
         W1 = R.shell_roof_kN(a) / (math.pi * D)
-        steps.append(_s("Shell + roof load per metre", "W1", "(Ws + Wr) / (pi D)", "", W1, "kN/m"))
+        steps.append(_s("Shell + roof load per metre", "W1", "(Ws + Wr) / (pi D)",
+                        f"{R.shell_roof_kN(a):.1f} / (pi x {D})", W1, "kN/m"))
     loads = [("tank shell + roof", W1, inner + t / 2.0)]
     # Each part split at ground level (FGL). Below ground the soil sits on both projections to the same height, so
     # it balances about the wall. Above ground the fill inside the ring is the tank pad: it carries the tank bottom
@@ -232,7 +254,8 @@ def c_strip(case: str, kind: str) -> Callable[[Acc], CheckResult]:
     def fn(a: Acc) -> CheckResult:
         s = strip(a)
         steps = list(s["steps"])
-        steps.append(_s("Pressure, dead + live load", "Pmax / Pmin", "P/A +- M/Z", "",
+        steps.append(_s("Pressure, dead + live load", "Pmax / Pmin", "P/A +- M/Z",
+                        f"{s['P'] / s['g']['b']:.2f} +- {6 * abs(s['M']) / s['g']['b'] ** 2:.2f}",
                         s["dl"]["max"], "kPa", note=f"Pmin = {s['dl']['min']:.2f} kPa"))
         add = 0.0
         key = None
@@ -285,7 +308,8 @@ def _footing(a: Acc) -> dict:
     Mu = lf * M
     prov = ftg.bar_area_per_m(dia, sp)
     steps = [_s("Maximum soil pressure (governing case)", "q", "A.5.2", case, q, "kPa"),
-             _s("Cantilever projection", "L", "larger footing projection", "", L, "m"),
+             _s("Cantilever projection", "L", "larger footing projection", f"max({g['inner']}, {g['outer']:.3f})", L, "m",
+                C.GEOMETRY),
              _s("Bending moment at the wall face", "M", "q L^2 / 2", f"{q:.2f} x {L}^2 / 2", M, "kNm/m",
                 note="cantilever moment; the issued sheet took q x L"),
              _s("Factored moment", "Mu", "lf M", f"{lf} x {M:.2f}", Mu, "kNm/m", C.IS456_LOADS),
@@ -367,9 +391,11 @@ def stabilising(a: Acc, with_bottom: bool) -> tuple[float, list[CalcStep]]:
     tw = t["Ws_c"] + t["Wr"] + (t["Wf"] if with_bottom else 0.0)
     W = tw + wf
     return W, [_s("Tank weight, corroded" + ("" if with_bottom else " (bottom plate excluded)"), "W_t",
-                  "Ws + Wr" + (" + Wf" if with_bottom else ""), "", tw, "kN"),
+                  "Ws + Wr" + (" + Wf" if with_bottom else ""),
+                  f"{t['Ws_c']:.1f} + {t['Wr']:.1f}" + (f" + {t['Wf']:.1f}" if with_bottom else ""), tw, "kN", C.VENDOR),
                _s("Foundation weight (ringwall, footing, soil over it)", "W_fdn",
-                  "sum area x gamma x pi D_centroid", "buoyant below the water table" if wet(a) else "dry", wf, "kN"),
+                  "sum area x gamma x pi D_centroid", fdn_sub(a, g, True), wf, "kN", C.GEOMETRY,
+                  note="buoyant below the water table" if wet(a) else "dry"),
                _s("Total stabilising weight", "W", "W_t + W_fdn", f"{tw:.1f} + {wf:.1f}", W, "kN")]
 
 
@@ -539,10 +565,11 @@ def c_uplift_cbr(a: Acc) -> CheckResult:
     Wd = wf + we.value
     r = Wd / Wup
     req = a.v("fs_uplift")
-    steps = [_s("Design uplift (tender / vendor)", "W_up", "input", "", Wup, "kN"),
+    steps = [_s("Design uplift (tender / vendor)", "W_up", "input", f"{Wup}", Wup, "kN", C.VENDOR),
              _s("Foundation weight (ringwall, footing, soil over it)", "W_fdn", "sum area x gamma x pi D_centroid",
-                "buoyant below the water table" if wet(a) else "dry", wf, "kN",
-                note="soil over the footing as a vertical prism; the 45 degree soil wedges are not counted"),
+                fdn_sub(a, g, True), wf, "kN", C.GEOMETRY,
+                note=("buoyant below the water table; " if wet(a) else "") +
+                     "soil over the footing as a vertical prism; the 45 degree soil wedges are not counted"),
              we, _s("Counterbalancing weight", "W_d", "W_fdn + We", f"{wf:.1f} + {we.value:.1f}", Wd, "kN"),
              _s("Counterbalance ratio", "CBR", "W_d / W_up", f"{Wd:.0f} / {Wup:.0f}", r, "-", C.API650_E_COUNTER)]
     return _chk("UPL-CBR", "Counterbalance against the design uplift (A.8.2)", r, req, ">=", "-", C.API650_E_COUNTER,
@@ -564,8 +591,8 @@ def c_uplift_total(a: Acc) -> CheckResult:
     W, ws = _total_weight(a)
     Wup = a.v("uplift_mds")
     r = W / Wup
-    steps = ws + [_s("Design uplift (tender / vendor)", "W_up", "input", "", Wup, "kN"),
-                  _s("Ratio", "W_r / W_up", "", f"{W:.0f} / {Wup:.0f}", r, "-")]
+    steps = ws + [_s("Design uplift (tender / vendor)", "W_up", "input", f"{Wup}", Wup, "kN", C.VENDOR),
+                  _s("Ratio", "W_r / W_up", "W_r / W_up", f"{W:.0f} / {Wup:.0f}", r, "-", C.API650_E_COUNTER)]
     return _chk("UPL-TOTAL", "Resisting weight with the tank full against the uplift (A.8.2)", r, 1.0, ">=", "-",
                 C.API650_E_COUNTER, "Uplift", steps, [])
 
@@ -601,11 +628,16 @@ def pad(a: Acc, case: str) -> tuple[float, list[CalcStep]]:
     W = a.v(key) * G
     g = geometry(a)
     gs, hw = a.v("gamma_soil"), g["hw"]
-    q = W / g["At"] + gs * hw
-    return q, [_s(f"Tank load, {case} (vendor)", "W", f"{key} x g", f"{a.v(key)} x 9.81", W, "kN"),
-               _s("Tank area", "A", "pi D^2 / 4", f"pi x {g['D']}^2 / 4", g["At"], "m2"),
-               _s("Bearing pressure under the tank at footing level", "q_p", "W / A + gamma_s h",
-                  f"{W:.0f} / {g['At']:.2f} + {gs} x {hw}", q, "kPa")]
+    hb = g["rw"]["hs"]
+    ha = hw - hb
+    q = W / g["At"] + gs * (ha + hb)
+    return q, [_s(f"Tank load, {case} (vendor)", "W", f"{key} x g", f"{a.v(key)} x 9.81", W, "kN", C.VENDOR),
+               _s("Tank area", "A", "pi D^2 / 4", f"pi x {g['D']}^2 / 4", g["At"], "m2", C.GEOMETRY),
+               _s("Bearing pressure under the tank at footing level", "q_p",
+                  "W / A + gamma_s h_above + gamma_s h_below",
+                  f"{W:.0f} / {g['At']:.2f} + {gs} x {ha:.2f} + {gs} x {hb:.2f}", q, "kPa", C.STATICS,
+                  note=f"h_above = {ha:.2f} m tank pad fill above ground, h_below = {hb:.2f} m soil from ground "
+                       "level down to the top of the footing")]
 
 
 def c_pad(case: str) -> Callable[[Acc], CheckResult]:
@@ -625,9 +657,10 @@ def ring_pressure(a: Acc, buoyant: bool, case: str = "governing") -> tuple[float
     W = {"operating": Wop, "hydrotest": Why}.get(case, max(Wop, Why))
     q = wr / g["Af"] + W / g["At"]
     return q, [_s("Area of the ringwall footing", "A_f", "pi/4 (D_out^2 - D_in^2)",
-                  f"pi/4 x ({g['d_out']:.2f}^2 - {g['d_in']:.2f}^2)", g["Af"], "m2"),
+                  f"pi/4 x ({g['d_out']:.2f}^2 - {g['d_in']:.2f}^2)", g["Af"], "m2", C.GEOMETRY),
                _s("Ringwall, footing and soil weight", "W_rw", "sum area x gamma x pi D_centroid",
-                  "buoyant below the water table" if buoyant else "dry", wr, "kN"),
+                  fdn_sub(a, g, buoyant), wr, "kN", C.GEOMETRY,
+                  note="buoyant below the water table" if buoyant else "dry"),
                _s("Pressure below the ringwall footing", "q", "W_rw / A_f + W_tank / A",
                   f"{wr:.0f} / {g['Af']:.2f} + {W:.0f} / {g['At']:.2f}", q, "kPa",
                   note=f"tank load: {'the larger of operating and hydrotest' if case == 'governing' else case}")]
@@ -638,6 +671,13 @@ def c_ring_total(a: Acc) -> CheckResult:
     allow, st = _gross(a)
     return _chk("BRG-RW-TOTAL", "Total pressure below the ringwall footing (A.9.1)", q, allow, "<=", "kPa",
                 C.IS6403_BC, "Governing", steps + [st], ["Widen the footing", "Improve the ground"] if q > allow else [])
+
+
+def _effsub(g: float, z0: float, z1: float, zw: float) -> str:
+    dry = max(min(z1, zw) - z0, 0.0)
+    sub = max(z1 - max(z0, zw), 0.0)
+    parts = ([f"{g} x {dry:g}"] if dry > 1e-9 else []) + ([f"({g} - {GW}) x {sub:g}"] if sub > 1e-9 else [])
+    return " + ".join(parts) or "0"
 
 
 def settlement(a: Acc) -> Optional[dict]:
@@ -672,18 +712,22 @@ def settlement(a: Acc) -> Optional[dict]:
     sc_c = f * math.log10((s0 + ds_c) / s0)
     sc_e = f * math.log10((s0 + ds_e) / s0)
     steps = psteps + [
-        _s("Ratio of footing radii", "n", "D_in / D_out", f"{g['d_in']:.2f} / {g['d_out']:.2f}", n, "-"),
-        _s("Immediate settlement, centre", "Si,c", "q B (1 - nu^2)(1)(1 - n^2) / Es",
-           f"{q:.1f} x {B} x (1 - {nu}^2) x (1 - {n:.3f}^2) / {Es:.0f} x 1000", si_c, "mm", C.IS8009_IMM),
-        _s("Immediate settlement, edge", "Si,e", "0.64 Si,c", f"0.64 x {si_c:.2f}", si_e, "mm", C.IS8009_IMM)] \
+        _s("Ratio of footing diameters", "n", "D_in / D_out", f"{g['d_in']:.2f} / {g['d_out']:.2f}", n, "-",
+           C.GEOMETRY),
+        _s("Immediate settlement, centre", "Si,c", "q B (1 - nu^2) Ic (1 - n^2) / Es, Ic = 1.0",
+           f"{q:.1f} x {B} x (1 - {nu}^2) x 1.0 x (1 - {n:.3f}^2) / {Es:.0f} x 1000", si_c, "mm", C.IS8009_IMM,
+           note="x 1000: m to mm"),
+        _s("Immediate settlement, edge", "Si,e", "same with Ic = 0.64", f"0.64 x {si_c:.2f}", si_e, "mm",
+           C.IS8009_IMM)] \
         + rsteps + [
         _s("Initial effective stress at the bottom of the layer", "sigma0", "gamma'_soil Df + gamma'_layer H",
-           f"{s_over:.2f} + {s_lay:.2f}", s0, "kPa",
+           f"{_effsub(gs, 0.0, Df, zw)} + {_effsub(gfill, Df, Df + H, zw)}", s0, "kPa", C.EFF_STRESS,
            note=("effective weights below the water table; " if w else "") + "includes the soil above the footing "
                 "level (the issued sheet took gamma H of the layer alone)"),
         _s("Stress increase, centre", "d_sigma,c", "q (B / (B + H))^2", f"{dq:.1f} x ({B} / ({B} + {H}))^2", ds_c,
-           "kPa", C.BOUSSINESQ),
-        _s("Stress increase, edge", "d_sigma,e", "0.65 d_sigma,c", f"0.65 x {ds_c:.2f}", ds_e, "kPa"),
+           "kPa", C.LOAD_SPREAD),
+        _s("Stress increase, edge", "d_sigma,e", "0.65 d_sigma,c", f"0.65 x {ds_c:.2f}", ds_e, "kPa", C.LOAD_SPREAD,
+           note="edge factor 0.65, as in the issued calculation"),
         _s("Consolidation settlement, centre", "Sc,c", "Cc H / (1 + e0) log10((sigma0 + d_sigma) / sigma0)",
            f"{cc} x {H} / (1 + {e0}) x log10(({s0:.1f} + {ds_c:.2f}) / {s0:.1f}) x 1000", sc_c, "mm", C.IS8009_CONS),
         _s("Consolidation settlement, edge", "Sc,e", "same with d_sigma,e",
@@ -700,8 +744,12 @@ def c_settle(which: str) -> Callable[[Acc], CheckResult]:
         label = {"centre": "Total settlement, centre (A.9)", "edge": "Total settlement, edge (A.9)",
                  "diff": "Differential settlement, centre to edge (A.9)"}[which]
         cid = {"centre": "SET-CENTRE", "edge": "SET-EDGE", "diff": "SET-DIFF"}[which]
+        sv = {x.symbol: x.value for x in st["steps"]}
+        sub = {"centre": f"{sv['Si,c']:.2f} + {sv['Sc,c']:.2f}", "edge": f"{sv['Si,e']:.2f} + {sv['Sc,e']:.2f}",
+               "diff": f"({sv['Si,c']:.2f} - {sv['Si,e']:.2f}) + ({sv['Sc,c']:.2f} - {sv['Sc,e']:.2f})"}[which]
         steps = st["steps"] + [_s(label, "S", {"centre": "Si,c + Sc,c", "edge": "Si,e + Sc,e",
-                                               "diff": "(Si,c - Si,e) + (Sc,c - Sc,e)"}[which], "", st[which], "mm")]
+                                               "diff": "(Si,c - Si,e) + (Sc,c - Sc,e)"}[which], sub, st[which], "mm",
+                                  C.IS8009_CONS)]
         return _chk(cid, label, st[which], a.v(lim), "<=", "mm", C.PROJECT_SPEC, "Operating", steps,
                     ["Deeper or stiffer ground improvement"] if st[which] > a.v(lim) else [])
     return fn
@@ -718,7 +766,7 @@ def c_sbc(a: Acc) -> CheckResult:
     r = min(H / Hcr, 1.0)
     steps = [_s("Depth of the failure zone", "Hcr", "B tan(45 + phi/2)", f"{B} x tan(45 + {phi}/2)", Hcr, "m",
                 C.SOIL_PROPORTIONAL),
-             _s("Treated layer thickness", "H", "input", "", H, "m")]
+             _s("Treated layer thickness", "H", "input", f"{H}", H, "m", C.GEOMETRY)]
     caps = []
     for lab, w, s in (("shear", qw, qs), ("settlement", _opt(a, "sbc_weak_settle"), _opt(a, "sbc_fill_settle"))):
         if w is None or s is None:
@@ -785,7 +833,8 @@ def c_stein(which: str) -> Callable[[Acc], CheckResult]:
         lim = math.pi * D * 1000.0 / 300.0
         return _chk("SET-IMM-DIFF", "Immediate differential settlement, tank edge to ringwall (9.54)", v, lim, "<=", "mm",
                     C.API650_SETTLE, "Operating", s["steps"] + [
-                        _s("Differential settlement", "dS", "|tank edge - ringwall|", "", v, "mm"),
+                        _s("Differential settlement", "dS", "|tank edge - ringwall|",
+                           f"|{s['tank_e']:.2f} - {s['ring']:.2f}|", v, "mm", C.STEINBRENNER),
                         _s("Limit as used in the calculation", "dS,lim", "pi D / 300", f"pi x {D} x 1000 / 300", lim, "mm",
                            C.API650_SETTLE)], [])
     return fn
