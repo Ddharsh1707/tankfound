@@ -7,6 +7,8 @@ import { partsForCheck } from "@/lib/checkParts";
 import { onEngineProgress } from "@/lib/engine-browser";
 import type { QuickStartDefault, StandardChoice, ImprovementGuide, AdvisorOption, AdvisorResult, Check, DesignInput, DocFound, DrawingDetails, Geometry, Price, QuickStartItem, QuickStartResult, QuickStartSchema, RunResult, Schema, Suggestion, SuggestionOption, TownRow } from "@/lib/types";
 import { fmt } from "./ui";
+import Library from "./Library";
+import { listAll, saveDesign, addDoc, newId, now, saveProject, statusFrom, type Design, type Project } from "@/lib/library";
 
 const Cutaway3D = dynamic(() => import("./Cutaway3D"), {
   ssr: false, loading: () => <div className="grid h-[620px] place-items-center rounded-xl border border-line bg-white text-sm text-steel">Loading 3D model…</div>,
@@ -1156,6 +1158,77 @@ export default function Wizard() {
     } catch (e) { setErr((e as Error).message); } finally { setDl(null); }
   };
 
+  // ------------------------------------------------------------ saved designs
+  const [view, setView] = useState<"wizard" | "library">("wizard");
+  const [saved, setSaved] = useState<Design | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  type SavedState = { a: A; ov: Record<string, number | string>; res: QuickStartResult; pickMethod: string | null;
+    pickGiven: boolean; cur: DesignInput | null; dwg: DrawingDetails };
+  const saveCurrent = async (f: { tank_tag: string; note: string; project_id: string; new_project: string; asNew: boolean; reports: boolean },
+    progress: (t: string) => void): Promise<string> => {
+    if (!res) throw new Error("Nothing to save yet");
+    const inp = (cur ?? pick?.input ?? res.input) as DesignInput;
+    let pid = f.project_id;
+    if (f.new_project.trim()) {
+      progress("Creating the project…");
+      const pr: Project = { id: newId(), name: f.new_project.trim(), created_at: now() };
+      await saveProject(pr); pid = pr.id;
+    }
+    const counts = { pass: 0, fail: 0, nc: 0 };
+    for (const c of run?.checks ?? []) {
+      if (c.status === "PASS") counts.pass++; else if (c.status === "FAIL") counts.fail++; else counts.nc++;
+    }
+    const keep = !f.asNew && saved;
+    const meta: Design = {
+      id: keep ? saved.id : newId(), project_id: pid, tank_tag: f.tank_tag.trim() || inp.meta.tank_id || "Untitled tank",
+      title: `${pick?.label ?? inp.meta.method}${a.city ? `, ${a.city}` : ""}`, note: f.note,
+      status: keep && saved.status_manual ? saved.status : statusFrom(run?.readiness?.level, counts.fail),
+      status_manual: keep ? saved.status_manual : false, ...counts,
+      method: inp.meta.method, method_name: pick?.label ?? inp.meta.method, D: Number(a.D) || null, H: Number(a.H) || null,
+      city: a.city ?? "", created_at: keep ? saved.created_at : now(), updated_at: now(),
+      state_key: keep ? saved.state_key : "", state_n: keep ? saved.state_n : 0, where: keep ? saved.where : undefined,
+    };
+    progress("Saving the design…");
+    const state: SavedState = { a, ov, res, pickMethod: pick?.method ?? null, pickGiven: !!pick?.given, cur, dwg };
+    const where = await saveDesign(meta, state);
+    const rec = { ...meta, where };
+    if (f.reports) {
+      const di = withDrawing(inp, dwg);
+      const tag = rec.tank_tag.replace(/[^A-Za-z0-9]+/g, "_");
+      const jobs: [string, () => Promise<Blob>, string][] = [
+        ["calculation report", () => api.reportPdf(di), `${tag}_calculation_report.pdf`],
+        ["Excel", () => api.reportXlsx(di), `${tag}_calculation.xlsx`],
+        ["AutoCAD drawings", () => api.reportDxfZip(di), `${tag}_drawings_dxf.zip`],
+        ...(inp.meta.method === "ringwall_strip" ? [["calculation sheets", () => api.reportCalc(di), `${tag}_calculation_sheets.pdf`] as [string, () => Promise<Blob>, string]] : []),
+        ...(ringwallSheets(inp) ? [["drawing sheets", () => api.reportSheets(di), `${tag}_drawing_sheets.pdf`] as [string, () => Promise<Blob>, string]] : []),
+      ];
+      for (const [label, make, name] of jobs) {
+        progress(`Saving the ${label}…`);
+        await addDoc(rec, await make(), name, "App report");
+      }
+    }
+    setSaved(rec);
+    const { libraryWhere } = await import("@/lib/library");
+    return where === "shared" ? "Saved in the shared library: everyone who opens this link can see it."
+      : (await libraryWhere()) === "shared" ? "Saved in this browser only: saving into the shared library needs edit rights from the owner."
+      : "Saved in this browser.";
+  };
+  const openSaved = async (d: Design) => {
+    setOpening(d.id); setErr(null);
+    try {
+      const { loadState } = await import("@/lib/library");
+      const st = await loadState<SavedState>(d);
+      setA(st.a); setOv(st.ov ?? {}); setRes(st.res); setDwg(st.dwg ?? {});
+      const o = st.res.advice?.options.find((x) => x.method === st.pickMethod && !!x.given === st.pickGiven)
+        ?? st.res.advice?.options.find((x) => x.method === st.pickMethod) ?? null;
+      setPick(o);
+      const inp = st.cur ?? (o?.input as DesignInput | undefined) ?? st.res.input;
+      setStep(STEPS.length - 1); setView("wizard"); setSaved(d);
+      if (inp) await recheck(inp as DesignInput);
+    } catch (e) { setErr(`Could not open the saved design: ${(e as Error).message}`); }
+    finally { setOpening(null); }
+  };
+
   if (!schema) return (
     <Shell>
       <div className="grid place-items-center py-32 text-center">
@@ -1167,8 +1240,13 @@ export default function Wizard() {
   );
 
   const go = (i: number) => { setErr(null); setStep(i); };
+  if (view === "library") return (
+    <Shell onLibrary={() => setView("library")}>
+      <Library onOpen={openSaved} onClose={() => setView("wizard")} openingId={opening} />
+    </Shell>
+  );
   return (
-    <Shell>
+    <Shell onLibrary={() => setView("library")}>
       {/* progress */}
       <ol className="mb-8 grid grid-cols-6 gap-2">
         {STEPS.map((s, i) => (
@@ -1346,7 +1424,8 @@ export default function Wizard() {
       {stepKey === "result" && res?.advice && !busy && (
         <Result res={res} pick={pick} run={run} geom={geom} onPick={(o) => choose(o)} onReport={report} dl={dl} dwg={dwg} setDwg={setDwg}
           cur={cur} onRecheck={recheck} schema={schema} ov={ov} onRecheckValues={recheckValues} onRedesignValues={redesignValues}
-          onRestart={() => { setRes(null); setStep(0); }} onEdit={() => go(2)} />
+          onRestart={() => { setRes(null); setStep(0); setSaved(null); }} onEdit={() => go(2)}
+          saved={saved} onSave={saveCurrent} onLibrary={() => setView("library")} />
       )}
     </Shell>
   );
@@ -1356,7 +1435,7 @@ function Head({ t, s }: { t: string; s: string }) {
   return <div><h2 className="text-xl font-semibold tracking-tight">{t}</h2><p className="mt-1 text-sm text-steel">{s}</p></div>;
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({ children, onLibrary }: { children: React.ReactNode; onLibrary?: () => void }) {
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#eef3f9] to-paper">
       <header className="border-b border-line bg-white/80 backdrop-blur">
@@ -1366,6 +1445,8 @@ function Shell({ children }: { children: React.ReactNode }) {
             <div className="text-base font-semibold leading-tight">Tank Foundation Designer</div>
             <div className="text-xs text-steel">API 650 · IS 456 · IS 1893 · IS 875 · IS 6403 · IS 3370</div>
           </div>
+          {onLibrary && <button type="button" onClick={onLibrary}
+            className="ml-auto rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper">📁 My designs</button>}
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-5 py-8">{children}</main>
@@ -1373,7 +1454,9 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit, cur, onRecheck, schema, ov, onRecheckValues, onRedesignValues, dwg, setDwg }: {
+function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit, cur, onRecheck, schema, ov, onRecheckValues, onRedesignValues, dwg, setDwg, saved, onSave, onLibrary }: {
+  saved: Design | null; onLibrary: () => void;
+  onSave: (f: { tank_tag: string; note: string; project_id: string; new_project: string; asNew: boolean; reports: boolean }, progress: (t: string) => void) => Promise<string>;
   res: QuickStartResult; pick: AdvisorOption | null; run: RunResult | null; geom: Geometry | null;
   onPick: (o: AdvisorOption) => void; onReport: (k: "pdf" | "xlsx" | "dxf" | "sheets" | "calc") => void; dl: string | null; onRestart: () => void; onEdit: () => void;
   dwg: DrawingDetails; setDwg: (d: DrawingDetails) => void;
@@ -1465,6 +1548,7 @@ function Result({ res, pick, run, geom, onPick, onReport, dl, onRestart, onEdit,
               className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">{dl === "dxf" ? "Preparing…" : "AutoCAD drawings (DXF)"}</button>
             {ringwallSheets(inp) && <button type="button" onClick={() => onReport("sheets")} disabled={!!dl} title="Foundation plan, anchor bolt plan and detail, Section 1-1, Detail-A, Section 2-2: the same three sheets as the DXF, A3 PDF"
               className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">{dl === "sheets" ? "Preparing…" : "Drawing sheets (PDF)"}</button>}
+            <SaveButton saved={saved} onSave={onSave} onLibrary={onLibrary} tag={inp?.meta.tank_id ?? ""} />
             <button type="button" onClick={onEdit} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium hover:bg-paper">Change answers</button>
             <button type="button" onClick={onRestart} className="rounded-lg px-4 py-2 text-sm font-medium text-accent hover:bg-paper">New tank</button>
           </div>
@@ -1655,5 +1739,71 @@ function DrawingPanel({ inp, dwg, setDwg, onRecheck }: {
         </div>
       </div>
     </details>
+  );
+}
+
+
+function SaveButton({ saved, onSave, onLibrary, tag }: {
+  saved: Design | null; tag: string; onLibrary: () => void;
+  onSave: (f: { tank_tag: string; note: string; project_id: string; new_project: string; asNew: boolean; reports: boolean }, progress: (t: string) => void) => Promise<string>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [f, setF] = useState({ tank_tag: saved?.tank_tag ?? tag, note: saved?.note ?? "", project_id: saved?.project_id ?? "", new_project: "", reports: true });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    setF((x) => ({ ...x, tank_tag: saved?.tank_tag ?? (x.tank_tag || tag), note: saved?.note ?? x.note, project_id: saved?.project_id ?? x.project_id }));
+    listAll().then((d) => setProjects(d.projects)).catch(() => setProjects([]));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = async (asNew: boolean) => {
+    setMsg(null);
+    try { const t = await onSave({ ...f, asNew }, setBusy); setMsg({ ok: true, t }); }
+    catch (e) { setMsg({ ok: false, t: (e as Error).message }); }
+    finally { setBusy(null); }
+  };
+  return (
+    <>
+      <button type="button" onClick={() => { setOpen(true); setMsg(null); }}
+        className="rounded-lg border border-pass/40 bg-pass-bg px-4 py-2 text-sm font-semibold text-pass hover:brightness-95">
+        {saved ? "✔ Saved · save changes" : "💾 Save design"}</button>
+      {open && (
+        <div className="fixed inset-0 z-40 grid place-items-center bg-ink/30 p-4" onClick={() => !busy && setOpen(false)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold">{saved ? "Save changes" : "Save this design"}</h3>
+            <p className="mt-1 text-xs text-steel">It opens straight to this result page from <b>My designs</b>.</p>
+            <div className="mt-4 space-y-3 text-sm">
+              <label className="block"><span className="text-xs text-steel">Tank tag</span>
+                <input value={f.tank_tag} onChange={(e) => setF({ ...f, tank_tag: e.target.value })} placeholder="e.g. TK-101"
+                  className="mt-1 w-full rounded-lg border border-line px-3 py-2" /></label>
+              <label className="block"><span className="text-xs text-steel">Project folder</span>
+                <select value={f.project_id} onChange={(e) => setF({ ...f, project_id: e.target.value, new_project: "" })}
+                  className="mt-1 w-full rounded-lg border border-line px-3 py-2">
+                  <option value="">Unfiled</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select></label>
+              <label className="block"><span className="text-xs text-steel">…or a new project</span>
+                <input value={f.new_project} onChange={(e) => setF({ ...f, new_project: e.target.value })} placeholder="New project name"
+                  className="mt-1 w-full rounded-lg border border-line px-3 py-2" /></label>
+              <label className="block"><span className="text-xs text-steel">Note</span>
+                <input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="optional"
+                  className="mt-1 w-full rounded-lg border border-line px-3 py-2" /></label>
+              <label className="flex items-start gap-2"><input type="checkbox" checked={f.reports} onChange={(e) => setF({ ...f, reports: e.target.checked })} className="mt-1" />
+                <span>Also save the reports as documents: calculation report, Excel, AutoCAD drawings{" "}
+                  and, for a ringwall with footing, the calculation and drawing sheets</span></label>
+            </div>
+            {busy && <p className="mt-3 text-sm text-steel">{busy}</p>}
+            {msg && <p className={`mt-3 rounded-lg px-3 py-2 text-sm ${msg.ok ? "bg-pass-bg text-pass" : "bg-fail-bg text-fail"}`}>{msg.t}</p>}
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              {msg?.ok && <button type="button" onClick={() => { setOpen(false); onLibrary(); }} className="rounded-lg px-3 py-2 text-sm text-accent hover:bg-paper">Open My designs</button>}
+              <button type="button" onClick={() => setOpen(false)} disabled={!!busy} className="rounded-lg px-3 py-2 text-sm text-steel hover:bg-paper">Close</button>
+              {saved && <button type="button" onClick={() => go(true)} disabled={!!busy} className="rounded-lg border border-line px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">Save as new</button>}
+              <button type="button" onClick={() => go(false)} disabled={!!busy}
+                className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-[#163d6c] disabled:opacity-50">{saved ? "Save changes" : "Save"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
