@@ -30,7 +30,13 @@ export async function savesThroughClaude(): Promise<boolean> {
 export async function download(b: Blob, name: string): Promise<void> {
   if (HOSTED) {
     const dl = await capability("downloads");
-    if (!dl) { anchorDownload(b, name); return; }   // own website (e.g. AWS): a normal browser download
+    if (!dl) {
+      let framed = false;
+      try { framed = window.self !== window.top; } catch { framed = true; }
+      if (framed) throw new Error("Downloads are not available to you on this shared page: claude.ai allows them only for "
+        + "people in the owner's organization or invited by name. Ask the owner to share it with you by name.");
+      anchorDownload(b, name); return;   // own website (e.g. AWS): a normal browser download
+    }
     try { await dl.save({ filename: name, data: b }); }
     catch (e) {
       const code = (e as { code?: string }).code;
